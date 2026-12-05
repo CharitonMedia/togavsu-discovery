@@ -1,0 +1,5 @@
+{{define "error"}}{{template "layout" .}}{{end}}
+{{define "content"}}
+<h1>Something went wrong</h1>
+<p>{{with .Data}}{{.}}{{else}}{{.Body}}{{end}}</p>
+{{end}}

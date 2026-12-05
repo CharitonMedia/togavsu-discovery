@@ -1,0 +1,22 @@
+{{define "set"}}{{template "head" .}}
+{{with .Data}}
+<p>Status: {{.Status}} · Type: {{.Type}}</p>
+{{if .Flags}}<p class="flags">{{range .Flags}}<span class="flag">{{.}}</span> {{end}}</p>{{end}}
+<section>
+<h2>Instructions</h2>
+<pre>{{.Instructions}}</pre>
+<h2>Definitions</h2>
+<pre>{{.Definitions}}</pre>
+</section>
+<section>
+<h2>Questions</h2>
+{{range .Questions}}
+<article>
+<h3>{{.Number}}. {{.PlainText}}</h3>
+<pre>{{.ExactText}}</pre>
+{{if .Hint}}<p class="hint">{{.Hint}}</p>{{end}}
+</article>
+{{end}}
+</section>
+{{end}}
+{{template "foot" .}}{{end}}

@@ -1,0 +1,13 @@
+{{define "home"}}{{template "head" .}}
+<p>Open sets across matters you can see, by response deadline.</p>
+{{with .Data}}{{if .Sets}}
+<table>
+<thead><tr><th>Matter</th><th>Title</th><th>Status</th><th>Deadline</th></tr></thead>
+<tbody>
+{{range .Sets}}
+<tr><td>{{.MatterName}}</td><td><a href="{{link $.Context (printf "/sets/%s" .ID)}}">{{.Title}}</a></td><td>{{.Status}}</td><td>{{.Deadline}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p>No open discovery sets.</p>{{end}}{{end}}
+{{template "foot" .}}{{end}}

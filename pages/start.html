@@ -1,0 +1,17 @@
+{{define "start"}}{{template "head" .}}
+{{with .Data}}
+<form method="post" action="{{prefix}}/api/sets">
+{{template "ctx" $.Context}}
+<input type="hidden" name="_return" value="/matter">
+<input type="hidden" name="matter_id" value="{{.MatterID}}">
+<label>File id <input name="file_id" required></label>
+<label>Direction
+<select name="direction">
+<option value="requests_received">Requests received</option>
+<option value="answers_received">Answers received</option>
+</select>
+</label>
+<button type="submit">Start</button>
+</form>
+{{end}}
+{{template "foot" .}}{{end}}

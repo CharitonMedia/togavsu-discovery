@@ -1,0 +1,7 @@
+{{define "widget"}}{{template "head" .}}
+{{with .Data}}
+{{if .Sets}}
+<ul>{{range .Sets}}<li>{{.Title}} — {{.Deadline}}</li>{{end}}</ul>
+{{else}}<p>Nothing due in the next {{.Days}} days.</p>{{end}}
+{{end}}
+{{template "foot" .}}{{end}}

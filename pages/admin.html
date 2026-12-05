@@ -1,0 +1,7 @@
+{{define "admin"}}{{template "head" .}}
+<p>Objection library, response templates, deadline rule and Bates settings.</p>
+{{with .Data}}
+<h2>Objections</h2>
+<ul>{{range .Objections}}<li><strong>{{.Key}}</strong> — {{.Label}}</li>{{end}}</ul>
+{{end}}
+{{template "foot" .}}{{end}}

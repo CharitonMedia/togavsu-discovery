@@ -1,0 +1,245 @@
+# Discovery: written discovery on a matter — requests received, client answers, firm
+# review, privilege, the served response, answers received analysis, exhibits and
+# production sets. Starts from a document already on the matter.
+id: discovery
+name: Discovery
+version: "1.0.0"
+author: Chariton Media
+homepage: https://github.com/CharitonMedia/togavsu-discovery
+license: Same as Togavsu
+price: Free
+container:
+  image: ghcr.io/charitonmedia/togavsu-discovery
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  port: 8080
+  events: /events
+permissions:
+  - scope: matters:read
+    reason: Read the matter, parties and client position for captions, flags and exports.
+  - scope: contacts:read
+    reason: Read party names for exports, people found and Golden Rule letters.
+  - scope: contacts:write
+    required: false
+    reason: Add a person found in answers received as a contact with role witness.
+  - scope: files:read
+    reason: Read the source document, Markdown renditions, uploads and exports.
+  - scope: files:write
+    reason: Publish response DOCX, motion, letter, stamped exhibits and production sets.
+  - scope: doc_tender:read
+    reason: Read Doc Tender Markdown renditions used to process discovery sets.
+  - scope: deadlines:read
+    reason: Read the response deadline on the matter calendar.
+  - scope: deadlines:write
+    reason: Create the response deadline when a set is started from a served document.
+  - scope: notifications:write
+    reason: Notify the configured list when the client submits answers.
+  - scope: events:read
+    reason: Hear file.updated, file.trashed and doc_tender.category_updated.
+  - scope: events:write
+    reason: Write discovery.set_started, shared, client_submitted, firm_reviewed, attorney_approved, served, exhibit_assigned and production_served.
+  - scope: settings:read
+    reason: Read response days, chunk size, Bates settings, role labels and notify list.
+  - scope: ai:use
+    reason: Run discovery AI tasks through the core's createAiCall.
+  - scope: editor:run
+    required: false
+    reason: Make a final PDF of a response export through the core conversion.
+  - scope: client_access:read
+    required: false
+    reason: Know whether client-portal is available when sharing a set with the client.
+widgets:
+  - id: due
+    title: Discovery due
+    path: /widget/due
+    size:
+      w: 4
+      h: 3
+    sizes:
+      - w: 4
+        h: 3
+      - w: 6
+        h: 4
+    roles: [admin, attorney, staff]
+    target:
+      tab: home
+      params: []
+tabs:
+  - id: home
+    title: Discovery
+    placement: home
+    path: /home
+  - id: matter
+    title: Discovery
+    placement: matter
+    path: /matter
+matter_items:
+  - id: start-from-file
+    kind: action
+    title: Start discovery from file
+    path: /matter/start
+sidebar:
+  - id: discovery
+    title: Discovery
+    path: /home
+    section: litigation
+    icon: file
+    order: 220
+help:
+  heading: Discovery
+  pages:
+    - id: overview
+      title: Discovery
+      keywords: [discovery, interrogatories, production, admission, exhibit]
+      covers: [/modules/discovery/tabs/matter, /modules/discovery/tabs/home]
+      body: |
+        Handle written discovery on a matter: requests served on the firm's client, the client's answers, firm review, objections, privilege, the served response, and answers received from the other side.
+
+        **Where it is:** on a matter, the **Discovery** tab; on Home, **Discovery** (open sets by deadline). Start from a PDF, DOC or DOCX already on the matter with **Start discovery from file**.
+
+        Every screen action is also a JSON endpoint under `/m/discovery/api/`, described at `/m/discovery/api/openapi.json`, for agents with a context token.
+    - id: client-answers
+      title: Client answers and review
+      keywords: [client, submit, review, objection, privilege]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Share a processed set with the client. The client answers per question with uploads, saves on blur and navigation, and submits to lock. Staff review with notes, objections, privilege claims and a versioned firm answer, then mark Firm review done and Attorney approved.
+    - id: answers-received
+      title: Answers received
+      keywords: [opposing, compel, candor, admissions]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Process answers received one pass at a time (inventory, people, sufficiency, consistency, candor, admissions). Candor stays internal and never appears in the report, motion or Golden Rule letter.
+    - id: exhibits
+      title: Exhibits and productions
+      keywords: [exhibit, Bates, privilege log, producibility]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Mark files unreviewed, discoverable or privileged. Exhibit numbers are numerals for petitioner/plaintiff and letters for respondent/defendant. Production sets Bates-stamp discoverable files and serve the privilege log beside them.
+    - id: agents
+      title: Agent endpoints
+      keywords: [api, openapi, agent]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
+events: [file.updated, file.trashed, doc_tender.category_updated]
+notifications:
+  - kind: client_submitted
+    label: Client submitted discovery answers
+    default_channels: [in_app, email]
+emits:
+  - discovery.set_started
+  - discovery.shared
+  - discovery.client_submitted
+  - discovery.firm_reviewed
+  - discovery.attorney_approved
+  - discovery.served
+  - discovery.exhibit_assigned
+  - discovery.production_served
+ai_tasks:
+  # Underscore slugs map 1:1 to SPEC §8.5 dotted ids (discovery_metadata ↔ discovery.metadata).
+  - id: discovery_metadata
+    description: Extract discovery set metadata (title, type, serving party, date served).
+  - id: discovery_questions
+    description: Split discovery items into questions with plain text, type, flags and hints.
+  - id: discovery_validate
+    description: Check a client answer against the question, definitions and instructions.
+  - id: discovery_inventory
+    description: Inventory opposing answers (answered, objected, blank).
+  - id: discovery_people
+    description: Find people and organizations named in opposing answers.
+  - id: discovery_sufficiency
+    description: Judge sufficiency of opposing answers.
+  - id: discovery_consistency
+    description: Find inconsistencies across opposing answers.
+  - id: discovery_candor
+    description: Internal candor notes on opposing answers (never exported).
+  - id: discovery_admissions
+    description: Find admissions in opposing answers.
+data:
+  extends:
+    - name: producibility
+      record: file
+      table: file_producibility
+      key: file_id
+      columns:
+        - name: matter_id
+        - name: status
+        - name: marked_by
+        - name: marked_at
+    - name: exhibit_counter
+      record: matter
+      table: exhibit_counters
+      key: matter_id
+      columns:
+        - name: next_ordinal
+  views:
+    - name: exhibits
+      record: file
+      key: file_id
+      columns:
+        - name: matter_id
+        - name: exhibit_number
+        - name: producibility
+    - name: privilege_log
+      record: matter
+      key: matter_id
+      columns:
+        - name: entry_id
+        - name: file_id
+        - name: description
+        - name: basis
+        - name: date_of_communication
+        - name: authors
+        - name: recipients
+        - name: exhibit_number
+        - name: question_id
+        - name: set_id
+settings:
+  - key: response_days
+    label: Days to respond after service
+    type: int
+    default: "30"
+  - key: deadline_rule_text
+    label: Deadline rule text shown to staff
+    type: string
+    default: "Missouri default: served plus 30 days."
+  - key: chunk_size
+    label: Questions processed per AI chunk
+    type: int
+    default: "15"
+  - key: upload_max_mb
+    label: Max client upload size (MB)
+    type: int
+    default: "100"
+  - key: bates_prefix
+    label: Default Bates stamp prefix
+    type: string
+    default: "PROD"
+  - key: bates_start
+    label: Default Bates start number
+    type: int
+    default: "1"
+  - key: client_role_label
+    label: Label for the client role in flags and exports
+    type: string
+    default: "Client"
+  - key: firm_role_label
+    label: Label for the firm-review role in flags
+    type: string
+    default: "Firm"
+  - key: attorney_role_label
+    label: Label for the attorney-review role in flags
+    type: string
+    default: "attorney"
+  - key: producibility_markers
+    label: User ids that may mark producibility (comma-separated); admins always may
+    type: string
+    default: ""
+  - key: notify_on_submit
+    label: User ids to notify on client submit (comma-separated)
+    type: string
+    default: ""
+  - key: widget_due_days
+    label: Days ahead the Discovery due widget covers
+    type: int
+    default: "14"

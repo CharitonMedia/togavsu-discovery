@@ -1,0 +1,13 @@
+{{define "client"}}{{template "head" .}}
+{{with .Data}}
+<p>Answer each question. Your answers save as you go.</p>
+{{range .Questions}}
+<section>
+<h2>{{.Number}}</h2>
+<p>{{.PlainText}}</p>
+<pre>{{.ExactText}}</pre>
+{{if .ValidationMessage}}<p class="val">{{.ValidationMessage}}{{if .ValidationMissing}} Missing: {{.ValidationMissing}}{{end}}</p>{{end}}
+</section>
+{{end}}
+{{end}}
+{{template "foot" .}}{{end}}

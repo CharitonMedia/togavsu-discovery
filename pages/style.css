@@ -1,0 +1,12 @@
+:root { --ink:#1a1a1a; --muted:#5a5a5a; --line:#d0d0d0; --flag:#7a2e2e; --bg:#f7f7f5; }
+body { margin:0; font:16px/1.45 "Source Serif 4", "Iowan Old Style", Georgia, serif; color:var(--ink); background:var(--bg); }
+.top { padding:.75rem 1.25rem; border-bottom:1px solid var(--line); background:#fff; }
+main { padding:1.25rem; max-width:52rem; }
+h1,h2,h3 { font-family:"IBM Plex Sans", "Helvetica Neue", sans-serif; font-weight:600; }
+pre { white-space:pre-wrap; background:#fff; border:1px solid var(--line); padding:.75rem; }
+.flag { display:inline-block; margin-right:.35rem; padding:.1rem .4rem; background:#f0e0e0; color:var(--flag); font-size:.85rem; }
+.hint,.val { color:var(--muted); }
+.msg { background:#eef5ee; padding:.5rem .75rem; }
+table { width:100%; border-collapse:collapse; }
+th,td { text-align:left; padding:.4rem .3rem; border-bottom:1px solid var(--line); }
+label { display:block; margin:.5rem 0; }
