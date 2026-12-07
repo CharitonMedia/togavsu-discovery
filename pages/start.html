@@ -2,6 +2,7 @@
 {{with .Data}}
 <form method="post" action="{{prefix}}/api/sets">
 {{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="_return" value="/matter">
 <input type="hidden" name="matter_id" value="{{.MatterID}}">
 <label>File id <input name="file_id" required></label>

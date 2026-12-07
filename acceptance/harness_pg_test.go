@@ -32,11 +32,12 @@ import (
 
 type kit struct {
 	*coretest.Core
-	t      *testing.T
-	logs   *syncBuffer
-	api    map[string]any
-	signed []byte
-	priv   ed25519.PrivateKey
+	t         *testing.T
+	logs      *syncBuffer
+	api       map[string]any
+	signed    []byte
+	priv      ed25519.PrivateKey
+	frameCSRF sync.Map // observed from authenticated module GETs
 }
 
 type syncBuffer struct {
@@ -68,8 +69,14 @@ func newKit(t *testing.T) *kit {
 		}
 	})
 	c.Serve(discovery.ID, func(m coretest.Module) http.Handler {
-		return discovery.New(discovery.Config{Core: m.CoreURL, Token: m.Token, WebhookSecret: m.WebhookSecret, DB: m.DB,
+		handler := discovery.New(discovery.Config{Core: m.CoreURL, Token: m.Token, WebhookSecret: m.WebhookSecret, DB: m.DB,
 			ProcessSync: true, Log: log.New(k.logs, "", 0)}).Handler()
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && r.Header.Get(modulekit.FrameSessionCSRFHeader) != "" {
+				k.frameCSRF.Store(r.URL.Query().Get("context"), r.Header.Get(modulekit.FrameSessionCSRFHeader))
+			}
+			handler.ServeHTTP(w, r)
+		})
 	})
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -256,6 +263,15 @@ func (k *kit) do(who, method, path, matter string, body any) coretest.Resp {
 func (k *kit) doTok(u *coretest.User, tok, method, path string, body any) coretest.Resp {
 	k.t.Helper()
 	p := at(path, tok)
+	csrf := ""
+	if method != http.MethodGet && method != http.MethodHead {
+		k.want(u.Do(http.MethodGet, at("/api/openapi.json", tok), nil), http.StatusOK)
+		value, ok := k.frameCSRF.LoadAndDelete(tok)
+		if !ok || value.(string) == "" {
+			k.t.Fatal("authenticated module GET omitted frame session CSRF")
+		}
+		csrf = value.(string)
+	}
 	if f, ok := body.(*form); ok {
 		var buf bytes.Buffer
 		w := multipart.NewWriter(&buf)
@@ -267,7 +283,10 @@ func (k *kit) doTok(u *coretest.User, tok, method, path string, body any) corete
 			_, _ = fw.Write(f.data)
 		}
 		_ = w.Close()
-		return u.Raw(method, p, buf.Bytes(), "Content-Type", w.FormDataContentType(), "X-CSRF-Token", u.CSRF)
+		return u.Raw(method, p, buf.Bytes(), "Content-Type", w.FormDataContentType(), "X-CSRF-Token", csrf)
+	}
+	if csrf != "" {
+		return u.Do(method, p, body, "X-CSRF-Token", csrf)
 	}
 	return u.Do(method, p, body)
 }
