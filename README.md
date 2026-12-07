@@ -1,5 +1,7 @@
 # Togavsu Discovery
 
+This module connects only to the Togavsu core and makes no direct connections to outside services.
+
 A Togavsu marketplace module (`discovery`). Handles written discovery on a matter: requests served on the firm's client, the client's answers, firm review, objections, privilege, the served response, and answers received from the other side with their analysis. It also handles producibility, exhibit numbers and production sets. It follows the RogsRFP approach Patrick used, which started from a document already on the matter.
 
 The spec is [docs/SPEC.md](docs/SPEC.md), from section 8 of the Togavsu modules PRD, batch 2. Build rules are in [AGENTS.md](AGENTS.md).
