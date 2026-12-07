@@ -357,6 +357,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 type pageData struct {
 	Title   string
 	Context string
+	CSRF    string
 	Viewer  viewer
 	Matter  *coreMatter
 	Grants  grants

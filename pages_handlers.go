@@ -2,10 +2,12 @@ package discovery
 
 import (
 	"net/http"
+
+	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request, v viewer, name, title string, m *coreMatter, data any) {
-	s.render(w, http.StatusOK, name, pageData{Title: title, Context: contextToken(r), Viewer: v, Matter: m,
+	s.render(w, http.StatusOK, name, pageData{Title: title, Context: contextToken(r), CSRF: r.Header.Get(modulekit.FrameSessionCSRFHeader), Viewer: v, Matter: m,
 		Grants: s.grants(r.Context(), v.Token), Data: data, Message: r.URL.Query().Get("message")})
 }
 
