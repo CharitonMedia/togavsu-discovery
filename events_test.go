@@ -298,61 +298,40 @@ func openEventDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = admin.Close() })
-	schema := "mod_discovery_ev_" + modkit.RandomHex()[:12]
-	if _, err := admin.Exec(`CREATE SCHEMA ` + schema); err != nil {
+	// A database of its own: the migrations reference core.* by name, so the core stubs
+	// need a schema called core. Sharing the server's core schema with other packages and
+	// other suites on the same Postgres raced (one suite dropped a stub another still used).
+	dbName := "dsc_unit_" + modkit.RandomHex()[:12]
+	if _, err := admin.Exec(`CREATE DATABASE ` + dbName); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = admin.Exec(`DROP SCHEMA ` + schema + ` CASCADE`) })
-	// Stub core tables the migrations reference (ON DELETE RESTRICT FKs). Drop only
-	// tables this helper created so parallel suites that share core are left alone.
-	if _, err := admin.Exec(`CREATE SCHEMA IF NOT EXISTS core`); err != nil {
-		t.Fatal(err)
-	}
-	type stub struct {
-		name, ddl string
-	}
-	stubs := []stub{
-		{"users", `CREATE TABLE core.users (id TEXT PRIMARY KEY)`},
-		{"matters", `CREATE TABLE core.matters (id TEXT PRIMARY KEY)`},
-		{"files", `CREATE TABLE core.files (id TEXT PRIMARY KEY)`},
-		{"deadlines", `CREATE TABLE core.deadlines (id TEXT PRIMARY KEY)`},
-		{"contacts", `CREATE TABLE core.contacts (id TEXT PRIMARY KEY)`},
-	}
-	var created []string
-	for _, st := range stubs {
-		var exists bool
-		if err := admin.QueryRow(`
-SELECT EXISTS (
-  SELECT 1 FROM information_schema.tables
-   WHERE table_schema = 'core' AND table_name = $1
-)`, st.name).Scan(&exists); err != nil {
-			t.Fatal(err)
-		}
-		if exists {
-			continue
-		}
-		if _, err := admin.Exec(st.ddl); err != nil {
-			t.Fatal(err)
-		}
-		created = append(created, st.name)
-	}
-	t.Cleanup(func() {
-		for i := len(created) - one; i >= zero; i-- {
-			_, _ = admin.Exec(`DROP TABLE IF EXISTS core.` + created[i] + ` CASCADE`)
-		}
-	})
+	t.Cleanup(func() { _, _ = admin.Exec(`DROP DATABASE IF EXISTS ` + dbName + ` WITH (FORCE)`) })
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
 	}
+	u.Path = "/" + dbName
 	q := u.Query()
-	q.Set("search_path", schema)
+	q.Set("search_path", "mod_discovery")
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("pgx", u.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	for _, stmt := range []string{
+		`CREATE SCHEMA core`,
+		`CREATE TABLE core.users (id TEXT PRIMARY KEY)`,
+		`CREATE TABLE core.matters (id TEXT PRIMARY KEY)`,
+		`CREATE TABLE core.files (id TEXT PRIMARY KEY)`,
+		`CREATE TABLE core.deadlines (id TEXT PRIMARY KEY)`,
+		`CREATE TABLE core.contacts (id TEXT PRIMARY KEY)`,
+		`CREATE SCHEMA mod_discovery`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
 	applyPackageMigrations(t, db)
 	return db
 }
