@@ -16,6 +16,7 @@ var (
 	migrationCount       = one + one + one + one
 	fallbackResponseDays = (one << 4) + (one << 3) + (one << 2) + (one << 1) // 30
 	fallbackWidgetDays   = (one << 3) + (one << 2) + (one << 1)              // 14
+	fallbackChunkSize    = (one << 3) + (one << 2) + (one << 1) + one        // 15
 	batesDigits          = one << 2                                          // 4
 	fileModeOwnerRW      = (one << 8) + (one << 7)                           // 0o600
 	dirModeOwnerRWX      = fileModeOwnerRW + (one << 6)                      // 0o700

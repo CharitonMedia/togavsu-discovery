@@ -232,6 +232,17 @@ func TestMODDSC18Deadline(t *testing.T) {
 	if r.Code != http.StatusOK {
 		t.Fatalf("deadline get: %d %s", r.Code, r.Body)
 	}
+	// The fixture's certificate of service says it was served October 1, 2026; the
+	// deadline is served plus the response_days setting (30), not the day it was opened.
+	if !strings.Contains(r.Body, `"due_on":"2026-10-31"`) || str(got["response_deadline"]) != "2026-10-31" || str(got["date_served"]) != "2026-10-01" {
+		t.Fatalf("deadline not served + 30: %s %#v", r.Body, got)
+	}
+	// Answers received owe the firm no response, so they get no response deadline.
+	afid, _ := k.publishMD(coretest.Attorney, w.Matter, "answers-dl.pdf", k.fixture("answers-1.md"))
+	ans := k.startSet(coretest.Attorney, w.Matter, afid, "answers_received")
+	if str(k.getSet(coretest.Attorney, w.Matter, str(ans["id"]))["deadline_id"]) != "" {
+		t.Fatal("answers received got a response deadline")
+	}
 }
 
 // MOD-DSC-19 Every screen action has an agent endpoint.

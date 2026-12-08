@@ -105,44 +105,52 @@ SELECT $1, $2, COALESCE(MAX(h.version_number), 0) + 1, $3, $4, $5, $6
 }
 
 func (s *Server) checkAnswer(ctx context.Context, tok, setID, qid, answer string) (status, message, missing string) {
-	var exact, defs, hint string
+	var exact, defs, ins, hint, answerType, matterID string
+	var subParts []byte
 	err := s.c.DB.QueryRowContext(ctx, `
-SELECT q.exact_text, COALESCE(t.definitions,''), q.validation_hint
-  FROM questions q JOIN set_texts t ON t.set_id = q.set_id WHERE q.id = $1 AND q.set_id = $2`, qid, setID).Scan(&exact, &defs, &hint)
+SELECT q.exact_text, COALESCE(t.definitions,''), COALESCE(t.instructions,''), q.validation_hint, q.answer_type, q.sub_parts, s.matter_id
+  FROM questions q JOIN sets s ON s.id = q.set_id LEFT JOIN set_texts t ON t.set_id = q.set_id
+ WHERE q.id = $1 AND q.set_id = $2`, qid, setID).Scan(&exact, &defs, &ins, &hint, &answerType, &subParts, &matterID)
 	if err != nil {
 		return "unchecked", "The checker could not run.", ""
 	}
-	var matterID string
-	if err := s.c.DB.QueryRowContext(ctx, `SELECT matter_id FROM sets WHERE id = $1`, setID).Scan(&matterID); err != nil {
-		return "unchecked", "The checker could not run.", ""
+	prompt := contextBlock(defs, ins) + "<question>\n" + exact + "\n</question>\n\n"
+	if hint != "" {
+		prompt += "<what_a_complete_answer_needs>\n" + hint + "\n</what_a_complete_answer_needs>\n\n"
 	}
-	out, aiErr := s.aiCall(ctx, tok, aiTaskValidate, matterID, map[string]any{
-		"prompt": "Question: " + exact + "\nDefinitions: " + defs + "\nAnswer: " + answer,
-	})
-	if aiErr != nil {
+	prompt += "<answer_type>" + answerType + "</answer_type>\n\n<client_answer>\n" + answer + "\n</client_answer>"
+	var v struct {
+		Status  string     `json:"status"`
+		Message string     `json:"message"`
+		Missing flexString `json:"missing"`
+	}
+	if aiErr := s.aiJSON(ctx, tok, aiTaskValidate, matterID, systemPrompt(aiTaskValidate, nil), prompt, &v); aiErr != nil {
 		// AI error → unchecked, never pass. Local rules may surface needs_attention/fail
 		// details as messages but cannot upgrade the result to pass.
 		status, message, missing := localCheck(exact, defs, hint, answer)
-		if status == "pass" {
-			return "unchecked", "The checker could not run.", ""
-		}
-		if status == "" {
+		if status == "pass" || status == "" {
 			return "unchecked", "The checker could not run.", ""
 		}
 		return status, message, missing
 	}
-	if out != "" {
-		var v struct {
-			Status  string `json:"status"`
-			Message string `json:"message"`
-			Missing string `json:"missing"`
-		}
-		if json.Unmarshal([]byte(out), &v) == nil && (v.Status == "pass" || v.Status == "needs_attention" || v.Status == "fail" || v.Status == "unchecked") {
-			return v.Status, v.Message, v.Missing
-		}
+	switch v.Status {
+	case "pass":
+		return "pass", v.Message, ""
+	case "needs_attention", "fail":
+		return v.Status, v.Message, oneMissingLine(v.Missing.String())
 	}
-	// AI returned but unparseable / invalid status → unchecked, never pass.
+	// AI returned an invalid status → unchecked, never pass.
 	return "unchecked", "The checker could not interpret the result.", ""
+}
+
+// oneMissingLine keeps the checker's gap to one short line without its "Missing:"
+// label; the screens print the label (SPEC 8.2: one "Missing:" line).
+func oneMissingLine(s string) string {
+	s = strings.TrimSpace(strings.Split(strings.TrimSpace(s), "\n")[zero])
+	if len(s) >= len("missing:") && strings.EqualFold(s[:len("missing:")], "missing:") {
+		s = strings.TrimSpace(s[len("missing:"):])
+	}
+	return s
 }
 
 func localCheck(exact, defs, hint, answer string) (status, message, missing string) {

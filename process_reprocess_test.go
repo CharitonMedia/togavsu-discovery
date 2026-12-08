@@ -272,7 +272,9 @@ func openProcessDB(t *testing.T) *sql.DB {
   id TEXT PRIMARY KEY, matter_id TEXT NOT NULL, source_file_id TEXT NOT NULL DEFAULT '',
   direction TEXT NOT NULL DEFAULT 'requests_received', set_type TEXT NOT NULL DEFAULT 'interrogatories',
   type_override TEXT, status TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', serving_party TEXT NOT NULL DEFAULT '',
-  shared_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL)`,
+  shared_at TIMESTAMPTZ, date_served DATE, response_deadline DATE, deadline_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL)`,
+		`CREATE TABLE people_found (id TEXT PRIMARY KEY, set_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, role_hint TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '', contact_id TEXT, created_at TIMESTAMPTZ NOT NULL)`,
 		`CREATE TABLE set_texts (set_id TEXT PRIMARY KEY, definitions TEXT NOT NULL DEFAULT '', instructions TEXT NOT NULL DEFAULT '', markdown_body TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL)`,
 		`CREATE TABLE questions (
   id TEXT PRIMARY KEY, set_id TEXT NOT NULL, number TEXT NOT NULL, sort_order INT NOT NULL,

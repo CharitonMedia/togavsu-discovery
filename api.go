@@ -21,6 +21,10 @@ import (
 // also carries that viewer's context token, so the core answers exactly what the viewer
 // may see (PRD 9.4).
 
+// errNoCore is returned when the server has no core client (unit tests that build a
+// Server by hand).
+var errNoCore = errors.New("discovery: no core client")
+
 // coreError is a non-success answer from the core, with its Problem code.
 type coreError struct {
 	Status int
@@ -62,6 +66,9 @@ func success(code int) bool { return code >= http.StatusOK && code < http.Status
 
 // request sends one call to the core and returns the open response on success.
 func (s *Server) request(ctx context.Context, method, path, tok string, hdr map[string]string, body io.Reader) (*http.Response, error) {
+	if s.c.HTTP == nil {
+		return nil, errNoCore
+	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(s.c.Core, "/")+path, body)
 	if err != nil {
 		return nil, err

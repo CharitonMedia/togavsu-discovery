@@ -70,19 +70,25 @@ func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	id := s.id()
 	now := s.now()
-	days, err := s.intSetting(ctx, "response_days")
-	if err != nil || days < one {
-		days = fallbackResponseDays
-	}
-	due := now.AddDate(zero, zero, days).Format(time.DateOnly)
 	title := "Discovery set"
+	var due, deadlineID any
 	if in.Direction == "answers_received" {
 		title = "Answers received"
-	}
-	deadlineID, err := s.createDeadline(ctx, v.Token, in.MatterID, "Discovery response: "+title, due, v.UserID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	} else {
+		// Requests received owe a response: a core deadline on the matter, linked to the
+		// set. Until processing reads the served date it counts from today; the metadata
+		// pass then moves it to the served date plus response_days.
+		days, err := s.intSetting(ctx, "response_days")
+		if err != nil || days < one {
+			days = fallbackResponseDays
+		}
+		d := now.AddDate(zero, zero, days).Format(time.DateOnly)
+		dl, err := s.createDeadline(ctx, v.Token, in.MatterID, "Discovery response: "+title, d, v.UserID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		due, deadlineID = d, dl
 	}
 	_, err = s.c.DB.ExecContext(ctx, `
 INSERT INTO sets (id, matter_id, source_file_id, direction, set_type, status, title, response_deadline, deadline_id, created_by, created_at, updated_at)
@@ -442,6 +448,9 @@ func setJSON(set setRow) map[string]any {
 	}
 	if set.ResponseDeadline.Valid {
 		out["response_deadline"] = set.ResponseDeadline.Time.Format(time.DateOnly)
+	}
+	if set.DateServed.Valid {
+		out["date_served"] = set.DateServed.Time.Format(time.DateOnly)
 	}
 	return out
 }
