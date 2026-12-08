@@ -89,19 +89,54 @@ I certify that a copy of the foregoing was served on all counsel of record.`
 
 // defaultMotionTemplate is the shipped motion-to-compel library file. It states the
 // Rule 56.01(b)(1) relevance and proportionality standard; rule citations stay fields
-// the attorney confirms.
-const defaultMotionTemplate = `MOTION TO COMPEL
-Count I — Blank or deficient answers
-Count II — Objections
-Missouri Rule 56.01(b)(1) relevance and proportionality (confirm citation).
+// the attorney confirms. {{body}} is Count I and Count II built from the passes.
+const defaultMotionTemplate = `IN THE CIRCUIT COURT OF {{court}}
+Case No. {{case_number}}
+{{matter}}
 
-{{body}}`
+{{role}}'s Motion to Compel Discovery
 
-// defaultLetterTemplate is the shipped Golden Rule letter library file.
-const defaultLetterTemplate = `GOLDEN RULE LETTER
-Addressed to opposing counsel.
+{{role}} moves the Court for an order compelling {{opposing_role}} to serve full and complete answers to {{title}}. In support, {{role}} states:
 
-{{body}}`
+Under Missouri Rule 56.01(b)(1), parties may obtain discovery regarding any matter, not privileged, that is relevant to any party's claim or defense and proportional to the needs of the case. [Confirm rule citations before filing: Rule 56.01(b)(1); Rule 57.01; Rule 58.01; Rule 59.01; Rule 61.01.]
+
+{{role}} conferred in good faith with counsel for {{opposing_role}} before filing this motion. [Confirm the dates of the Golden Rule letter and any conference.]
+
+{{body}}
+
+WHEREFORE, {{role}} asks the Court to overrule {{opposing_role}}'s objections, to compel full and complete answers within a time the Court sets, and for such other relief as the Court finds just.
+
+Respectfully submitted,
+
+_________________________________
+Attorney for {{role}}
+
+CERTIFICATE OF SERVICE
+I certify that a copy of the foregoing was served on all counsel of record.`
+
+// defaultLetterTemplate is the shipped Golden Rule letter library file, addressed to the
+// matter's opposing counsel party. {{body}} lists the unanswered and incomplete items.
+const defaultLetterTemplate = `{{date}}
+
+{{via}}
+
+{{recipient}}
+
+Re: {{matter}}
+Case No. {{case_number}}
+{{title}}
+
+Dear {{salutation}}:
+
+I write in a good faith effort to resolve, without the Court's help, the following problems with {{opposing_role}}'s answers to {{title}}. Each item below was either not answered or answered incompletely:
+
+{{body}}
+Please serve complete answers within [number] days of the date of this letter. If you would like to talk about any of these items, please call me.
+
+Sincerely,
+
+_________________________________
+Attorney for {{role}}`
 
 func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string) ([]byte, error) {
 	tmpl, err := s.libraryTemplateText(ctx, tok, "response")
@@ -213,14 +248,19 @@ func (s *Server) draftMotion(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	text, err := s.buildMotionOrLetter(ctx, v.Token, set, "motion")
+	m, err := s.requireMatter(ctx, v.Token, set.MatterID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	text, err := s.buildMotionOrLetter(ctx, v.Token, set, m, "motion")
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxType, body, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -235,46 +275,24 @@ func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	text, err := s.buildMotionOrLetter(ctx, v.Token, set, "letter")
+	m, err := s.requireMatter(ctx, v.Token, set.MatterID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	text, err := s.buildMotionOrLetter(ctx, v.Token, set, m, "letter")
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxType, body, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
-}
-
-func (s *Server) buildMotionOrLetter(ctx context.Context, tok string, set setRow, kind string) (string, error) {
-	tmpl, err := s.libraryTemplateText(ctx, tok, kind)
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	rows, err := s.c.DB.QueryContext(ctx, `SELECT pass, result FROM analyses WHERE set_id = $1 AND pass <> 'candor' AND status = 'done'`, set.ID)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var pass string
-		var result []byte
-		if err := rows.Scan(&pass, &result); err != nil {
-			return "", err
-		}
-		b.WriteString("\n[" + pass + "]\n")
-		b.Write(result)
-		b.WriteString("\n")
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	return strings.ReplaceAll(tmpl, "{{body}}", b.String()), nil
 }
 
 func stripCandor(s string) string {

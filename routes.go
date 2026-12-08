@@ -43,6 +43,7 @@ func (s *Server) routes() []route {
 		{Method: "POST", Path: "/api/sets/{id}/serve", Summary: "Mark the set served", h: s.serveSet},
 		{Method: "POST", Path: "/api/sets/{id}/motion", Summary: "Draft motion to compel", h: s.draftMotion},
 		{Method: "POST", Path: "/api/sets/{id}/letter", Summary: "Draft Golden Rule letter", h: s.draftLetter},
+		{Method: "POST", Path: "/api/sets/{id}/report", Summary: "File the answers received analysis report to the matter", h: s.fileReport},
 		{Method: "GET", Path: "/api/sets/{id}/flags", Summary: "Computed matter flags for this set's matter", h: s.setFlags},
 		{Method: "GET", Path: "/api/sets/{id}/analyses", Summary: "Analysis passes for answers received", h: s.listAnalyses},
 

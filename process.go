@@ -540,6 +540,12 @@ VALUES ($1,$2,$3,$4,$5,$6,$6,$7,'{}',$8,'parser',$9,$9)`,
 			return err
 		}
 	}
+	// The item kind names each item in the report, motion and letter ("Interrogatory 5").
+	// A staff correction stands.
+	if _, err := s.c.DB.ExecContext(ctx, `UPDATE sets SET set_type = $2, updated_at = $3 WHERE id = $1 AND type_override IS NULL`,
+		setID, detectSetType(items), now); err != nil {
+		return err
+	}
 	for _, pass := range answerPasses {
 		if err := s.runOnePass(ctx, tok, setID, pass); err != nil {
 			s.logf("discovery: pass %s on %s: %v", pass, setID, err)

@@ -202,7 +202,7 @@ func TestMODDSC12CandorExcluded(t *testing.T) {
 	fid, _ := k.publishMD(coretest.Attorney, w.Matter, "answers-1c.pdf", md)
 	set := k.startSet(coretest.Attorney, w.Matter, fid, "answers_received")
 	id := str(set["id"])
-	for _, path := range []string{"/api/sets/" + id + "/motion", "/api/sets/" + id + "/letter"} {
+	for _, path := range []string{"/api/sets/" + id + "/motion", "/api/sets/" + id + "/letter", "/api/sets/" + id + "/report"} {
 		r := k.want(k.do(coretest.Attorney, "POST", path, w.Matter, nil), http.StatusCreated)
 		var out map[string]any
 		k.decode(r, &out)
@@ -210,8 +210,27 @@ func TestMODDSC12CandorExcluded(t *testing.T) {
 		body := k.downloadFile(coretest.Attorney, fid)
 		text := docxText(body)
 		low := strings.ToLower(text)
-		if strings.Contains(low, "internal candor") || strings.Contains(low, "[candor]") {
+		if strings.Contains(low, "internal candor") || strings.Contains(low, "[candor]") || strings.Contains(low, "candor") {
 			t.Fatalf("candor leaked in %s:\n%s", path, text)
+		}
+		// Outputs are drafted from the passes, never a dump of their JSON.
+		if strings.Contains(text, "[inventory]") || strings.Contains(text, `"items"`) || strings.Contains(text, "{{") {
+			t.Fatalf("raw pass output in %s:\n%s", path, text)
+		}
+		switch {
+		case strings.HasSuffix(path, "/motion"):
+			// The fixture's item 5 objects and item 10 is blank.
+			if !strings.Contains(text, "COUNT I") || !strings.Contains(text, "COUNT II") || !strings.Contains(text, "Interrogatory 5") || !strings.Contains(text, "Interrogatory 10") {
+				t.Fatalf("motion counts:\n%s", text)
+			}
+		case strings.HasSuffix(path, "/letter"):
+			if !strings.Contains(text, "Interrogatory 10") || !strings.Contains(text, "Not answered.") {
+				t.Fatalf("letter items:\n%s", text)
+			}
+		case strings.HasSuffix(path, "/report"):
+			if !strings.Contains(text, "INVENTORY") || !strings.Contains(text, "PEOPLE AND ORGANIZATIONS") || !strings.Contains(text, "ADMISSIONS") {
+				t.Fatalf("report sections:\n%s", text)
+			}
 		}
 	}
 }

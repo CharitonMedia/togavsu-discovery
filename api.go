@@ -271,6 +271,14 @@ type coreAddress struct {
 	EffectiveTo   *string `json:"effective_to"`
 }
 
+type coreEmail struct {
+	ID          string  `json:"id"`
+	ContactID   string  `json:"contact_id"`
+	Primary     bool    `json:"primary"`
+	Email       string  `json:"email"`
+	EffectiveTo *string `json:"effective_to"`
+}
+
 type coreCFDef struct {
 	ID         string   `json:"id"`
 	RecordType string   `json:"record_type"`
