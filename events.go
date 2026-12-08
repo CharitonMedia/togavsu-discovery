@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/CharitonMedia/togavsu-discovery/internal/modkit"
+	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
@@ -18,7 +19,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unreadable", http.StatusBadRequest)
 		return
 	}
-	if err := modkit.VerifyWebhook(s.c.WebhookSecret, r.Header.Get(modkit.SignatureHeader), body, time.Time{}, int64(zero)); err != nil {
+	// The core signs each delivery with a timestamp inside the MAC and a sender binding;
+	// the kit's verifier checks both and the five-minute window, so a replay is refused.
+	if _, err := modulekit.VerifyWebhookSender(s.c.WebhookSecret, r.Header, body, s.now(), time.Duration(zero)); err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"code": "bad_signature", "message": "the event signature does not verify"})
 		return
 	}
