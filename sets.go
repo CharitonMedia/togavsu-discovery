@@ -82,7 +82,7 @@ func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
 		if err != nil || days < one {
 			days = fallbackResponseDays
 		}
-		d := now.AddDate(zero, zero, days).Format(time.DateOnly)
+		d := s.firmNow(ctx, v.Token).AddDate(zero, zero, days).Format(time.DateOnly)
 		dl, err := s.createDeadline(ctx, v.Token, in.MatterID, "Discovery response: "+title, d, v.UserID)
 		if err != nil {
 			s.fail(w, r, err)

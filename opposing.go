@@ -324,15 +324,20 @@ func formatAddress(a coreAddress) string {
 	return strings.Join(lines, "\n")
 }
 
-// firmToday is today's date in the firm's time zone, as a letter date.
-func (s *Server) firmToday(ctx context.Context, tok string) string {
+// firmNow is now in the firm's time zone, so "today" is the firm's day, not UTC's.
+func (s *Server) firmNow(ctx context.Context, tok string) time.Time {
 	now := s.now()
 	if f, err := s.firm(ctx, tok); err == nil && f.TimeZone != "" {
 		if loc, err := time.LoadLocation(f.TimeZone); err == nil {
 			now = now.In(loc)
 		}
 	}
-	return now.Format("January 2, 2006")
+	return now
+}
+
+// firmToday is today's date in the firm's time zone, as a letter date.
+func (s *Server) firmToday(ctx context.Context, tok string) string {
+	return s.firmNow(ctx, tok).Format("January 2, 2006")
 }
 
 // outputCaption fills the caption fields every outgoing template shares.
