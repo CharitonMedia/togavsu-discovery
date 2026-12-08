@@ -21,11 +21,32 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	setID := r.PathValue("id")
 	qid := r.PathValue("qid")
-	if _, _, err := s.requireQuestion(ctx, v.Token, setID, qid); err != nil {
+	set, _, err := s.requireQuestion(ctx, v.Token, setID, qid)
+	if err == nil {
+		err = clientMay(v, set)
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	out, err := s.saveClientAnswer(ctx, setID, qid, in.Answer, in.Files, v.UserID)
+	files := in.Files
+	if len(files) > zero && string(files) != "null" {
+		list, err := parseAnswerFiles(files)
+		if err == nil {
+			list, err = s.checkAnswerFiles(ctx, v.Token, set.MatterID, list)
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if list == nil {
+			list = []answerFile{}
+		}
+		files, _ = json.Marshal(list)
+	} else {
+		files = nil
+	}
+	out, err := s.saveClientAnswer(ctx, setID, qid, in.Answer, files, v.UserID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

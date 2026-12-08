@@ -624,12 +624,10 @@ func (s *Server) fileReport(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-answers-analysis.docx", docxType, buildDOCX(lines), true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-answers-analysis.docx", docxMedia, buildDOCX(lines), true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
 }
-
-const docxType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

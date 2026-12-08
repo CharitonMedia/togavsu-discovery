@@ -9,6 +9,16 @@ import (
 )
 
 func (s *Server) exportResponse(w http.ResponseWriter, r *http.Request, v viewer) {
+	s.exportAnswers(w, r, v, false)
+}
+
+// exportSupplemental is the Supplemental Answers DOCX: only questions with client
+// supplements, each with the firm's reviewed version or else the client's.
+func (s *Server) exportSupplemental(w http.ResponseWriter, r *http.Request, v viewer) {
+	s.exportAnswers(w, r, v, true)
+}
+
+func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer, supplemental bool) {
 	ctx := r.Context()
 	set, err := s.requireSet(ctx, v.Token, r.PathValue("id"))
 	if err != nil {
@@ -40,12 +50,16 @@ func (s *Server) exportResponse(w http.ResponseWriter, r *http.Request, v viewer
 			return
 		}
 	}
-	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role)
+	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-responses.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", body, true)
+	name := set.Title + "-responses.docx"
+	if supplemental {
+		name = set.Title + "-supplemental-answers.docx"
+	}
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, name, docxMedia, body, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -75,7 +89,7 @@ const defaultResponseTemplate = `IN THE CIRCUIT COURT OF {{court}}
 Case No. {{case_number}}
 {{matter}}
 {{title}}
-{{role}}'s Answers and Responses
+{{role}}'s {{heading}}
 
 {{body}}
 
@@ -138,40 +152,90 @@ Sincerely,
 _________________________________
 Attorney for {{role}}`
 
-func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string) ([]byte, error) {
+var errNoSupplements = &inputError{Status: http.StatusConflict, Code: "no_supplements",
+	Msg: "This set has no client supplements to export."}
+
+func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental bool) ([]byte, error) {
+	var bodyParts []string
+	if supplemental {
+		sups, err := s.loadSupplements(ctx, set.ID, true)
+		if err != nil {
+			return nil, err
+		}
+		byQ := map[string][]string{}
+		for _, sp := range sups {
+			text := ""
+			if sp.FirmText != nil {
+				text = strings.TrimSpace(*sp.FirmText)
+			}
+			if text == "" {
+				text = strings.TrimSpace(sp.Text)
+			}
+			if produced := filesProduced(sp.Files); produced != "" {
+				text = strings.TrimSpace(text + "\n" + produced)
+			}
+			byQ[sp.QuestionID] = append(byQ[sp.QuestionID], text)
+		}
+		if len(byQ) == zero {
+			return nil, errNoSupplements
+		}
+		for _, q := range set.Questions {
+			texts, ok := byQ[q.ID]
+			if !ok {
+				continue
+			}
+			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", strings.Join(texts, "\n\n"), "")
+		}
+	} else {
+		for _, q := range set.Questions {
+			bodyParts = append(bodyParts, "QUESTION "+q.Number+":")
+			bodyParts = append(bodyParts, q.ExactText)
+			ans := s.latestFirmAnswer(ctx, q.ID)
+			if ans == "" {
+				ans = q.ClientAnswer
+			}
+			if q.ObjectionText != "" {
+				bodyParts = append(bodyParts, q.ObjectionText)
+				bodyParts = append(bodyParts, "Subject to and without waiving the foregoing objection, "+role+" states:")
+			}
+			if strings.TrimSpace(ans) == "" {
+				// An upload-only answer lists the documents produced.
+				files, err := s.answerFiles(ctx, q.ID)
+				if err != nil {
+					return nil, err
+				}
+				ans = filesProduced(files)
+			}
+			if strings.TrimSpace(ans) == "" {
+				ans = "[No answer provided.]"
+			}
+			bodyParts = append(bodyParts, ans)
+			bodyParts = append(bodyParts, "")
+		}
+	}
 	tmpl, err := s.libraryTemplateText(ctx, tok, "response")
 	if err != nil {
 		return nil, err
 	}
-	var bodyParts []string
-	for _, q := range set.Questions {
-		bodyParts = append(bodyParts, "QUESTION "+q.Number+":")
-		bodyParts = append(bodyParts, q.ExactText)
-		firm := s.latestFirmAnswer(ctx, q.ID)
-		ans := firm
-		if ans == "" {
-			ans = q.ClientAnswer
+	heading := "Answers and Responses"
+	if supplemental {
+		heading = "Supplemental Answers and Responses"
+		if !strings.Contains(tmpl, "{{heading}}") {
+			// A firm template from before the heading field: say so above the answers.
+			bodyParts = append([]string{"SUPPLEMENTAL ANSWERS AND RESPONSES", ""}, bodyParts...)
 		}
-		if q.ObjectionText != "" {
-			bodyParts = append(bodyParts, q.ObjectionText)
-			bodyParts = append(bodyParts, "Subject to and without waiving the foregoing objection, "+role+" states:")
-		}
-		if strings.TrimSpace(ans) == "" {
-			bodyParts = append(bodyParts, "[Documents produced.]")
-		} else {
-			bodyParts = append(bodyParts, ans)
-		}
-		bodyParts = append(bodyParts, "")
 	}
 	body := strings.Join(bodyParts, "\n")
-	filled := tmpl
-	filled = strings.ReplaceAll(filled, "{{court}}", strings.TrimSpace(m.Court))
-	filled = strings.ReplaceAll(filled, "{{case_number}}", m.CaseNumber)
-	filled = strings.ReplaceAll(filled, "{{matter}}", m.Name)
-	filled = strings.ReplaceAll(filled, "{{title}}", set.Title)
-	filled = strings.ReplaceAll(filled, "{{role}}", role)
+	filled := strings.NewReplacer(
+		"{{court}}", strings.TrimSpace(m.Court),
+		"{{case_number}}", m.CaseNumber,
+		"{{matter}}", m.Name,
+		"{{title}}", set.Title,
+		"{{role}}", role,
+		"{{heading}}", heading,
+		"{{signature}}", "Attorney for "+role,
+	).Replace(tmpl)
 	filled = strings.ReplaceAll(filled, "{{body}}", body)
-	filled = strings.ReplaceAll(filled, "{{signature}}", "Attorney for "+role)
 	return buildDOCX(strings.Split(filled, "\n")), nil
 }
 
@@ -260,7 +324,7 @@ func (s *Server) draftMotion(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxType, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxMedia, body, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -287,7 +351,7 @@ func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxType, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxMedia, body, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return

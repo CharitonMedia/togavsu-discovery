@@ -262,7 +262,7 @@ func (s *Server) shareSet(w http.ResponseWriter, r *http.Request, v viewer) {
 func (s *Server) submitSet(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	id := r.PathValue("id")
-	if _, err := s.requireSet(ctx, v.Token, id); err != nil {
+	if _, err := s.requireClientSet(ctx, v, id); err != nil {
 		s.fail(w, r, err)
 		return
 	}

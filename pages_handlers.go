@@ -113,7 +113,7 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, v viewer) {
 }
 
 func (s *Server) clientPage(w http.ResponseWriter, r *http.Request, v viewer) {
-	set, err := s.requireSet(r.Context(), v.Token, r.PathValue("id"))
+	set, err := s.requireClientSet(r.Context(), v, r.PathValue("id"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
