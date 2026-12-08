@@ -150,6 +150,43 @@ func TestMODDSC15PrivilegeLogExhibit(t *testing.T) {
 	if str(out["exhibit_number"]) != "D" {
 		t.Fatalf("want D got %#v", out)
 	}
+	// One privilege log, one exhibit: a second entry, a question claim and a file marked
+	// privileged all land on log D, and nothing takes E.
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+matter+"/privilege-log", matter, map[string]any{
+		"description": "Second email", "basis": "work product",
+	}), http.StatusCreated), &out)
+	if str(out["exhibit_number"]) != "D" {
+		t.Fatalf("second entry: %#v", out)
+	}
+	fid, _ := k.publishMD(coretest.Attorney, matter, "rogs-priv.pdf", k.fixture("served-1-rogs-only.md"))
+	set := k.startSet(coretest.Attorney, matter, fid, "requests_received")
+	setID := str(set["id"])
+	q := k.getSet(coretest.Attorney, matter, setID)["questions"].([]any)[0].(map[string]any)
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/questions/"+str(q["id"])+"/privilege", matter, map[string]any{
+		"description": "Notes of a call with counsel", "basis": "attorney-client",
+	}), http.StatusCreated), &out)
+	if str(out["exhibit_number"]) != "D" {
+		t.Fatalf("question claim: %#v", out)
+	}
+	priv := k.file(coretest.Attorney, matter, "memo.pdf", minimalPDF(), nil)
+	k.want(k.do(coretest.Admin, "PUT", "/api/matters/"+matter+"/producibility/"+priv, matter, map[string]any{"status": "privileged", "basis": "work product"}), http.StatusOK)
+	if k.moduleCount(`SELECT COUNT(*) FROM privilege_entries WHERE file_id = $1 AND exhibit_number = 'D' AND basis = 'work product'`, priv) != 1 {
+		t.Fatal("privileged file is not on the privilege log")
+	}
+	k.want(k.do(coretest.Admin, "PUT", "/api/matters/"+matter+"/producibility/"+priv, matter, map[string]any{"status": "discoverable"}), http.StatusOK)
+	if k.moduleCount(`SELECT COUNT(*) FROM privilege_entries WHERE file_id = $1`, priv) != 0 {
+		t.Fatal("un-privileged file is still on the privilege log")
+	}
+	// The response export cites the log by its number and prints it after the signature.
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/export", matter, nil), http.StatusCreated), &out)
+	text := docxText(k.downloadFile(coretest.Attorney, str(out["file_id"])))
+	if !strings.Contains(text, "see Exhibit D, Privilege Log.") || !strings.Contains(text, "EXHIBIT D: PRIVILEGE LOG") ||
+		!strings.Contains(text, "Notes of a call with counsel Basis: attorney-client.") || strings.Contains(text, "Exhibit A") {
+		t.Fatalf("response export privilege log:\n%s", text)
+	}
+	if strings.Index(text, "EXHIBIT D: PRIVILEGE LOG") < strings.Index(text, "CERTIFICATE OF SERVICE") {
+		t.Fatalf("privilege log comes before the signature:\n%s", text)
+	}
 }
 
 // MOD-DSC-16 Production Bates-stamps PDFs in order with prefix and serves privilege log.

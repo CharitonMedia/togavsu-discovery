@@ -10,10 +10,4 @@
 # discovery_admissions ↔ discovery.admissions). The kit slug regex forbids dots; a later
 # core will accept the dotted ids. The module calls createAiCall with the underscore form.
 #
-# Contributor gap (filed in PR body; cannot be a pending entry without pending_unused):
-# webhook_verifier — the public kit at 66c339a has no webhook Verify/Sign helper for
-# modules (core helpers live under internal/modules). Discovery keeps VerifyWebhook in
-# internal/modkit until modulekit exports one (CORE-36 follow-up). container.events and
-# the events scopes are already accepted, so any field/scope entry for this gap is
-# refused as pending_unused by check -installable -strict.
 pending: []

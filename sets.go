@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -70,19 +71,25 @@ func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	id := s.id()
 	now := s.now()
-	days, err := s.intSetting(ctx, "response_days")
-	if err != nil || days < one {
-		days = fallbackResponseDays
-	}
-	due := now.AddDate(zero, zero, days).Format(time.DateOnly)
 	title := "Discovery set"
+	var due, deadlineID any
 	if in.Direction == "answers_received" {
 		title = "Answers received"
-	}
-	deadlineID, err := s.createDeadline(ctx, v.Token, in.MatterID, "Discovery response: "+title, due, v.UserID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	} else {
+		// Requests received owe a response: a core deadline on the matter, linked to the
+		// set. Until processing reads the served date it counts from today; the metadata
+		// pass then moves it to the served date plus response_days.
+		days, err := s.intSetting(ctx, "response_days")
+		if err != nil || days < one {
+			days = fallbackResponseDays
+		}
+		d := s.firmNow(ctx, v.Token).AddDate(zero, zero, days).Format(time.DateOnly)
+		dl, err := s.createDeadline(ctx, v.Token, in.MatterID, "Discovery response: "+title, d, v.UserID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		due, deadlineID = d, dl
 	}
 	_, err = s.c.DB.ExecContext(ctx, `
 INSERT INTO sets (id, matter_id, source_file_id, direction, set_type, status, title, response_deadline, deadline_id, created_by, created_at, updated_at)
@@ -208,6 +215,10 @@ func (s *Server) retryPass(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	pass := r.PathValue("pass")
+	if pass != "metadata" && pass != "questions" && !slices.Contains(answerPasses, pass) {
+		s.fail(w, r, notFound())
+		return
+	}
 	var runErr error
 	lockErr := s.withSetProcLock(r.Context(), id, func(ctx context.Context) error {
 		runErr = s.runOnePass(ctx, v.Token, id, pass)
@@ -256,7 +267,7 @@ func (s *Server) shareSet(w http.ResponseWriter, r *http.Request, v viewer) {
 func (s *Server) submitSet(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	id := r.PathValue("id")
-	if _, err := s.requireSet(ctx, v.Token, id); err != nil {
+	if _, err := s.requireClientSet(ctx, v, id); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -442,6 +453,9 @@ func setJSON(set setRow) map[string]any {
 	}
 	if set.ResponseDeadline.Valid {
 		out["response_deadline"] = set.ResponseDeadline.Time.Format(time.DateOnly)
+	}
+	if set.DateServed.Valid {
+		out["date_served"] = set.DateServed.Time.Format(time.DateOnly)
 	}
 	return out
 }

@@ -9,6 +9,16 @@ import (
 )
 
 func (s *Server) exportResponse(w http.ResponseWriter, r *http.Request, v viewer) {
+	s.exportAnswers(w, r, v, false)
+}
+
+// exportSupplemental is the Supplemental Answers DOCX: only questions with client
+// supplements, each with the firm's reviewed version or else the client's.
+func (s *Server) exportSupplemental(w http.ResponseWriter, r *http.Request, v viewer) {
+	s.exportAnswers(w, r, v, true)
+}
+
+func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer, supplemental bool) {
 	ctx := r.Context()
 	set, err := s.requireSet(ctx, v.Token, r.PathValue("id"))
 	if err != nil {
@@ -40,12 +50,16 @@ func (s *Server) exportResponse(w http.ResponseWriter, r *http.Request, v viewer
 			return
 		}
 	}
-	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role)
+	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-responses.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", body, true)
+	name := set.Title + "-responses.docx"
+	if supplemental {
+		name = set.Title + "-supplemental-answers.docx"
+	}
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, name, docxMedia, body, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -75,7 +89,7 @@ const defaultResponseTemplate = `IN THE CIRCUIT COURT OF {{court}}
 Case No. {{case_number}}
 {{matter}}
 {{title}}
-{{role}}'s Answers and Responses
+{{role}}'s {{heading}}
 
 {{body}}
 
@@ -89,55 +103,167 @@ I certify that a copy of the foregoing was served on all counsel of record.`
 
 // defaultMotionTemplate is the shipped motion-to-compel library file. It states the
 // Rule 56.01(b)(1) relevance and proportionality standard; rule citations stay fields
-// the attorney confirms.
-const defaultMotionTemplate = `MOTION TO COMPEL
-Count I — Blank or deficient answers
-Count II — Objections
-Missouri Rule 56.01(b)(1) relevance and proportionality (confirm citation).
+// the attorney confirms. {{body}} is Count I and Count II built from the passes.
+const defaultMotionTemplate = `IN THE CIRCUIT COURT OF {{court}}
+Case No. {{case_number}}
+{{matter}}
 
-{{body}}`
+{{role}}'s Motion to Compel Discovery
 
-// defaultLetterTemplate is the shipped Golden Rule letter library file.
-const defaultLetterTemplate = `GOLDEN RULE LETTER
-Addressed to opposing counsel.
+{{role}} moves the Court for an order compelling {{opposing_role}} to serve full and complete answers to {{title}}. In support, {{role}} states:
 
-{{body}}`
+Under Missouri Rule 56.01(b)(1), parties may obtain discovery regarding any matter, not privileged, that is relevant to any party's claim or defense and proportional to the needs of the case. [Confirm rule citations before filing: Rule 56.01(b)(1); Rule 57.01; Rule 58.01; Rule 59.01; Rule 61.01.]
 
-func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string) ([]byte, error) {
+{{role}} conferred in good faith with counsel for {{opposing_role}} before filing this motion. [Confirm the dates of the Golden Rule letter and any conference.]
+
+{{body}}
+
+WHEREFORE, {{role}} asks the Court to overrule {{opposing_role}}'s objections, to compel full and complete answers within a time the Court sets, and for such other relief as the Court finds just.
+
+Respectfully submitted,
+
+_________________________________
+Attorney for {{role}}
+
+CERTIFICATE OF SERVICE
+I certify that a copy of the foregoing was served on all counsel of record.`
+
+// defaultLetterTemplate is the shipped Golden Rule letter library file, addressed to the
+// matter's opposing counsel party. {{body}} lists the unanswered and incomplete items.
+const defaultLetterTemplate = `{{date}}
+
+{{via}}
+
+{{recipient}}
+
+Re: {{matter}}
+Case No. {{case_number}}
+{{title}}
+
+Dear {{salutation}}:
+
+I write in a good faith effort to resolve, without the Court's help, the following problems with {{opposing_role}}'s answers to {{title}}. Each item below was either not answered or answered incompletely:
+
+{{body}}
+Please serve complete answers within [number] days of the date of this letter. If you would like to talk about any of these items, please call me.
+
+Sincerely,
+
+_________________________________
+Attorney for {{role}}`
+
+var errNoSupplements = &inputError{Status: http.StatusConflict, Code: "no_supplements",
+	Msg: "This set has no client supplements to export."}
+
+func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental bool) ([]byte, error) {
+	var bodyParts, exhibit []string
+	if supplemental {
+		sups, err := s.loadSupplements(ctx, set.ID, true)
+		if err != nil {
+			return nil, err
+		}
+		byQ := map[string][]string{}
+		for _, sp := range sups {
+			text := ""
+			if sp.FirmText != nil {
+				text = strings.TrimSpace(*sp.FirmText)
+			}
+			if text == "" {
+				text = strings.TrimSpace(sp.Text)
+			}
+			if produced := filesProduced(sp.Files); produced != "" {
+				text = strings.TrimSpace(text + "\n" + produced)
+			}
+			byQ[sp.QuestionID] = append(byQ[sp.QuestionID], text)
+		}
+		if len(byQ) == zero {
+			return nil, errNoSupplements
+		}
+		for _, q := range set.Questions {
+			texts, ok := byQ[q.ID]
+			if !ok {
+				continue
+			}
+			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", strings.Join(texts, "\n\n"), "")
+		}
+	} else {
+		logNum, claims, err := s.setPrivilegeLog(ctx, tok, set)
+		if err != nil {
+			return nil, err
+		}
+		claimed := map[string]bool{}
+		for _, c := range claims {
+			claimed[c.QuestionID] = true
+		}
+		for _, q := range set.Questions {
+			bodyParts = append(bodyParts, "QUESTION "+q.Number+":")
+			bodyParts = append(bodyParts, q.ExactText)
+			ans := s.latestFirmAnswer(ctx, q.ID)
+			if ans == "" {
+				ans = q.ClientAnswer
+			}
+			if q.ObjectionText != "" {
+				bodyParts = append(bodyParts, q.ObjectionText)
+				bodyParts = append(bodyParts, "Subject to and without waiving the foregoing objection, "+role+" states:")
+			}
+			if strings.TrimSpace(ans) == "" {
+				// An upload-only answer lists the documents produced.
+				files, err := s.answerFiles(ctx, q.ID)
+				if err != nil {
+					return nil, err
+				}
+				ans = filesProduced(files)
+			}
+			if strings.TrimSpace(ans) == "" {
+				ans = "[No answer provided.]"
+			}
+			bodyParts = append(bodyParts, ans)
+			if claimed[q.ID] {
+				noun := "request"
+				if q.ItemType == "interrogatory" {
+					noun = "interrogatory"
+				}
+				bodyParts = append(bodyParts, "Information responsive to this "+noun+" is withheld under a claim of privilege; see Exhibit "+logNum+", Privilege Log.")
+			}
+			bodyParts = append(bodyParts, "")
+		}
+		if len(claims) > zero {
+			// The privilege log follows the signature as the matter's next exhibit, never
+			// a fixed "Exhibit A".
+			exhibit = append(exhibit, "", "EXHIBIT "+logNum+": PRIVILEGE LOG", "")
+			for _, c := range claims {
+				line := "Question " + c.Number + ": " + strings.TrimSpace(c.Description)
+				if b := strings.TrimSpace(c.Basis); b != "" {
+					line += " Basis: " + b + "."
+				}
+				exhibit = append(exhibit, line)
+			}
+		}
+	}
 	tmpl, err := s.libraryTemplateText(ctx, tok, "response")
 	if err != nil {
 		return nil, err
 	}
-	var bodyParts []string
-	for _, q := range set.Questions {
-		bodyParts = append(bodyParts, "QUESTION "+q.Number+":")
-		bodyParts = append(bodyParts, q.ExactText)
-		firm := s.latestFirmAnswer(ctx, q.ID)
-		ans := firm
-		if ans == "" {
-			ans = q.ClientAnswer
+	heading := "Answers and Responses"
+	if supplemental {
+		heading = "Supplemental Answers and Responses"
+		if !strings.Contains(tmpl, "{{heading}}") {
+			// A firm template from before the heading field: say so above the answers.
+			bodyParts = append([]string{"SUPPLEMENTAL ANSWERS AND RESPONSES", ""}, bodyParts...)
 		}
-		if q.ObjectionText != "" {
-			bodyParts = append(bodyParts, q.ObjectionText)
-			bodyParts = append(bodyParts, "Subject to and without waiving the foregoing objection, "+role+" states:")
-		}
-		if strings.TrimSpace(ans) == "" {
-			bodyParts = append(bodyParts, "[Documents produced.]")
-		} else {
-			bodyParts = append(bodyParts, ans)
-		}
-		bodyParts = append(bodyParts, "")
 	}
 	body := strings.Join(bodyParts, "\n")
-	filled := tmpl
-	filled = strings.ReplaceAll(filled, "{{court}}", strings.TrimSpace(m.Court))
-	filled = strings.ReplaceAll(filled, "{{case_number}}", m.CaseNumber)
-	filled = strings.ReplaceAll(filled, "{{matter}}", m.Name)
-	filled = strings.ReplaceAll(filled, "{{title}}", set.Title)
-	filled = strings.ReplaceAll(filled, "{{role}}", role)
+	filled := strings.NewReplacer(
+		"{{court}}", strings.TrimSpace(m.Court),
+		"{{case_number}}", m.CaseNumber,
+		"{{matter}}", m.Name,
+		"{{title}}", set.Title,
+		"{{role}}", role,
+		"{{heading}}", heading,
+		"{{signature}}", "Attorney for "+role,
+	).Replace(tmpl)
 	filled = strings.ReplaceAll(filled, "{{body}}", body)
-	filled = strings.ReplaceAll(filled, "{{signature}}", "Attorney for "+role)
-	return buildDOCX(strings.Split(filled, "\n")), nil
+	return buildDOCX(append(strings.Split(filled, "\n"), exhibit...)), nil
 }
 
 // libraryTemplateText loads an active firm template of the given kind from the core
@@ -213,14 +339,19 @@ func (s *Server) draftMotion(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	text, err := s.buildMotionOrLetter(ctx, v.Token, set, "motion")
+	m, err := s.requireMatter(ctx, v.Token, set.MatterID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	text, err := s.buildMotionOrLetter(ctx, v.Token, set, m, "motion")
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxMedia, body, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -235,46 +366,24 @@ func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	text, err := s.buildMotionOrLetter(ctx, v.Token, set, "letter")
+	m, err := s.requireMatter(ctx, v.Token, set.MatterID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	text, err := s.buildMotionOrLetter(ctx, v.Token, set, m, "letter")
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxMedia, body, true)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
-}
-
-func (s *Server) buildMotionOrLetter(ctx context.Context, tok string, set setRow, kind string) (string, error) {
-	tmpl, err := s.libraryTemplateText(ctx, tok, kind)
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	rows, err := s.c.DB.QueryContext(ctx, `SELECT pass, result FROM analyses WHERE set_id = $1 AND pass <> 'candor' AND status = 'done'`, set.ID)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var pass string
-		var result []byte
-		if err := rows.Scan(&pass, &result); err != nil {
-			return "", err
-		}
-		b.WriteString("\n[" + pass + "]\n")
-		b.Write(result)
-		b.WriteString("\n")
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	return strings.ReplaceAll(tmpl, "{{body}}", b.String()), nil
 }
 
 func stripCandor(s string) string {

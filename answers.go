@@ -21,11 +21,32 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	setID := r.PathValue("id")
 	qid := r.PathValue("qid")
-	if _, _, err := s.requireQuestion(ctx, v.Token, setID, qid); err != nil {
+	set, _, err := s.requireQuestion(ctx, v.Token, setID, qid)
+	if err == nil {
+		err = clientMay(v, set)
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	out, err := s.saveClientAnswer(ctx, setID, qid, in.Answer, in.Files, v.UserID)
+	files := in.Files
+	if len(files) > zero && string(files) != "null" {
+		list, err := parseAnswerFiles(files)
+		if err == nil {
+			list, err = s.checkAnswerFiles(ctx, v.Token, set.MatterID, list)
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if list == nil {
+			list = []answerFile{}
+		}
+		files, _ = json.Marshal(list)
+	} else {
+		files = nil
+	}
+	out, err := s.saveClientAnswer(ctx, setID, qid, in.Answer, files, v.UserID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -105,44 +126,52 @@ SELECT $1, $2, COALESCE(MAX(h.version_number), 0) + 1, $3, $4, $5, $6
 }
 
 func (s *Server) checkAnswer(ctx context.Context, tok, setID, qid, answer string) (status, message, missing string) {
-	var exact, defs, hint string
+	var exact, defs, ins, hint, answerType, matterID string
+	var subParts []byte
 	err := s.c.DB.QueryRowContext(ctx, `
-SELECT q.exact_text, COALESCE(t.definitions,''), q.validation_hint
-  FROM questions q JOIN set_texts t ON t.set_id = q.set_id WHERE q.id = $1 AND q.set_id = $2`, qid, setID).Scan(&exact, &defs, &hint)
+SELECT q.exact_text, COALESCE(t.definitions,''), COALESCE(t.instructions,''), q.validation_hint, q.answer_type, q.sub_parts, s.matter_id
+  FROM questions q JOIN sets s ON s.id = q.set_id LEFT JOIN set_texts t ON t.set_id = q.set_id
+ WHERE q.id = $1 AND q.set_id = $2`, qid, setID).Scan(&exact, &defs, &ins, &hint, &answerType, &subParts, &matterID)
 	if err != nil {
 		return "unchecked", "The checker could not run.", ""
 	}
-	var matterID string
-	if err := s.c.DB.QueryRowContext(ctx, `SELECT matter_id FROM sets WHERE id = $1`, setID).Scan(&matterID); err != nil {
-		return "unchecked", "The checker could not run.", ""
+	prompt := contextBlock(defs, ins) + "<question>\n" + exact + "\n</question>\n\n"
+	if hint != "" {
+		prompt += "<what_a_complete_answer_needs>\n" + hint + "\n</what_a_complete_answer_needs>\n\n"
 	}
-	out, aiErr := s.aiCall(ctx, tok, aiTaskValidate, matterID, map[string]any{
-		"prompt": "Question: " + exact + "\nDefinitions: " + defs + "\nAnswer: " + answer,
-	})
-	if aiErr != nil {
+	prompt += "<answer_type>" + answerType + "</answer_type>\n\n<client_answer>\n" + answer + "\n</client_answer>"
+	var v struct {
+		Status  string     `json:"status"`
+		Message string     `json:"message"`
+		Missing flexString `json:"missing"`
+	}
+	if aiErr := s.aiJSON(ctx, tok, aiTaskValidate, matterID, systemPrompt(aiTaskValidate, nil), prompt, &v); aiErr != nil {
 		// AI error → unchecked, never pass. Local rules may surface needs_attention/fail
 		// details as messages but cannot upgrade the result to pass.
 		status, message, missing := localCheck(exact, defs, hint, answer)
-		if status == "pass" {
-			return "unchecked", "The checker could not run.", ""
-		}
-		if status == "" {
+		if status == "pass" || status == "" {
 			return "unchecked", "The checker could not run.", ""
 		}
 		return status, message, missing
 	}
-	if out != "" {
-		var v struct {
-			Status  string `json:"status"`
-			Message string `json:"message"`
-			Missing string `json:"missing"`
-		}
-		if json.Unmarshal([]byte(out), &v) == nil && (v.Status == "pass" || v.Status == "needs_attention" || v.Status == "fail" || v.Status == "unchecked") {
-			return v.Status, v.Message, v.Missing
-		}
+	switch v.Status {
+	case "pass":
+		return "pass", v.Message, ""
+	case "needs_attention", "fail":
+		return v.Status, v.Message, oneMissingLine(v.Missing.String())
 	}
-	// AI returned but unparseable / invalid status → unchecked, never pass.
+	// AI returned an invalid status → unchecked, never pass.
 	return "unchecked", "The checker could not interpret the result.", ""
+}
+
+// oneMissingLine keeps the checker's gap to one short line without its "Missing:"
+// label; the screens print the label (SPEC 8.2: one "Missing:" line).
+func oneMissingLine(s string) string {
+	s = strings.TrimSpace(strings.Split(strings.TrimSpace(s), "\n")[zero])
+	if len(s) >= len("missing:") && strings.EqualFold(s[:len("missing:")], "missing:") {
+		s = strings.TrimSpace(s[len("missing:"):])
+	}
+	return s
 }
 
 func localCheck(exact, defs, hint, answer string) (status, message, missing string) {
@@ -279,7 +308,8 @@ func (s *Server) patchReview(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	setID := r.PathValue("id")
 	qid := r.PathValue("qid")
-	if _, _, err := s.requireQuestion(ctx, v.Token, setID, qid); err != nil {
+	set, q, err := s.requireQuestion(ctx, v.Token, setID, qid)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -290,8 +320,13 @@ func (s *Server) patchReview(w http.ResponseWriter, r *http.Request, v viewer) {
 			s.fail(w, r, unprocessable("unknown objection key", map[string]any{"objection_key": *in.ObjectionKey}))
 			return
 		}
-		body = strings.ReplaceAll(body, "{{party}}", "Responding Party")
-		body = strings.ReplaceAll(body, "{{request_noun}}", "request")
+		party := set.PartyRole
+		if party == "" {
+			if m, err := s.requireMatter(ctx, v.Token, set.MatterID); err == nil {
+				party = partyRoleFromPosition(m.ClientPosition)
+			}
+		}
+		body = fillObjection(body, party, q.ItemType)
 		in.ObjectionText = &body
 	}
 	if in.Notes != nil {
@@ -336,15 +371,30 @@ func (s *Server) addPrivilege(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, notFound())
 		return
 	}
-	id := s.id()
-	_, err := s.c.DB.ExecContext(ctx, `
-INSERT INTO privilege_entries (id, matter_id, set_id, question_id, description, basis, created_by, created_at, updated_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)`, id, matterID, setID, qid, in.Description, in.Basis, v.UserID, s.now())
+	tx, err := s.c.DB.BeginTx(ctx, nil)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"id": id})
+	defer tx.Rollback()
+	// The claim is an entry on the matter's one privilege log, under its exhibit number.
+	num, ord, err := s.tryPrivilegeLogNumber(ctx, tx, v.Token, matterID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id := s.id()
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO privilege_entries (id, matter_id, set_id, question_id, description, basis, exhibit_number, exhibit_ordinal, created_by, created_at, updated_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,0),$9,$10,$10)`, id, matterID, setID, qid, in.Description, in.Basis, num, ord, v.UserID, s.now()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.done(w, r, http.StatusCreated, map[string]any{"id": id, "exhibit_number": num})
 }
 
 func (s *Server) deletePrivilege(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -422,4 +472,17 @@ func (s *Server) addContact(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.c.Log.Printf("discovery: link contact: %v", err)
 	}
 	s.done(w, r, http.StatusCreated, map[string]any{"contact_id": out.ID})
+}
+
+// fillObjection fills a library objection's {{party}} with the client's caption role
+// and {{request_noun}} with the item's own kind.
+func fillObjection(body, party, itemType string) string {
+	if party == "" {
+		party = "Responding Party"
+	}
+	noun := "Request"
+	if itemType == "interrogatory" {
+		noun = "Interrogatory"
+	}
+	return strings.NewReplacer("{{party}}", party, "{{request_noun}}", noun).Replace(body)
 }

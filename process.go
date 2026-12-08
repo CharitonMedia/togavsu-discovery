@@ -2,8 +2,13 @@ package discovery
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -24,6 +29,13 @@ const (
 
 func (s *Server) runProcessing(ctx context.Context, tok, setID string) error {
 	return s.withSetProcLock(ctx, setID, func(ctx context.Context) error {
+		return s.runProcessingLocked(ctx, tok, setID)
+	})
+}
+
+// runProcessingLocked processes a set; the caller holds the set's processing lock.
+func (s *Server) runProcessingLocked(ctx context.Context, tok, setID string) error {
+	{
 		var direction, matterID, override string
 		var md string
 		err := s.c.DB.QueryRowContext(ctx, `
@@ -42,49 +54,15 @@ SELECT s.direction, s.matter_id, COALESCE(s.type_override, ''), t.markdown_body
 			return s.processRequests(ctx, tok, setID, matterID, md, defs, ins, override)
 		}
 		return s.processAnswersReceived(ctx, tok, setID, matterID, md)
-	})
+	}
 }
 
 func (s *Server) processRequests(ctx context.Context, tok, setID, matterID, md, defs, ins, override string) error {
-	if err := s.savePass(ctx, setID, "metadata", "running", map[string]any{}, ""); err != nil {
-		return err
-	}
 	items := splitQuestions(md)
-	typ := detectSetType(items)
-	title := "Discovery set"
-	serving := ""
-	if strings.Contains(strings.ToUpper(md), "INTERROGATORIES") {
-		title = "Interrogatories"
-	}
-	if strings.Contains(strings.ToUpper(md), "REQUESTS FOR ADMISSION") {
-		title = "Requests for admission"
-	}
-	if strings.Contains(strings.ToUpper(md), "REQUESTS FOR PRODUCTION") || strings.Contains(strings.ToUpper(md), "REQUEST FOR PRODUCTION") {
-		title = "Requests for production"
-	}
-	if out, err := s.aiCall(ctx, tok, aiTaskMetadata, matterID, map[string]any{"prompt": "Extract title, type, serving party from:\n" + md}); err == nil && out != "" {
-		var meta struct {
-			Title        string `json:"title"`
-			Type         string `json:"type"`
-			ServingParty string `json:"serving_party"`
-		}
-		if json.Unmarshal([]byte(out), &meta) == nil {
-			if meta.Title != "" {
-				title = meta.Title
-			}
-			if meta.ServingParty != "" {
-				serving = meta.ServingParty
-			}
-			if override == "" && meta.Type != "" {
-				typ = meta.Type
-			}
-		}
-	}
+	meta := s.metadataPass(ctx, tok, setID, matterID, md, items, override)
+	typ := meta.Type
 	if override != "" {
 		typ = override
-	}
-	if err := s.savePass(ctx, setID, "metadata", "done", map[string]any{"title": title, "type": typ, "serving_party": serving}, ""); err != nil {
-		return err
 	}
 
 	if err := s.savePass(ctx, setID, "questions", "running", map[string]any{}, ""); err != nil {
@@ -95,26 +73,7 @@ func (s *Server) processRequests(ctx context.Context, tok, setID, matterID, md, 
 	if err != nil {
 		return err
 	}
-	aiFlagsByNum := map[string][]string{}
-	if out, err := s.aiCall(ctx, tok, aiTaskQuestions, matterID, map[string]any{"prompt": "Split into questions with objection flags:\n" + md}); err != nil {
-		// Local split is authoritative; AI enrichment is best-effort.
-		s.logf("discovery: questions AI on %s: %v", setID, err)
-	} else if out != "" {
-		var parsed struct {
-			Questions []struct {
-				Number string   `json:"number"`
-				Flags  []string `json:"objection_flags"`
-			} `json:"questions"`
-		}
-		if json.Unmarshal([]byte(out), &parsed) == nil {
-			for _, q := range parsed.Questions {
-				if q.Number != "" && len(q.Flags) > 0 {
-					// Keep only AI flags whose key is in the objection library.
-					aiFlagsByNum[q.Number] = filterLibraryFlags(q.Flags, libKeys)
-				}
-			}
-		}
-	}
+	ai, aiErrs := s.questionsAI(ctx, tok, matterID, defs, ins, items, libKeys)
 
 	// Existing staff split/merge rows (origin = staff) stay across reprocessing.
 	existing, err := s.questionOrigins(ctx, setID)
@@ -135,24 +94,33 @@ func (s *Server) processRequests(ctx context.Context, tok, setID, matterID, md, 
 			continue
 		}
 		keep[it.Number] = true
-		plain := it.ExactText
-		if len(plain) > plainTextMax {
-			plain = strings.Split(plain, "\n")[0]
-			if len(plain) > plainTextMax {
-				plain = plain[:plainTextEllipsis] + "..."
-			}
-		}
+		plain := localPlainText(it.ExactText)
 		hint := hintFromDefs(it.ExactText, defs)
+		answerType := localAnswerType(it.ItemType)
+		var aiFlags []string
+		if a, ok := ai[it.Number]; ok {
+			if p := a.PlainText.String(); p != "" {
+				plain = p
+			}
+			if h := a.ValidationHint.String(); h != "" {
+				hint = h
+			}
+			if t := a.AnswerType.String(); answerTypes[t] {
+				answerType = t
+			}
+			aiFlags = a.flags()
+		}
 		sub, _ := json.Marshal(it.SubParts)
-		flags := filterLibraryFlags(mergeFlags(aiFlagsByNum[it.Number], guessFlags(it)), libKeys)
+		// Objection flags are limited to the library's keys (SPEC 8.2).
+		flags := filterLibraryFlags(mergeFlags(aiFlags, guessFlags(it)), libKeys)
 		var existingID string
 		err := s.c.DB.QueryRowContext(ctx, `SELECT id FROM questions WHERE set_id = $1 AND number = $2`, setID, it.Number).Scan(&existingID)
 		if err == nil && existingID != "" {
 			_, err = s.c.DB.ExecContext(ctx, `
 UPDATE questions SET sort_order = $3, item_type = $4, exact_text = $5, plain_text = $6, sub_parts = $7,
-  objection_flags = $8, validation_hint = $9, updated_at = $10
+  objection_flags = $8, validation_hint = $9, answer_type = $10, updated_at = $11
  WHERE id = $1 AND set_id = $2`,
-				existingID, setID, i+one, it.ItemType, it.ExactText, plain, sub, textArrayValue(flags), hint, now)
+				existingID, setID, i+one, it.ItemType, it.ExactText, plain, sub, textArrayValue(flags), hint, answerType, now)
 			if err != nil {
 				_ = s.savePass(ctx, setID, "questions", "failed", map[string]any{}, err.Error())
 				return err
@@ -162,8 +130,8 @@ UPDATE questions SET sort_order = $3, item_type = $4, exact_text = $5, plain_tex
 		qid := s.id()
 		_, err = s.c.DB.ExecContext(ctx, `
 INSERT INTO questions (id, set_id, number, sort_order, item_type, exact_text, plain_text, sub_parts, objection_flags, answer_type, validation_hint, origin, created_at, updated_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'text',$10,'parser',$11,$11)`,
-			qid, setID, it.Number, i+one, it.ItemType, it.ExactText, plain, sub, textArrayValue(flags), hint, now)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'parser',$12,$12)`,
+			qid, setID, it.Number, i+one, it.ItemType, it.ExactText, plain, sub, textArrayValue(flags), answerType, hint, now)
 		if err != nil {
 			_ = s.savePass(ctx, setID, "questions", "failed", map[string]any{}, err.Error())
 			return err
@@ -175,23 +143,191 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'text',$10,'parser',$11,$11)`,
 	}
 
 	// Only a never-shared set may return to ready; shared / in_progress keep their state.
+	// set_type is written only when staff haven't corrected the type (type_override).
 	_, err = s.c.DB.ExecContext(ctx, `
 UPDATE sets SET set_type = CASE WHEN type_override IS NOT NULL AND type_override <> '' THEN set_type ELSE $2 END,
               title = $3, serving_party = $4,
               status = CASE WHEN shared_at IS NULL THEN 'ready' ELSE status END,
               updated_at = $5 WHERE id = $1`,
-		setID, typ, title, serving, now)
+		setID, typ, meta.Title, meta.ServingParty, now)
 	if err != nil {
 		_ = s.savePass(ctx, setID, "questions", "failed", map[string]any{}, err.Error())
 		return err
 	}
-	// Preserve type_override: only write set_type when no override is set.
-	if override == "" {
-		if _, err := s.c.DB.ExecContext(ctx, `UPDATE sets SET set_type = $2 WHERE id = $1`, setID, typ); err != nil {
-			return err
+	result := map[string]any{"count": len(items), "ai_items": len(ai)}
+	if len(aiErrs) > 0 {
+		// The rule-based split stands; the AI part shows its error and Retry.
+		return s.savePass(ctx, setID, "questions", "failed", result, strings.Join(aiErrs, "; "))
+	}
+	return s.savePass(ctx, setID, "questions", "done", result, "")
+}
+
+// setMeta is the metadata a requests-received set ends up with.
+type setMeta struct {
+	Title, Type, ServingParty string
+	DateServed                time.Time
+	HasDate                   bool
+}
+
+// metadataPass reads title, type, serving party and date served (SPEC 8.2), by rule
+// first and then by the discovery_metadata task, saves the pass, and moves the response
+// deadline to the date served plus the response_days setting. An AI failure leaves the
+// rule-based values in place and the pass shows Retry.
+func (s *Server) metadataPass(ctx context.Context, tok, setID, matterID, md string, items []ParsedItem, override string) setMeta {
+	_ = s.savePass(ctx, setID, "metadata", "running", map[string]any{}, "")
+	meta := setMeta{Title: localTitle(md), Type: detectSetType(items)}
+	if d, ok := localDateServed(md); ok {
+		meta.DateServed, meta.HasDate = d, true
+	}
+	var ans metadataAnswer
+	aiErr := s.aiJSON(ctx, tok, aiTaskMetadata, matterID, systemPrompt(aiTaskMetadata, nil), "<document>\n"+md+"\n</document>", &ans)
+	if aiErr == nil {
+		if t := ans.Title.String(); t != "" {
+			meta.Title = t
+		}
+		if p := ans.ServingParty.String(); p != "" {
+			meta.ServingParty = p
+		}
+		if t := ans.setType(); t != "" && meta.Type == "unknown" {
+			// The rule split decides the type when it finds items; the model fills in
+			// only when it found none it could label.
+			meta.Type = t
+		}
+		if d, ok := ans.dateServed(); ok {
+			meta.DateServed, meta.HasDate = d, true
+		}
+	} else {
+		s.logf("discovery: metadata AI on %s: %v", setID, aiErr)
+	}
+	if override != "" {
+		meta.Type = override
+	}
+	result := map[string]any{"title": meta.Title, "type": meta.Type, "serving_party": meta.ServingParty}
+	if meta.HasDate {
+		result["date_served"] = meta.DateServed.Format(time.DateOnly)
+		if err := s.applyDateServed(ctx, tok, setID, meta.DateServed); err != nil {
+			s.logf("discovery: response deadline for %s: %v", setID, err)
+			result["deadline_error"] = err.Error()
 		}
 	}
-	return s.savePass(ctx, setID, "questions", "done", map[string]any{"count": len(items)}, "")
+	if aiErr != nil {
+		_ = s.savePass(ctx, setID, "metadata", "failed", result, aiErr.Error())
+	} else {
+		_ = s.savePass(ctx, setID, "metadata", "done", result, "")
+	}
+	return meta
+}
+
+// applyDateServed stores the served date and sets the response deadline to that date
+// plus the response_days setting, on the set and on its core deadline.
+func (s *Server) applyDateServed(ctx context.Context, tok string, setID string, served time.Time) error {
+	days, err := s.intSetting(ctx, "response_days")
+	if err != nil || days < one {
+		days = fallbackResponseDays
+	}
+	due := served.AddDate(zero, zero, days).Format(time.DateOnly)
+	var deadlineID sql.NullString
+	if err := s.c.DB.QueryRowContext(ctx, `
+UPDATE sets SET date_served = $2::date, response_deadline = $3::date, updated_at = $4 WHERE id = $1
+RETURNING deadline_id`, setID, served.Format(time.DateOnly), due, s.now()).Scan(&deadlineID); err != nil {
+		return err
+	}
+	if !deadlineID.Valid || deadlineID.String == "" {
+		return nil
+	}
+	return s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+deadlineID.String, tok, map[string]any{"due_on": due}, nil)
+}
+
+// questionsAI runs discovery_questions over the items in chunks of the chunk_size
+// setting (SPEC 8.5). A failed chunk is reported and the other chunks stand.
+func (s *Server) questionsAI(ctx context.Context, tok, matterID, defs, ins string, items []ParsedItem, lib map[string]bool) (map[string]questionAnswer, []string) {
+	out := map[string]questionAnswer{}
+	if len(items) == zero {
+		return out, nil
+	}
+	size, err := s.intSetting(ctx, "chunk_size")
+	if err != nil || size < one {
+		size = fallbackChunkSize
+	}
+	keys := make([]string, zero, len(lib))
+	for k := range lib {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	system := systemPrompt(aiTaskQuestions, keys)
+	var errs []string
+	for _, chunk := range chunkItems(items, size) {
+		var ans struct {
+			Questions []questionAnswer `json:"questions"`
+		}
+		prompt := contextBlock(defs, ins) + renderRequestItems(chunk)
+		if err := s.aiJSON(ctx, tok, aiTaskQuestions, matterID, system, prompt, &ans); err != nil {
+			errs = append(errs, fmt.Sprintf("items %s to %s: %v", chunk[zero].Number, chunk[len(chunk)-one].Number, err))
+			continue
+		}
+		for _, q := range ans.Questions {
+			if n := q.Number.String(); n != "" {
+				out[n] = q
+			}
+		}
+	}
+	return out, errs
+}
+
+// localTitle is the rule-based title used when the model gives none.
+func localTitle(md string) string {
+	up := strings.ToUpper(md)
+	switch {
+	case strings.Contains(up, "REQUESTS FOR PRODUCTION") || strings.Contains(up, "REQUEST FOR PRODUCTION"):
+		return "Requests for production"
+	case strings.Contains(up, "REQUESTS FOR ADMISSION"):
+		return "Requests for admission"
+	case strings.Contains(up, "INTERROGATORIES"):
+		return "Interrogatories"
+	}
+	return "Discovery set"
+}
+
+var (
+	certServedRe = regexp.MustCompile(`(?is)CERTIFICATE OF SERVICE.{0,400}?\bon\s+(?:the\s+)?([A-Z][a-z]+\.?\s+\d{1,2},?\s+\d{4})`)
+	longDateFmts = []string{"January 2, 2006", "January 2 2006", "Jan. 2, 2006", "Jan 2, 2006"}
+)
+
+// localDateServed reads the served date from the certificate of service.
+func localDateServed(md string) (time.Time, bool) {
+	m := certServedRe.FindStringSubmatch(md)
+	if m == nil {
+		return time.Time{}, false
+	}
+	for _, f := range longDateFmts {
+		if d, err := time.Parse(f, strings.Join(strings.Fields(m[one]), " ")); err == nil {
+			return d, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// localPlainText is the first line of the item, used until the model gives a
+// plain-language version.
+func localPlainText(exact string) string {
+	plain := exact
+	if len(plain) > plainTextMax {
+		plain = strings.Split(plain, "\n")[zero]
+		if len(plain) > plainTextMax {
+			plain = plain[:plainTextEllipsis] + "..."
+		}
+	}
+	return plain
+}
+
+func localAnswerType(itemType string) string {
+	switch itemType {
+	case "request_for_production":
+		return "document_upload"
+	case "request_for_admission":
+		return "yes_no"
+	}
+	return "text"
 }
 
 // guessFlags returns keyword-rule extras. Objection flags primarily come from the
@@ -381,16 +517,17 @@ SELECT q.id, q.number, q.origin, q.client_answer,
 func (s *Server) processAnswersReceived(ctx context.Context, tok, setID, matterID, md string) error {
 	items := splitQuestions(md)
 	now := s.now()
-	keep := map[string]bool{}
 	for i, it := range items {
-		keep[it.Number] = true
+		// Split by rule: each question with its answer (SPEC 8.2). The answer is kept in
+		// client_answer; with no ANSWER/RESPONSE marker the whole section stays the question.
+		question, answer := splitAnswer(it.ExactText)
 		sub, _ := json.Marshal(it.SubParts)
 		var existingID string
 		err := s.c.DB.QueryRowContext(ctx, `SELECT id FROM questions WHERE set_id = $1 AND number = $2`, setID, it.Number).Scan(&existingID)
 		if err == nil && existingID != "" {
 			if _, err := s.c.DB.ExecContext(ctx, `
-UPDATE questions SET sort_order = $3, item_type = $4, exact_text = $5, plain_text = $6, sub_parts = $7, updated_at = $8
- WHERE id = $1`, existingID, setID, i+one, it.ItemType, it.ExactText, it.ExactText, sub, now); err != nil {
+UPDATE questions SET sort_order = $3, item_type = $4, exact_text = $5, plain_text = $5, sub_parts = $6, client_answer = $7, updated_at = $8
+ WHERE id = $1 AND set_id = $2`, existingID, setID, i+one, it.ItemType, question, sub, answer, now); err != nil {
 				return err
 			}
 			continue
@@ -398,13 +535,18 @@ UPDATE questions SET sort_order = $3, item_type = $4, exact_text = $5, plain_tex
 		qid := s.id()
 		if _, err := s.c.DB.ExecContext(ctx, `
 INSERT INTO questions (id, set_id, number, sort_order, item_type, exact_text, plain_text, sub_parts, objection_flags, client_answer, origin, created_at, updated_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'{}',$6,'parser',$9,$9)`,
-			qid, setID, it.Number, i+one, it.ItemType, it.ExactText, it.ExactText, sub, now); err != nil {
+VALUES ($1,$2,$3,$4,$5,$6,$6,$7,'{}',$8,'parser',$9,$9)`,
+			qid, setID, it.Number, i+one, it.ItemType, question, sub, answer, now); err != nil {
 			return err
 		}
 	}
-	passes := []string{"inventory", "people", "sufficiency", "consistency", "candor", "admissions"}
-	for _, pass := range passes {
+	// The item kind names each item in the report, motion and letter ("Interrogatory 5").
+	// A staff correction stands.
+	if _, err := s.c.DB.ExecContext(ctx, `UPDATE sets SET set_type = $2, updated_at = $3 WHERE id = $1 AND type_override IS NULL`,
+		setID, detectSetType(items), now); err != nil {
+		return err
+	}
+	for _, pass := range answerPasses {
 		if err := s.runOnePass(ctx, tok, setID, pass); err != nil {
 			s.logf("discovery: pass %s on %s: %v", pass, setID, err)
 		}
@@ -413,12 +555,71 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'{}',$6,'parser',$9,$9)`,
 	return err
 }
 
+// answerPasses are the answers-received passes, run one at a time, each saved as it ends.
+var answerPasses = []string{"inventory", "people", "sufficiency", "consistency", "candor", "admissions"}
+
+var answerMarker = regexp.MustCompile(`(?im)^[ \t]*[*_]*[ \t]*(?:ANSWER|RESPONSE)[ \t]*[*_]*[ \t]*[:.\-]`)
+
+// splitAnswer cuts a section at its ANSWER: or RESPONSE: line.
+func splitAnswer(section string) (question, answer string) {
+	loc := answerMarker.FindStringIndex(section)
+	if loc == nil {
+		return strings.TrimSpace(section), ""
+	}
+	return strings.TrimSpace(section[:loc[zero]]), strings.TrimSpace(section[loc[one]:])
+}
+
+// splitItem is one answers-received item: the question as served and the answer.
+type splitItem struct {
+	Number, Question, Answer string
+}
+
+func (s *Server) splitItems(ctx context.Context, setID string) ([]splitItem, error) {
+	rows, err := s.c.DB.QueryContext(ctx, `SELECT number, exact_text, client_answer FROM questions WHERE set_id = $1 ORDER BY sort_order`, setID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []splitItem
+	for rows.Next() {
+		var it splitItem
+		if err := rows.Scan(&it.Number, &it.Question, &it.Answer); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+func renderAnswerItems(items []splitItem) string {
+	var b strings.Builder
+	for _, it := range items {
+		ans := it.Answer
+		if strings.TrimSpace(ans) == "" {
+			ans = "(no answer given)"
+		}
+		b.WriteString("<item number=\"" + it.Number + "\">\n<question>\n" + it.Question + "\n</question>\n<answer>\n" + ans + "\n</answer>\n</item>\n")
+	}
+	return b.String()
+}
+
 func (s *Server) runOnePass(ctx context.Context, tok, setID, pass string) error {
-	var matterID, md string
+	var matterID, direction, md string
 	err := s.c.DB.QueryRowContext(ctx, `
-SELECT s.matter_id, t.markdown_body FROM sets s JOIN set_texts t ON t.set_id = s.id WHERE s.id = $1`, setID).Scan(&matterID, &md)
+SELECT s.matter_id, s.direction, t.markdown_body FROM sets s JOIN set_texts t ON t.set_id = s.id WHERE s.id = $1`, setID).Scan(&matterID, &direction, &md)
 	if err != nil {
 		return err
+	}
+	if pass == "metadata" || pass == "questions" {
+		if direction != "requests_received" {
+			return unprocessable("that pass belongs to requests received", map[string]any{"pass": pass})
+		}
+		// The two request passes share one rule-based split; Retry runs them again,
+		// keeping every answer, split and type correction (reprocessing never overwrites).
+		return s.runProcessingLocked(ctx, tok, setID)
+	}
+	if direction != "answers_received" || !slices.Contains(answerPasses, pass) {
+		return unprocessable("unknown pass", map[string]any{"pass": pass})
 	}
 	if err := s.savePass(ctx, setID, pass, "running", map[string]any{}, ""); err != nil {
 		return err
@@ -432,129 +633,256 @@ SELECT s.matter_id, t.markdown_body FROM sets s JOIN set_texts t ON t.set_id = s
 }
 
 func (s *Server) computePass(ctx context.Context, tok, setID, matterID, pass, md string) (map[string]any, error) {
+	items, err := s.splitItems(ctx, setID)
+	if err != nil {
+		return nil, err
+	}
+	var defs, ins string
+	_ = s.c.DB.QueryRowContext(ctx, `SELECT definitions, instructions FROM set_texts WHERE set_id = $1`, setID).Scan(&defs, &ins)
+	prompt := contextBlock(defs, ins) + renderAnswerItems(items)
+	ask := func(task string, out any) error {
+		return s.aiJSON(ctx, tok, task, matterID, systemPrompt(task, nil), prompt, out)
+	}
 	switch pass {
 	case "inventory":
-		if out, err := s.aiCall(ctx, tok, aiTaskInventory, matterID, map[string]any{"prompt": md}); err != nil {
-			return nil, err
-		} else if out != "" {
-			var parsed map[string]any
-			if json.Unmarshal([]byte(out), &parsed) == nil {
-				return parsed, nil
-			}
+		var ans struct {
+			Items []inventoryItem `json:"items"`
 		}
-		return map[string]any{
-			"answered": countStatus(md, "answered"),
-			"objected": strings.Count(strings.ToLower(md), "object"),
-			"blank":    strings.Count(strings.ToLower(md), "no response"),
-		}, nil
+		if err := ask(aiTaskInventory, &ans); err != nil {
+			// The rule-based inventory stands when the model can't run.
+			s.logf("discovery: inventory AI on %s: %v", setID, err)
+			return map[string]any{"items": localInventory(items), "by_rule": true}, nil
+		}
+		return map[string]any{"items": guardInventory(ans.Items, items)}, nil
 	case "people":
 		people := findPeople(md)
-		if out, err := s.aiCall(ctx, tok, aiTaskPeople, matterID, map[string]any{"prompt": md}); err == nil && out != "" {
-			var parsed struct {
-				People []foundPerson `json:"people"`
-			}
-			if json.Unmarshal([]byte(out), &parsed) == nil && len(parsed.People) > 0 {
-				people = parsed.People
-			}
+		var ans struct {
+			People []foundPerson `json:"people"`
+		}
+		byRule := true
+		if err := ask(aiTaskPeople, &ans); err == nil {
+			people, byRule = mergePeople(ans.People, people), false
+		} else {
+			s.logf("discovery: people AI on %s: %v", setID, err)
 		}
 		now := s.now()
-		if _, err := s.c.DB.ExecContext(ctx, `DELETE FROM people_found WHERE set_id = $1`, setID); err != nil {
+		if _, err := s.c.DB.ExecContext(ctx, `DELETE FROM people_found WHERE set_id = $1 AND contact_id IS NULL`, setID); err != nil {
 			return nil, err
 		}
 		for _, p := range people {
+			var linked int
+			_ = s.c.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM people_found WHERE set_id = $1 AND lower(name) = lower($2)`, setID, p.Name).Scan(&linked)
+			if linked > zero {
+				continue // already added as a contact; keep that row and its link
+			}
+			ctxLine := p.Context
+			if p.Contact != "" {
+				ctxLine = strings.TrimSpace(ctxLine + " (" + p.Contact + ")")
+			}
 			if _, err := s.c.DB.ExecContext(ctx, `
 INSERT INTO people_found (id, set_id, name, kind, role_hint, context, created_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7)`, s.id(), setID, p.Name, p.Kind, p.Role, p.Context, now); err != nil {
+VALUES ($1,$2,$3,$4,$5,$6,$7)`, s.id(), setID, p.Name, p.Kind, p.Role, ctxLine, now); err != nil {
 				return nil, err
 			}
 		}
-		return map[string]any{"people": people}, nil
+		return map[string]any{"people": people, "by_rule": byRule}, nil
 	case "sufficiency":
-		out, err := s.aiCall(ctx, tok, aiTaskSufficiency, matterID, map[string]any{"prompt": md})
-		if err != nil {
+		var ans struct {
+			Items []sufficiencyItem `json:"items"`
+		}
+		if err := ask(aiTaskSufficiency, &ans); err != nil {
 			return nil, err
 		}
-		var parsed map[string]any
-		if out != "" && json.Unmarshal([]byte(out), &parsed) == nil {
-			return parsed, nil
-		}
-		return map[string]any{"items": []any{}}, nil
+		return map[string]any{"items": ans.Items}, nil
 	case "consistency":
-		out, err := s.aiCall(ctx, tok, aiTaskConsistency, matterID, map[string]any{"prompt": md})
-		if err != nil {
+		var ans map[string]any
+		if err := ask(aiTaskConsistency, &ans); err != nil {
 			return nil, err
 		}
-		var parsed map[string]any
-		if out != "" && json.Unmarshal([]byte(out), &parsed) == nil {
-			return parsed, nil
+		if _, ok := ans["conflicts"].([]any); !ok {
+			return nil, fmt.Errorf("%w: no conflicts list", errNoJSON)
 		}
-		return map[string]any{"items": []any{}}, nil
+		return ans, nil
 	case "candor":
-		out, err := s.aiCall(ctx, tok, aiTaskCandor, matterID, map[string]any{"prompt": md})
-		if err != nil {
+		var ans map[string]any
+		if err := ask(aiTaskCandor, &ans); err != nil {
 			return nil, err
 		}
-		var parsed map[string]any
-		if out != "" && json.Unmarshal([]byte(out), &parsed) == nil {
-			parsed["internal"] = true
-			return parsed, nil
+		if _, ok := ans["items"].([]any); !ok {
+			return nil, fmt.Errorf("%w: no items list", errNoJSON)
 		}
-		return map[string]any{"notes": []string{"Internal candor review complete."}, "internal": true}, nil
+		ans["internal"] = true
+		return ans, nil
 	case "admissions":
 		ads := findAdmissions(md)
-		if out, err := s.aiCall(ctx, tok, aiTaskAdmissions, matterID, map[string]any{"prompt": md}); err == nil && out != "" {
-			var parsed struct {
-				Admissions []string `json:"admissions"`
-			}
-			if json.Unmarshal([]byte(out), &parsed) == nil && len(parsed.Admissions) > 0 {
-				ads = parsed.Admissions
-			}
+		var ans struct {
+			Admissions []admission `json:"admissions"`
 		}
-		return map[string]any{"admissions": ads}, nil
+		byRule := true
+		if err := ask(aiTaskAdmissions, &ans); err == nil {
+			ads, byRule = ans.Admissions, false
+		} else {
+			s.logf("discovery: admissions AI on %s: %v", setID, err)
+		}
+		return map[string]any{"admissions": ads, "by_rule": byRule}, nil
 	default:
 		return nil, fmt.Errorf("unknown pass %q", pass)
 	}
 }
 
-type foundPerson struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`
-	Role    string `json:"role_hint"`
-	Context string `json:"context"`
+// inventoryItem is one entry of the inventory pass.
+type inventoryItem struct {
+	QuestionNumber flexString `json:"question_number"`
+	State          string     `json:"state"`
+	Objection      *objection `json:"objection"`
+	AnswerSummary  string     `json:"answer_summary"`
 }
 
+type objection struct {
+	Grounds string `json:"grounds"`
+	Text    string `json:"text"`
+}
+
+// sufficiencyItem is one entry of the sufficiency pass.
+type sufficiencyItem struct {
+	QuestionNumber flexString `json:"question_number"`
+	MeetsCall      bool       `json:"meets_call"`
+	Completeness   string     `json:"completeness"`
+	Missing        string     `json:"missing"`
+	Why            string     `json:"why"`
+}
+
+// admission is one entry of the admissions pass.
+type admission struct {
+	QuestionNumber flexString `json:"question_number"`
+	Quote          string     `json:"quote"`
+	Fact           string     `json:"fact"`
+}
+
+var objectsRe = regexp.MustCompile(`(?i)\bobject(s|ion|ions|ed)?\b`)
+
+// localInventory decides each item's state by rule: no answer is blank, an answer that
+// objects is objected (even with a partial answer), anything else is answered.
+func localInventory(items []splitItem) []inventoryItem {
+	out := make([]inventoryItem, zero, len(items))
+	for _, it := range items {
+		ans := strings.TrimSpace(it.Answer)
+		e := inventoryItem{QuestionNumber: flexString(it.Number), State: "answered"}
+		switch {
+		case ans == "":
+			e.State = "blank"
+		case objectsRe.MatchString(ans):
+			e.State = "objected"
+			text := ans
+			if i := strings.Index(strings.ToLower(text), "subject to"); i > zero {
+				text = strings.TrimSpace(text[:i])
+			}
+			e.Objection = &objection{Text: text}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// guardInventory keeps one entry per split item: an item the model skipped is taken by
+// rule, and a "blank" for an item that has an answer becomes answered.
+func guardInventory(ai []inventoryItem, items []splitItem) []inventoryItem {
+	byNum := map[string]inventoryItem{}
+	for _, e := range ai {
+		byNum[e.QuestionNumber.String()] = e
+	}
+	local := localInventory(items)
+	out := make([]inventoryItem, zero, len(items))
+	for i, it := range items {
+		e, ok := byNum[it.Number]
+		if !ok || (e.State != "answered" && e.State != "objected" && e.State != "blank") {
+			out = append(out, local[i])
+			continue
+		}
+		if e.State == "blank" && strings.TrimSpace(it.Answer) != "" && e.Objection == nil {
+			e.State = local[i].State
+		}
+		e.QuestionNumber = flexString(it.Number)
+		out = append(out, e)
+	}
+	return out
+}
+
+// nameKey compares names without case or punctuation ("Inc" and "Inc." match).
+func nameKey(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// mergePeople adds the rule-found organizations the model missed.
+func mergePeople(ai, rule []foundPerson) []foundPerson {
+	seen := map[string]bool{}
+	var out []foundPerson
+	for _, p := range ai {
+		name := strings.TrimSpace(p.Name)
+		if name == "" || seen[nameKey(name)] {
+			continue
+		}
+		if p.Kind != "organization" {
+			p.Kind = "person"
+		}
+		p.Name = name
+		seen[nameKey(name)] = true
+		out = append(out, p)
+	}
+	for _, p := range rule {
+		if !seen[nameKey(p.Name)] {
+			seen[nameKey(p.Name)] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+type foundPerson struct {
+	Name     string     `json:"name"`
+	Kind     string     `json:"kind"`
+	Role     string     `json:"role_hint"`
+	Context  string     `json:"quote"`
+	Contact  string     `json:"contact"`
+	Question flexString `json:"question_number"`
+}
+
+var orgRe = regexp.MustCompile(`\b((?:[A-Z][A-Za-z&'.\-]*\s+){0,6}[A-Z][A-Za-z&'.\-]*,?\s+(?:LLC|L\.L\.C\.|Inc\.?|Corporation|Corp\.|Company|Co\.|LLP|P\.C\.|Bank|Labs?))\b`)
+
+// findPeople finds organizations by their legal-entity endings (the rule-based floor).
 func findPeople(md string) []foundPerson {
 	var out []foundPerson
+	seen := map[string]bool{}
 	for _, line := range strings.Split(md, "\n") {
 		l := strings.TrimSpace(line)
-		if strings.Contains(l, " LLC") || strings.Contains(l, ", Inc") || strings.Contains(l, " Corporation") || strings.Contains(l, " Corp.") {
-			name := l
-			if i := strings.Index(l, "."); i > zero && i < orgNameScanMax {
-				name = strings.TrimSpace(l[:i])
+		for _, m := range orgRe.FindAllStringSubmatch(l, -1) {
+			name := strings.TrimSpace(strings.TrimSuffix(m[one], ","))
+			if name == "" || seen[nameKey(name)] {
+				continue
 			}
+			seen[nameKey(name)] = true
 			out = append(out, foundPerson{Name: name, Kind: "organization", Context: l})
 		}
 	}
 	return out
 }
 
-func findAdmissions(md string) []string {
-	var out []string
-	low := strings.ToLower(md)
+// findAdmissions is the rule-based floor of the admissions pass: lines that admit.
+func findAdmissions(md string) []admission {
+	var out []admission
 	for _, line := range strings.Split(md, "\n") {
 		l := strings.ToLower(line)
-		if strings.Contains(l, "admit") && !strings.Contains(l, "deny") {
-			out = append(out, strings.TrimSpace(line))
+		if (strings.Contains(l, "admit") || strings.Contains(l, "admitted")) && !strings.Contains(l, "deny") && !strings.Contains(l, "request for admission") && !strings.HasPrefix(strings.TrimSpace(l), "request") {
+			out = append(out, admission{Quote: strings.TrimSpace(line), Fact: strings.TrimSpace(line)})
 		}
 	}
-	if len(out) == 0 && strings.Contains(low, "admission") {
-		out = append(out, "Document references an admission.")
-	}
 	return out
-}
-
-func countStatus(md, kind string) int {
-	return strings.Count(strings.ToLower(md), kind)
 }
 
 func (s *Server) savePass(ctx context.Context, setID, pass, status string, result map[string]any, errMsg string) error {

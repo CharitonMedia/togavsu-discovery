@@ -251,6 +251,7 @@ func (s *Server) markProducibility(w http.ResponseWriter, r *http.Request, v vie
 	}
 	var in struct {
 		Status string `json:"status"`
+		Basis  string `json:"basis"`
 	}
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
@@ -258,28 +259,41 @@ func (s *Server) markProducibility(w http.ResponseWriter, r *http.Request, v vie
 	}
 	matterID := r.PathValue("matter_id")
 	fileID := r.PathValue("file_id")
-	if _, err := s.requireFileOnMatter(r.Context(), v.Token, matterID, fileID); err != nil {
+	f, err := s.requireFileOnMatter(r.Context(), v.Token, matterID, fileID)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.applyProducibility(r.Context(), matterID, fileID, in.Status, v.UserID); err != nil {
+	if err := s.applyProducibility(r.Context(), v.Token, matterID, fileID, in.Status, f.Name, in.Basis, v.UserID); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.done(w, r, http.StatusOK, map[string]any{"ok": true, "status": in.Status})
 }
 
-func (s *Server) applyProducibility(ctx context.Context, matterID, fileID, status, userID string) error {
+// applyProducibility writes the mark and, in the same transaction, the file's privilege
+// entry, so a privileged file is on the privilege log and nowhere else.
+func (s *Server) applyProducibility(ctx context.Context, tok, matterID, fileID, status, name, basis, userID string) error {
 	if status != "unreviewed" && status != "discoverable" && status != "privileged" {
 		return unprocessable("status must be unreviewed, discoverable or privileged", nil)
 	}
+	tx, err := s.c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	now := s.now()
-	_, err := s.c.DB.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, `
 INSERT INTO file_producibility (file_id, matter_id, status, marked_by, marked_at, updated_at)
 VALUES ($1,$2,$3,$4,$5,$5)
 ON CONFLICT (file_id) DO UPDATE SET status = EXCLUDED.status, marked_by = EXCLUDED.marked_by, marked_at = EXCLUDED.marked_at, updated_at = EXCLUDED.updated_at`,
-		fileID, matterID, status, userID, now)
-	return err
+		fileID, matterID, status, userID, now); err != nil {
+		return err
+	}
+	if err := s.syncFilePrivilege(ctx, tx, tok, matterID, fileID, status, name, basis, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Server) recommend(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -320,6 +334,14 @@ func (s *Server) acceptRecommendation(w http.ResponseWriter, r *http.Request, v 
 		return
 	}
 	rid := r.PathValue("id")
+	var recFile string
+	_ = s.c.DB.QueryRowContext(ctx, `SELECT file_id FROM recommendations WHERE id = $1 AND matter_id = $2`, rid, matterID).Scan(&recFile)
+	var fileName string
+	if recFile != "" {
+		if f, err := s.getFile(ctx, v.Token, recFile); err == nil {
+			fileName = f.Name
+		}
+	}
 	tx, err := s.c.DB.BeginTx(ctx, nil)
 	if err != nil {
 		s.fail(w, r, err)
@@ -343,6 +365,10 @@ VALUES ($1,$2,$3,$4,$5,$5)
 ON CONFLICT (file_id) DO UPDATE SET status = EXCLUDED.status, marked_by = EXCLUDED.marked_by, marked_at = EXCLUDED.marked_at, updated_at = EXCLUDED.updated_at`,
 		fileID, matterID, status, v.UserID, now)
 	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.syncFilePrivilege(ctx, tx, v.Token, matterID, fileID, status, fileName, "", v.UserID); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -414,24 +440,19 @@ func (s *Server) addPrivilegeLog(w http.ResponseWriter, r *http.Request, v viewe
 		s.fail(w, r, err)
 		return
 	}
-	side, err := s.matterSide(ctx, v.Token, matterID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	tx, err := s.c.DB.BeginTx(ctx, nil)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	defer tx.Rollback()
-	ord, err := s.nextOrdinal(ctx, tx, matterID)
+	num, err := s.privilegeLogNumber(ctx, tx, v.Token, matterID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	num, err := renderExhibitNumber(side, ord)
-	if err != nil {
+	var ord int
+	if err := tx.QueryRowContext(ctx, `SELECT privilege_log_ordinal FROM exhibit_counters WHERE matter_id = $1`, matterID).Scan(&ord); err != nil {
 		s.fail(w, r, err)
 		return
 	}

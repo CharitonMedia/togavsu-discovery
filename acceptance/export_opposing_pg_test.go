@@ -38,6 +38,10 @@ func TestMODDSC09Export(t *testing.T) {
 	if !strings.Contains(text, "Firm final answer.") || strings.Contains(text, "Client says hello.") {
 		t.Fatalf("firm answer should win:\n%s", text)
 	}
+	// The library text names the item's own kind, not a generic "request".
+	if !strings.Contains(text, "This Interrogatory is overbroad.") {
+		t.Fatalf("objection noun not filled:\n%s", text)
+	}
 	if !strings.Contains(text, "Subject to and without waiving") || !strings.Contains(text, "Petitioner") {
 		t.Fatalf("objection/role missing:\n%s", text)
 	}
@@ -148,6 +152,8 @@ func TestMODDSC10Passes(t *testing.T) {
 	}
 	// Retry runs the failed pass again (still may fail without a provider, but the endpoint works).
 	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+id+"/passes/"+failedName+"/retry", w.Matter, nil), http.StatusOK)
+	// A pass that does not exist is not found, not a silent "ok": false.
+	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+id+"/passes/no-such-pass/retry", w.Matter, nil), http.StatusNotFound)
 	after := k.want(k.do(coretest.Attorney, "GET", "/api/sets/"+id+"/analyses", w.Matter, nil), http.StatusOK)
 	k.decode(after, &out)
 	for _, p := range out.Data {
@@ -202,7 +208,7 @@ func TestMODDSC12CandorExcluded(t *testing.T) {
 	fid, _ := k.publishMD(coretest.Attorney, w.Matter, "answers-1c.pdf", md)
 	set := k.startSet(coretest.Attorney, w.Matter, fid, "answers_received")
 	id := str(set["id"])
-	for _, path := range []string{"/api/sets/" + id + "/motion", "/api/sets/" + id + "/letter"} {
+	for _, path := range []string{"/api/sets/" + id + "/motion", "/api/sets/" + id + "/letter", "/api/sets/" + id + "/report"} {
 		r := k.want(k.do(coretest.Attorney, "POST", path, w.Matter, nil), http.StatusCreated)
 		var out map[string]any
 		k.decode(r, &out)
@@ -210,8 +216,27 @@ func TestMODDSC12CandorExcluded(t *testing.T) {
 		body := k.downloadFile(coretest.Attorney, fid)
 		text := docxText(body)
 		low := strings.ToLower(text)
-		if strings.Contains(low, "internal candor") || strings.Contains(low, "[candor]") {
+		if strings.Contains(low, "internal candor") || strings.Contains(low, "[candor]") || strings.Contains(low, "candor") {
 			t.Fatalf("candor leaked in %s:\n%s", path, text)
+		}
+		// Outputs are drafted from the passes, never a dump of their JSON.
+		if strings.Contains(text, "[inventory]") || strings.Contains(text, `"items"`) || strings.Contains(text, "{{") {
+			t.Fatalf("raw pass output in %s:\n%s", path, text)
+		}
+		switch {
+		case strings.HasSuffix(path, "/motion"):
+			// The fixture's item 5 objects and item 10 is blank.
+			if !strings.Contains(text, "COUNT I") || !strings.Contains(text, "COUNT II") || !strings.Contains(text, "Interrogatory 5") || !strings.Contains(text, "Interrogatory 10") {
+				t.Fatalf("motion counts:\n%s", text)
+			}
+		case strings.HasSuffix(path, "/letter"):
+			if !strings.Contains(text, "Interrogatory 10") || !strings.Contains(text, "Not answered.") {
+				t.Fatalf("letter items:\n%s", text)
+			}
+		case strings.HasSuffix(path, "/report"):
+			if !strings.Contains(text, "INVENTORY") || !strings.Contains(text, "PEOPLE AND ORGANIZATIONS") || !strings.Contains(text, "ADMISSIONS") {
+				t.Fatalf("report sections:\n%s", text)
+			}
 		}
 	}
 }
@@ -231,6 +256,17 @@ func TestMODDSC18Deadline(t *testing.T) {
 	r := k.As(coretest.Attorney).Do("GET", "/api/v1/deadlines/"+dl, nil)
 	if r.Code != http.StatusOK {
 		t.Fatalf("deadline get: %d %s", r.Code, r.Body)
+	}
+	// The fixture's certificate of service says it was served October 1, 2026; the
+	// deadline is served plus the response_days setting (30), not the day it was opened.
+	if !strings.Contains(r.Body, `"due_on":"2026-10-31"`) || str(got["response_deadline"]) != "2026-10-31" || str(got["date_served"]) != "2026-10-01" {
+		t.Fatalf("deadline not served + 30: %s %#v", r.Body, got)
+	}
+	// Answers received owe the firm no response, so they get no response deadline.
+	afid, _ := k.publishMD(coretest.Attorney, w.Matter, "answers-dl.pdf", k.fixture("answers-1.md"))
+	ans := k.startSet(coretest.Attorney, w.Matter, afid, "answers_received")
+	if str(k.getSet(coretest.Attorney, w.Matter, str(ans["id"]))["deadline_id"]) != "" {
+		t.Fatal("answers received got a response deadline")
 	}
 }
 

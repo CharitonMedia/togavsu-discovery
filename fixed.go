@@ -13,9 +13,12 @@ var (
 	plainTextEllipsis    = plainTextMax - (one + one + one)     // 157
 	orgNameScanMax       = (one << 6) + (one << 4)              // 80
 	listPageSize         = (one << 5) + (one << 4) + (one << 1) // 50
-	migrationCount       = one + one + one + one
+	migrationCount       = one + one + one + one + one
 	fallbackResponseDays = (one << 4) + (one << 3) + (one << 2) + (one << 1) // 30
 	fallbackWidgetDays   = (one << 3) + (one << 2) + (one << 1)              // 14
+	fallbackChunkSize    = (one << 3) + (one << 2) + (one << 1) + one        // 15
+	fallbackUploadMB     = (one << 6) + (one << 5) + (one << 2)              // 100, the upload_max_mb default
+	megabyteShift        = (one << 4) + (one << 2)                           // 20: MB to bytes
 	batesDigits          = one << 2                                          // 4
 	fileModeOwnerRW      = (one << 8) + (one << 7)                           // 0o600
 	dirModeOwnerRWX      = fileModeOwnerRW + (one << 6)                      // 0o700

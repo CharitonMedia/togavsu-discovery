@@ -34,18 +34,32 @@ func (s *Server) trashFile(ctx context.Context, tok, fileID string) error {
 
 func (s *Server) markdownRendition(ctx context.Context, tok, fileID string) (string, error) {
 	type rendition struct {
-		ID   string `json:"id"`
-		Kind string `json:"kind"`
+		ID        string `json:"id"`
+		Kind      string `json:"kind"`
+		VersionID string `json:"file_version_id"`
+		Number    int    `json:"number"`
 	}
 	list, err := listAll[rendition](ctx, s, "/api/v1/files/"+url.PathEscape(fileID)+"/renditions", nil, tok)
 	if err != nil {
 		return "", err
 	}
+	// The newest Markdown copy wins: the latest version's, then the highest number. Doc
+	// Tender files a new copy when the source changes, and the old one stays listed.
+	versionNumber := map[string]int{}
+	if vs, err := s.versions(ctx, tok, fileID); err == nil {
+		for _, v := range vs {
+			versionNumber[v.ID] = v.Number
+		}
+	}
 	var id string
+	bestVersion, bestNumber := -one, -one
 	for _, r := range list {
-		if r.Kind == "markdown" {
-			id = r.ID
-			break
+		if r.Kind != "markdown" {
+			continue
+		}
+		vn := versionNumber[r.VersionID]
+		if vn > bestVersion || (vn == bestVersion && r.Number > bestNumber) {
+			id, bestVersion, bestNumber = r.ID, vn, r.Number
 		}
 	}
 	if id == "" {
@@ -69,38 +83,43 @@ func (s *Server) downloadFileBytes(ctx context.Context, tok, fileID string) ([]b
 }
 
 func (s *Server) notifySubmit(ctx context.Context, tok, matterID, setID string) error {
+	_ = tok // service principal: clients cannot createNotification
+	return s.notifySet(ctx, matterID, setID, ".client_submitted", "Client submitted discovery answers")
+}
+
+// notifySet tells the notify_on_submit list (comma-separated user ids), one notification
+// per person, or the matter team when the list is empty. It runs as the service
+// principal, because the client who triggers it cannot create notifications.
+func (s *Server) notifySet(ctx context.Context, matterID, setID, kind, title string) error {
 	st, err := s.settings(ctx)
 	if err != nil {
 		return err
 	}
-	raw := strings.TrimSpace(st["notify_on_submit"])
 	// CORE-03 createNotification: kind, title, link required; exactly one of user_id,
 	// audience or recipient_roles. Link must be under /modules/{id}/ or /portal/{id}/.
-	body := map[string]any{
-		"kind":      ID + ".client_submitted",
-		"matter_id": matterID,
-		"title":     "Client submitted discovery answers",
-		"link":      "/modules/" + ID + "/sets/" + setID,
+	base := func() map[string]any {
+		return map[string]any{"kind": ID + kind, "matter_id": matterID, "title": title, "link": "/modules/" + ID + "/sets/" + setID}
 	}
-	if raw != "" {
-		var users []string
-		for _, p := range strings.Split(raw, ",") {
-			p = strings.TrimSpace(p)
-			if p != "" {
-				users = append(users, p)
-			}
+	var users []string
+	for _, p := range strings.Split(st["notify_on_submit"], ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			users = append(users, p)
 		}
-		if len(users) >= one {
-			body["user_id"] = users[zero]
-		} else {
-			body["audience"] = "matter_team"
-		}
-	} else {
+	}
+	if len(users) == zero {
+		body := base()
 		body["audience"] = "matter_team"
+		return s.call(ctx, http.MethodPost, "/api/v1/notifications", "", body, nil)
 	}
-	// Service principal (no viewer token): clients cannot createNotification.
-	_ = tok
-	return s.call(ctx, http.MethodPost, "/api/v1/notifications", "", body, nil)
+	var firstErr error
+	for _, u := range users {
+		body := base()
+		body["user_id"] = u
+		if err := s.call(ctx, http.MethodPost, "/api/v1/notifications", "", body, nil); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func (s *Server) aiCall(ctx context.Context, tok, task, matterID string, input map[string]any) (string, error) {

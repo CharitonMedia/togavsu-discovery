@@ -140,11 +140,11 @@ func (s *Server) dueSets(ctx context.Context, tok string, days int, page listPag
 SELECT id, title, status, COALESCE(to_char(response_deadline, 'YYYY-MM-DD'), ''), matter_id
   FROM sets
  WHERE response_deadline IS NOT NULL
-   AND response_deadline <= (CURRENT_DATE + $1::int)
+   AND response_deadline <= ($5::date + $1::int)
    AND status NOT IN ('served', 'attorney_approved')
    AND matter_id = ANY($2::text[])
  ORDER BY response_deadline
- LIMIT $3 OFFSET $4`, days, textArrayValue(ids), page.Limit, page.Offset)
+ LIMIT $3 OFFSET $4`, days, textArrayValue(ids), page.Limit, page.Offset, s.firmNow(ctx, tok).Format(time.DateOnly))
 	if err != nil {
 		return nil, err
 	}
