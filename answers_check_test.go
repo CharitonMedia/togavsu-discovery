@@ -143,3 +143,13 @@ func newCheckAnswerFixture(t *testing.T, ai func(ctx context.Context, tok, task,
 	}
 	return s, setID, qid
 }
+
+func TestFillObjectionPartyAndNoun(t *testing.T) {
+	body := "{{party}} objects. This {{request_noun}} is vague."
+	if got := fillObjection(body, "Respondent", "request_for_production"); got != "Respondent objects. This Request is vague." {
+		t.Fatalf("got %q", got)
+	}
+	if got := fillObjection(body, "", "interrogatory"); got != "Responding Party objects. This Interrogatory is vague." {
+		t.Fatalf("got %q", got)
+	}
+}

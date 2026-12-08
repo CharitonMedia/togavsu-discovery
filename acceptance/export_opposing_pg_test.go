@@ -38,6 +38,10 @@ func TestMODDSC09Export(t *testing.T) {
 	if !strings.Contains(text, "Firm final answer.") || strings.Contains(text, "Client says hello.") {
 		t.Fatalf("firm answer should win:\n%s", text)
 	}
+	// The library text names the item's own kind, not a generic "request".
+	if !strings.Contains(text, "This Interrogatory is overbroad.") {
+		t.Fatalf("objection noun not filled:\n%s", text)
+	}
 	if !strings.Contains(text, "Subject to and without waiving") || !strings.Contains(text, "Petitioner") {
 		t.Fatalf("objection/role missing:\n%s", text)
 	}

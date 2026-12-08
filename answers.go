@@ -308,7 +308,8 @@ func (s *Server) patchReview(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	setID := r.PathValue("id")
 	qid := r.PathValue("qid")
-	if _, _, err := s.requireQuestion(ctx, v.Token, setID, qid); err != nil {
+	set, q, err := s.requireQuestion(ctx, v.Token, setID, qid)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -319,8 +320,13 @@ func (s *Server) patchReview(w http.ResponseWriter, r *http.Request, v viewer) {
 			s.fail(w, r, unprocessable("unknown objection key", map[string]any{"objection_key": *in.ObjectionKey}))
 			return
 		}
-		body = strings.ReplaceAll(body, "{{party}}", "Responding Party")
-		body = strings.ReplaceAll(body, "{{request_noun}}", "request")
+		party := set.PartyRole
+		if party == "" {
+			if m, err := s.requireMatter(ctx, v.Token, set.MatterID); err == nil {
+				party = partyRoleFromPosition(m.ClientPosition)
+			}
+		}
+		body = fillObjection(body, party, q.ItemType)
 		in.ObjectionText = &body
 	}
 	if in.Notes != nil {
@@ -451,4 +457,17 @@ func (s *Server) addContact(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.c.Log.Printf("discovery: link contact: %v", err)
 	}
 	s.done(w, r, http.StatusCreated, map[string]any{"contact_id": out.ID})
+}
+
+// fillObjection fills a library objection's {{party}} with the client's caption role
+// and {{request_noun}} with the item's own kind.
+func fillObjection(body, party, itemType string) string {
+	if party == "" {
+		party = "Responding Party"
+	}
+	noun := "Request"
+	if itemType == "interrogatory" {
+		noun = "Interrogatory"
+	}
+	return strings.NewReplacer("{{party}}", party, "{{request_noun}}", noun).Replace(body)
 }
