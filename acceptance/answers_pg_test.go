@@ -149,12 +149,21 @@ func TestMODDSC08SubmitFlags(t *testing.T) {
 	}
 }
 
-// Submit refuses a set that was never shared with the client.
+// Submit refuses a set that was never shared with the client. The client cannot even
+// see it (not found, as Unified answers for a set not yet released); the firm is told
+// it was never shared.
 func TestSubmitRefusesNeverShared(t *testing.T) {
 	k := installed(t)
 	matter, setID, _ := k.readyRogSet()
 	r := k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/submit", matter, nil)
+	if r.Code != http.StatusNotFound {
+		t.Fatalf("unshared client submit: %d %s", r.Code, r.Body)
+	}
+	r = k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/submit", matter, nil)
 	if r.Code != http.StatusConflict {
-		t.Fatalf("unshared submit: %d %s", r.Code, r.Body)
+		t.Fatalf("unshared firm submit: %d %s", r.Code, r.Body)
+	}
+	if got := str(k.getSet(coretest.Attorney, matter, setID)["status"]); got == "submitted" {
+		t.Fatal("an unshared set was submitted")
 	}
 }
