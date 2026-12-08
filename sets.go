@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -214,6 +215,10 @@ func (s *Server) retryPass(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	pass := r.PathValue("pass")
+	if pass != "metadata" && pass != "questions" && !slices.Contains(answerPasses, pass) {
+		s.fail(w, r, notFound())
+		return
+	}
 	var runErr error
 	lockErr := s.withSetProcLock(r.Context(), id, func(ctx context.Context) error {
 		runErr = s.runOnePass(ctx, v.Token, id, pass)

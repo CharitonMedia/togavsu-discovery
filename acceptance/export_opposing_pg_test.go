@@ -152,6 +152,8 @@ func TestMODDSC10Passes(t *testing.T) {
 	}
 	// Retry runs the failed pass again (still may fail without a provider, but the endpoint works).
 	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+id+"/passes/"+failedName+"/retry", w.Matter, nil), http.StatusOK)
+	// A pass that does not exist is not found, not a silent "ok": false.
+	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+id+"/passes/no-such-pass/retry", w.Matter, nil), http.StatusNotFound)
 	after := k.want(k.do(coretest.Attorney, "GET", "/api/sets/"+id+"/analyses", w.Matter, nil), http.StatusOK)
 	k.decode(after, &out)
 	for _, p := range out.Data {
