@@ -371,15 +371,30 @@ func (s *Server) addPrivilege(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, notFound())
 		return
 	}
-	id := s.id()
-	_, err := s.c.DB.ExecContext(ctx, `
-INSERT INTO privilege_entries (id, matter_id, set_id, question_id, description, basis, created_by, created_at, updated_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)`, id, matterID, setID, qid, in.Description, in.Basis, v.UserID, s.now())
+	tx, err := s.c.DB.BeginTx(ctx, nil)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"id": id})
+	defer tx.Rollback()
+	// The claim is an entry on the matter's one privilege log, under its exhibit number.
+	num, ord, err := s.tryPrivilegeLogNumber(ctx, tx, v.Token, matterID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id := s.id()
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO privilege_entries (id, matter_id, set_id, question_id, description, basis, exhibit_number, exhibit_ordinal, created_by, created_at, updated_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,0),$9,$10,$10)`, id, matterID, setID, qid, in.Description, in.Basis, num, ord, v.UserID, s.now()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.done(w, r, http.StatusCreated, map[string]any{"id": id, "exhibit_number": num})
 }
 
 func (s *Server) deletePrivilege(w http.ResponseWriter, r *http.Request, v viewer) {

@@ -32,6 +32,10 @@ func TestResponseTemplateUsesLibraryFileNotSetting(t *testing.T) {
 			return defaultResponseTemplate, nil
 		},
 	}}
+	if _, err := db.Exec(`CREATE TABLE privilege_entries (id TEXT PRIMARY KEY, set_id TEXT, question_id TEXT, description TEXT, basis TEXT, created_at TIMESTAMPTZ);
+CREATE TABLE questions (id TEXT PRIMARY KEY, number TEXT, sort_order INT)`); err != nil {
+		t.Fatal(err)
+	}
 	fileID := s.id()
 	now := s.now()
 	if _, err := db.Exec(`INSERT INTO templates (id, kind, name, file_id, active, updated_at) VALUES ($1,'response','Response',$2,true,$3)`,

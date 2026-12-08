@@ -156,7 +156,7 @@ var errNoSupplements = &inputError{Status: http.StatusConflict, Code: "no_supple
 	Msg: "This set has no client supplements to export."}
 
 func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental bool) ([]byte, error) {
-	var bodyParts []string
+	var bodyParts, exhibit []string
 	if supplemental {
 		sups, err := s.loadSupplements(ctx, set.ID, true)
 		if err != nil {
@@ -187,6 +187,14 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", strings.Join(texts, "\n\n"), "")
 		}
 	} else {
+		logNum, claims, err := s.setPrivilegeLog(ctx, tok, set)
+		if err != nil {
+			return nil, err
+		}
+		claimed := map[string]bool{}
+		for _, c := range claims {
+			claimed[c.QuestionID] = true
+		}
 		for _, q := range set.Questions {
 			bodyParts = append(bodyParts, "QUESTION "+q.Number+":")
 			bodyParts = append(bodyParts, q.ExactText)
@@ -210,7 +218,26 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 				ans = "[No answer provided.]"
 			}
 			bodyParts = append(bodyParts, ans)
+			if claimed[q.ID] {
+				noun := "request"
+				if q.ItemType == "interrogatory" {
+					noun = "interrogatory"
+				}
+				bodyParts = append(bodyParts, "Information responsive to this "+noun+" is withheld under a claim of privilege; see Exhibit "+logNum+", Privilege Log.")
+			}
 			bodyParts = append(bodyParts, "")
+		}
+		if len(claims) > zero {
+			// The privilege log follows the signature as the matter's next exhibit, never
+			// a fixed "Exhibit A".
+			exhibit = append(exhibit, "", "EXHIBIT "+logNum+": PRIVILEGE LOG", "")
+			for _, c := range claims {
+				line := "Question " + c.Number + ": " + strings.TrimSpace(c.Description)
+				if b := strings.TrimSpace(c.Basis); b != "" {
+					line += " Basis: " + b + "."
+				}
+				exhibit = append(exhibit, line)
+			}
 		}
 	}
 	tmpl, err := s.libraryTemplateText(ctx, tok, "response")
@@ -236,7 +263,7 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 		"{{signature}}", "Attorney for "+role,
 	).Replace(tmpl)
 	filled = strings.ReplaceAll(filled, "{{body}}", body)
-	return buildDOCX(strings.Split(filled, "\n")), nil
+	return buildDOCX(append(strings.Split(filled, "\n"), exhibit...)), nil
 }
 
 // libraryTemplateText loads an active firm template of the given kind from the core
