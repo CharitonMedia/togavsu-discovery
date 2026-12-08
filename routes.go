@@ -41,6 +41,8 @@ func (s *Server) routes() []route {
 		{Method: "POST", Path: "/api/sets/{id}/attorney-approve", Summary: "Attorney approve the set", h: s.attorneyApprove},
 		{Method: "POST", Path: "/api/sets/{id}/export", Summary: "Export the response DOCX", h: s.exportResponse},
 		{Method: "POST", Path: "/api/sets/{id}/export-supplemental", Summary: "Export the Supplemental Answers DOCX", h: s.exportSupplemental},
+		{Method: "POST", Path: "/api/sets/{id}/final-pdf", Summary: "Make a final PDF of an export (file_id) through the core conversion", h: s.finalPDF},
+		{Method: "POST", Path: "/api/sets/{id}/client-form", Summary: "Make the printable client form PDF through the core conversion", h: s.clientFormPDF},
 		{Method: "POST", Path: "/api/sets/{id}/serve", Summary: "Mark the set served", h: s.serveSet},
 		{Method: "POST", Path: "/api/sets/{id}/motion", Summary: "Draft motion to compel", h: s.draftMotion},
 		{Method: "POST", Path: "/api/sets/{id}/letter", Summary: "Draft Golden Rule letter", h: s.draftLetter},

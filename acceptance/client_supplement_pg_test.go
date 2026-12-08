@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"html"
 	"net/http"
 	"strings"
 	"testing"
@@ -138,5 +139,49 @@ func TestSupplementFlow(t *testing.T) {
 	// The original answer is untouched.
 	if k.moduleCount(`SELECT COUNT(*) FROM questions WHERE id = $1 AND client_answer = 'Avery Sample.'`, qid) != 1 {
 		t.Fatal("supplement changed the original answer")
+	}
+}
+
+// The client form and the final PDF come from the core's conversion, so text wraps the
+// way the document does; nothing is drawn by hand.
+func TestPDFsThroughCoreConversion(t *testing.T) {
+	k := installed(t)
+	matter, setID, qid := k.readyRogSet()
+	before := len(k.Converter.Calls())
+	r := k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/client-form", matter, nil), http.StatusCreated)
+	var out map[string]any
+	k.decode(r, &out)
+	if str(out["file_id"]) == "" || str(out["source_file_id"]) == "" {
+		t.Fatalf("client form: %s", r.Body)
+	}
+	calls := k.Converter.Calls()
+	if len(calls) != before+1 || calls[len(calls)-1].To != "pdf" {
+		t.Fatalf("conversion calls: %#v", calls)
+	}
+	// The form sent for conversion carries every question in full.
+	got := k.getSet(coretest.Attorney, matter, setID)
+	form := html.UnescapeString(docxText(string(calls[len(calls)-1].Input)))
+	for _, q := range got["questions"].([]any) {
+		text := str(q.(map[string]any)["exact_text"])
+		if !strings.Contains(form, text) {
+			t.Fatalf("client form missing question text %q:\n%s", text, form)
+		}
+	}
+	if !strings.Contains(k.downloadFile(coretest.Attorney, str(out["file_id"])), "%PDF") {
+		t.Fatal("client form is not a PDF")
+	}
+	// Make final PDF of a response export.
+	k.want(k.do(coretest.Attorney, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/firm-answer", matter, map[string]any{"answer": "Avery Sample."}), http.StatusOK)
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/export", matter, nil), http.StatusCreated), &out)
+	exportID := str(out["file_id"])
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/final-pdf", matter, map[string]any{"file_id": exportID}), http.StatusCreated), &out)
+	if str(out["source_file_id"]) != exportID || !strings.Contains(k.downloadFile(coretest.Attorney, str(out["file_id"])), "%PDF") {
+		t.Fatalf("final pdf: %#v", out)
+	}
+	// A file on another matter cannot be converted from this set.
+	other := k.world()
+	foreign := k.file(coretest.Attorney, other.Matter, "x.docx", []byte("PK synthetic"), nil)
+	if r := k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/final-pdf", matter, map[string]any{"file_id": foreign}); r.Code != http.StatusNotFound {
+		t.Fatalf("foreign final pdf: %d %s", r.Code, r.Body)
 	}
 }
