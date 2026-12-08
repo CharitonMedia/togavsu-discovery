@@ -34,18 +34,32 @@ func (s *Server) trashFile(ctx context.Context, tok, fileID string) error {
 
 func (s *Server) markdownRendition(ctx context.Context, tok, fileID string) (string, error) {
 	type rendition struct {
-		ID   string `json:"id"`
-		Kind string `json:"kind"`
+		ID        string `json:"id"`
+		Kind      string `json:"kind"`
+		VersionID string `json:"file_version_id"`
+		Number    int    `json:"number"`
 	}
 	list, err := listAll[rendition](ctx, s, "/api/v1/files/"+url.PathEscape(fileID)+"/renditions", nil, tok)
 	if err != nil {
 		return "", err
 	}
+	// The newest Markdown copy wins: the latest version's, then the highest number. Doc
+	// Tender files a new copy when the source changes, and the old one stays listed.
+	versionNumber := map[string]int{}
+	if vs, err := s.versions(ctx, tok, fileID); err == nil {
+		for _, v := range vs {
+			versionNumber[v.ID] = v.Number
+		}
+	}
 	var id string
+	bestVersion, bestNumber := -one, -one
 	for _, r := range list {
-		if r.Kind == "markdown" {
-			id = r.ID
-			break
+		if r.Kind != "markdown" {
+			continue
+		}
+		vn := versionNumber[r.VersionID]
+		if vn > bestVersion || (vn == bestVersion && r.Number > bestNumber) {
+			id, bestVersion, bestNumber = r.ID, vn, r.Number
 		}
 	}
 	if id == "" {

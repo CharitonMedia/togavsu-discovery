@@ -430,10 +430,20 @@ SELECT id FROM sets
 		if err := s.c.DB.QueryRowContext(ctx, `SELECT matter_id FROM sets WHERE id = $1`, id).Scan(&matterID); err != nil {
 			return err
 		}
-		if md, err := s.markdownRendition(ctx, "", fileID); err == nil && md != "" {
-			if _, err := s.c.DB.ExecContext(ctx, `UPDATE set_texts SET markdown_body = $2, updated_at = $3 WHERE set_id = $1`, id, md, s.now()); err != nil {
-				return err
-			}
+		// file.updated also fires for a share or category change. Only a new Markdown
+		// copy from Doc Tender is worth a reprocess (and its AI calls).
+		md, err := s.markdownRendition(ctx, "", fileID)
+		if err != nil || md == "" {
+			s.logf("discovery: event reprocess %s: no Markdown copy to read: %v", id, err)
+			continue
+		}
+		var stored string
+		_ = s.c.DB.QueryRowContext(ctx, `SELECT COALESCE(markdown_body, '') FROM set_texts WHERE set_id = $1`, id).Scan(&stored)
+		if stored == md {
+			continue
+		}
+		if _, err := s.c.DB.ExecContext(ctx, `UPDATE set_texts SET markdown_body = $2, updated_at = $3 WHERE set_id = $1`, id, md, s.now()); err != nil {
+			return err
 		}
 		if err := s.runProcessing(ctx, "", id); err != nil {
 			if s.c.Log != nil {
