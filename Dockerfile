@@ -8,11 +8,12 @@ RUN CGO_ENABLED=0 go build -o /out/discovery ./cmd/discovery
 
 # PdfCraft linux x86_64 CLI, verified against the committed release signing key.
 # Version and fingerprint are pinned in scripts/ci/pdfcraft.env (shared with setup.sh).
-FROM debian:bookworm-slim AS pdfcraft
+FROM debian:trixie-slim AS pdfcraft
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY scripts/ci/pdfcraft.env /pdfcraft.env
 COPY scripts/ci/pdfcraft-release-key.asc /pdfcraft-release-key.asc
 RUN apt-get update -qq \
+ && apt-get upgrade -y -qq \
  && apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /pdfcraft
@@ -42,8 +43,10 @@ RUN set -eu \
     done
 
 # distroless/cc supplies the glibc family pdfcraft-cli needs (see ldd.txt from the stage above);
-# we still copy only the libraries ldd listed so the image stays explicit.
-FROM gcr.io/distroless/cc-debian12:nonroot
+# we still copy only the libraries ldd listed so the image stays explicit. Runtime and pdfcraft
+# stage are both Debian 13 so the copied libraries match the runtime's glibc; Debian 12's
+# distroless base carried unpatched libc6 and libssl3 that the marketplace scan flags.
+FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /out/discovery /discovery
 COPY --from=pdfcraft /out/pdfcraft-cli /usr/local/bin/pdfcraft-cli
 COPY --from=pdfcraft /out/libs/ /usr/local/lib/pdfcraft/
