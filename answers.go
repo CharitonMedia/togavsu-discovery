@@ -9,11 +9,14 @@ import (
 	"strings"
 )
 
+// saveAnswerInput is the body saveAnswer reads.
+type saveAnswerInput struct {
+	Answer string          `json:"answer"`
+	Files  json.RawMessage `json:"files" items:"string"`
+}
+
 func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		Answer string          `json:"answer"`
-		Files  json.RawMessage `json:"files"`
-	}
+	var in saveAnswerInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -268,10 +271,13 @@ SELECT id, version_number, answer_text, saved_by, COALESCE(validation_status,'')
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
+// saveFirmAnswerInput is the body saveFirmAnswer reads.
+type saveFirmAnswerInput struct {
+	Answer string `json:"answer"`
+}
+
 func (s *Server) saveFirmAnswer(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		Answer string `json:"answer"`
-	}
+	var in saveFirmAnswerInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -294,13 +300,16 @@ SELECT $1, $2, COALESCE(MAX(version_number),0)+1, $3, $4, $5 FROM firm_answers W
 	s.done(w, r, http.StatusOK, map[string]any{"ok": true})
 }
 
+// patchReviewInput is the body patchReview reads.
+type patchReviewInput struct {
+	Notes         *string `json:"notes"`
+	ComeBack      *bool   `json:"come_back"`
+	ObjectionText *string `json:"objection_text"`
+	ObjectionKey  *string `json:"objection_key"`
+}
+
 func (s *Server) patchReview(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		Notes         *string `json:"notes"`
-		ComeBack      *bool   `json:"come_back"`
-		ObjectionText *string `json:"objection_text"`
-		ObjectionKey  *string `json:"objection_key"`
-	}
+	var in patchReviewInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -350,11 +359,14 @@ func (s *Server) patchReview(w http.ResponseWriter, r *http.Request, v viewer) {
 	s.done(w, r, http.StatusOK, map[string]any{"ok": true})
 }
 
+// addPrivilegeInput is the body addPrivilege reads.
+type addPrivilegeInput struct {
+	Description string `json:"description"`
+	Basis       string `json:"basis"`
+}
+
 func (s *Server) addPrivilege(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		Description string `json:"description"`
-		Basis       string `json:"basis"`
-	}
+	var in addPrivilegeInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return

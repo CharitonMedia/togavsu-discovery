@@ -13,6 +13,8 @@ type route struct {
 	Path    string
 	Op      string   // operationId: unique, stable, and the name an agent's tool is built from
 	Query   []string // query parameters the endpoint reads
+	In      any      // the body's Go type: its json fields are the body's fields
+	Require []string // body fields the endpoint refuses to run without
 	Upload  bool     // the body is a file: multipart "file" field, or the raw bytes
 	Summary string
 	Admin   bool
@@ -33,9 +35,9 @@ func (s *Server) routes() []route {
 		{Method: "GET", Path: "/client/sets/{id}", Summary: "Client answer flow", Page: true, Client: true, h: s.clientPage},
 
 		{Method: "GET", Path: "/api/sets", Op: "listSets", Query: []string{"matter_id", "limit", "offset"}, Summary: "List discovery sets (matter_id optional)", h: s.listSets},
-		{Method: "POST", Path: "/api/sets", Op: "createSet", Summary: "Start a set from a matter file (file_id, direction)", h: s.createSet},
+		{Method: "POST", Path: "/api/sets", Op: "createSet", In: createSetInput{}, Require: []string{"matter_id", "file_id", "direction"}, Summary: "Start a set from a matter file (file_id, direction)", h: s.createSet},
 		{Method: "GET", Path: "/api/sets/{id}", Op: "getSet", Summary: "Get a set with texts and questions", h: s.getSet},
-		{Method: "PATCH", Path: "/api/sets/{id}", Op: "updateSet", Summary: "Patch set metadata or type_override", h: s.patchSet},
+		{Method: "PATCH", Path: "/api/sets/{id}", Op: "updateSet", In: patchSetInput{}, Summary: "Patch set metadata or type_override", h: s.patchSet},
 		{Method: "POST", Path: "/api/sets/{id}/process", Op: "processSet", Summary: "Run or continue processing passes", h: s.processSet},
 		{Method: "POST", Path: "/api/sets/{id}/passes/{pass}/retry", Op: "retryPass", Summary: "Retry a failed analysis pass", h: s.retryPass},
 		{Method: "POST", Path: "/api/sets/{id}/share", Op: "shareSet", Summary: "Share the set with the client", h: s.shareSet},
@@ -44,7 +46,7 @@ func (s *Server) routes() []route {
 		{Method: "POST", Path: "/api/sets/{id}/attorney-approve", Op: "attorneyApproveSet", Summary: "Attorney approve the set", h: s.attorneyApprove},
 		{Method: "POST", Path: "/api/sets/{id}/export", Op: "exportResponse", Summary: "Export the response DOCX", h: s.exportResponse},
 		{Method: "POST", Path: "/api/sets/{id}/export-supplemental", Op: "exportSupplemental", Summary: "Export the Supplemental Answers DOCX", h: s.exportSupplemental},
-		{Method: "POST", Path: "/api/sets/{id}/final-pdf", Op: "makeFinalPDF", Summary: "Make a final PDF of an export (file_id) through the core conversion", h: s.finalPDF},
+		{Method: "POST", Path: "/api/sets/{id}/final-pdf", Op: "makeFinalPDF", In: finalPDFInput{}, Require: []string{"file_id"}, Summary: "Make a final PDF of an export (file_id) through the core conversion", h: s.finalPDF},
 		{Method: "POST", Path: "/api/sets/{id}/client-form", Op: "makeClientFormPDF", Summary: "Make the printable client form PDF through the core conversion", h: s.clientFormPDF},
 		{Method: "POST", Path: "/api/sets/{id}/serve", Op: "serveSet", Summary: "Mark the set served", h: s.serveSet},
 		{Method: "POST", Path: "/api/sets/{id}/motion", Op: "draftMotionToCompel", Summary: "Draft motion to compel", h: s.draftMotion},
@@ -54,40 +56,40 @@ func (s *Server) routes() []route {
 		{Method: "GET", Path: "/api/sets/{id}/analyses", Op: "listAnalyses", Summary: "Analysis passes for answers received", h: s.listAnalyses},
 
 		{Method: "GET", Path: "/api/sets/{id}/questions", Op: "listQuestions", Summary: "List questions", h: s.listQuestions},
-		{Method: "POST", Path: "/api/sets/{id}/questions/split", Op: "splitQuestion", Summary: "Split a question (numbering 5a, 5b)", h: s.splitQuestion},
-		{Method: "POST", Path: "/api/sets/{id}/questions/merge", Op: "mergeQuestions", Summary: "Merge questions (3 to 5 numbering)", h: s.mergeQuestions},
-		{Method: "PUT", Path: "/api/sets/{id}/questions/{qid}/answer", Op: "saveClientAnswer", Summary: "Save a client answer", Client: true, h: s.saveAnswer},
+		{Method: "POST", Path: "/api/sets/{id}/questions/split", Op: "splitQuestion", In: splitQuestionInput{}, Require: []string{"question_id"}, Summary: "Split a question (numbering 5a, 5b)", h: s.splitQuestion},
+		{Method: "POST", Path: "/api/sets/{id}/questions/merge", Op: "mergeQuestions", In: mergeQuestionsInput{}, Require: []string{"question_ids"}, Summary: "Merge questions (3 to 5 numbering)", h: s.mergeQuestions},
+		{Method: "PUT", Path: "/api/sets/{id}/questions/{qid}/answer", Op: "saveClientAnswer", In: saveAnswerInput{}, Summary: "Save a client answer", Client: true, h: s.saveAnswer},
 		{Method: "POST", Path: "/api/sets/{id}/questions/{qid}/files", Op: "uploadAnswerFile", Query: []string{"name", "supplement"}, Upload: true, Summary: "Upload a document for an answer (name in query, file as body; supplement=1 after service)", Client: true, h: s.uploadAnswerFile},
 		{Method: "GET", Path: "/api/sets/{id}/client", Op: "getClientSet", Summary: "The client answer flow for a shared set: each question with the client's answer, files and answer check", Client: true, h: s.clientSetView},
 		{Method: "GET", Path: "/api/sets/{id}/supplements", Op: "listSupplements", Summary: "List client supplements", Client: true, h: s.listSupplements},
-		{Method: "POST", Path: "/api/sets/{id}/supplements", Op: "addSupplement", Summary: "Client supplement after the response is served", Client: true, h: s.addSupplement},
-		{Method: "PATCH", Path: "/api/sets/{id}/supplements/{sid}", Op: "reviewSupplement", Summary: "Review a supplement: firm text, notes, mark reviewed", h: s.patchSupplement},
+		{Method: "POST", Path: "/api/sets/{id}/supplements", Op: "addSupplement", In: addSupplementInput{}, Require: []string{"question_id"}, Summary: "Client supplement after the response is served", Client: true, h: s.addSupplement},
+		{Method: "PATCH", Path: "/api/sets/{id}/supplements/{sid}", Op: "reviewSupplement", In: patchSupplementInput{}, Summary: "Review a supplement: firm text, notes, mark reviewed", h: s.patchSupplement},
 		{Method: "GET", Path: "/api/sets/{id}/questions/{qid}/history", Op: "getAnswerHistory", Summary: "Answer history for a question", h: s.answerHistory},
-		{Method: "PUT", Path: "/api/sets/{id}/questions/{qid}/firm-answer", Op: "saveFirmAnswer", Summary: "Save a versioned firm answer", h: s.saveFirmAnswer},
-		{Method: "PATCH", Path: "/api/sets/{id}/questions/{qid}/review", Op: "updateQuestionReview", Summary: "Notes, come-back, objection text", h: s.patchReview},
-		{Method: "POST", Path: "/api/sets/{id}/questions/{qid}/privilege", Op: "addPrivilegeClaim", Summary: "Add a privilege claim", h: s.addPrivilege},
+		{Method: "PUT", Path: "/api/sets/{id}/questions/{qid}/firm-answer", Op: "saveFirmAnswer", In: saveFirmAnswerInput{}, Summary: "Save a versioned firm answer", h: s.saveFirmAnswer},
+		{Method: "PATCH", Path: "/api/sets/{id}/questions/{qid}/review", Op: "updateQuestionReview", In: patchReviewInput{}, Summary: "Notes, come-back, objection text", h: s.patchReview},
+		{Method: "POST", Path: "/api/sets/{id}/questions/{qid}/privilege", Op: "addPrivilegeClaim", In: addPrivilegeInput{}, Summary: "Add a privilege claim", h: s.addPrivilege},
 		{Method: "DELETE", Path: "/api/sets/{id}/questions/{qid}/privilege/{pid}", Op: "deletePrivilegeClaim", Summary: "Remove a privilege claim", h: s.deletePrivilege},
 
 		{Method: "GET", Path: "/api/matters/{matter_id}/flags", Op: "getMatterFlags", Summary: "Computed discovery flags for a matter", h: s.matterFlags},
 		{Method: "GET", Path: "/api/matters/{matter_id}/exhibits", Op: "listExhibits", Query: []string{"limit", "offset"}, Summary: "Exhibit assignments", h: s.listExhibits},
-		{Method: "POST", Path: "/api/matters/{matter_id}/exhibits", Op: "assignExhibit", Summary: "Assign the next exhibit number", h: s.assignExhibit},
+		{Method: "POST", Path: "/api/matters/{matter_id}/exhibits", Op: "assignExhibit", In: assignExhibitInput{}, Require: []string{"file_id"}, Summary: "Assign the next exhibit number", h: s.assignExhibit},
 		{Method: "DELETE", Path: "/api/matters/{matter_id}/exhibits/{assignment_id}", Op: "clearExhibit", Summary: "Clear an exhibit (leaves a gap)", h: s.clearExhibit},
 		{Method: "POST", Path: "/api/matters/{matter_id}/exhibits/{assignment_id}/stamp", Op: "stampExhibit", Summary: "Stamp a derivative copy", h: s.stampExhibit},
 
 		{Method: "GET", Path: "/api/matters/{matter_id}/producibility", Op: "listProducibility", Query: []string{"limit", "offset"}, Summary: "File producibility marks", h: s.listProducibility},
-		{Method: "PUT", Path: "/api/matters/{matter_id}/producibility/{file_id}", Op: "markProducibility", Summary: "Mark producibility", h: s.markProducibility},
-		{Method: "POST", Path: "/api/matters/{matter_id}/recommendations", Op: "recommendProducibility", Summary: "Recommend a producibility mark", h: s.recommend},
+		{Method: "PUT", Path: "/api/matters/{matter_id}/producibility/{file_id}", Op: "markProducibility", In: markProducibilityInput{}, Require: []string{"status"}, Summary: "Mark producibility", h: s.markProducibility},
+		{Method: "POST", Path: "/api/matters/{matter_id}/recommendations", Op: "recommendProducibility", In: recommendInput{}, Require: []string{"file_id", "status"}, Summary: "Recommend a producibility mark", h: s.recommend},
 		{Method: "POST", Path: "/api/matters/{matter_id}/recommendations/{id}/accept", Op: "acceptRecommendation", Summary: "Accept a recommendation", h: s.acceptRecommendation},
 
 		{Method: "GET", Path: "/api/matters/{matter_id}/privilege-log", Op: "listPrivilegeLog", Query: []string{"limit", "offset"}, Summary: "Privilege log entries", h: s.privilegeLog},
-		{Method: "POST", Path: "/api/matters/{matter_id}/privilege-log", Op: "addPrivilegeLogEntry", Summary: "Add a privilege log entry (takes next exhibit)", h: s.addPrivilegeLog},
+		{Method: "POST", Path: "/api/matters/{matter_id}/privilege-log", Op: "addPrivilegeLogEntry", In: addPrivilegeLogInput{}, Summary: "Add a privilege log entry (takes next exhibit)", h: s.addPrivilegeLog},
 
 		{Method: "GET", Path: "/api/matters/{matter_id}/productions", Op: "listProductions", Query: []string{"limit", "offset"}, Summary: "List production sets", h: s.listProductions},
-		{Method: "POST", Path: "/api/matters/{matter_id}/productions", Op: "createProduction", Summary: "Create and Bates-stamp a production set", h: s.createProduction},
+		{Method: "POST", Path: "/api/matters/{matter_id}/productions", Op: "createProduction", In: createProductionInput{}, Require: []string{"file_ids"}, Summary: "Create and Bates-stamp a production set", h: s.createProduction},
 		{Method: "POST", Path: "/api/matters/{matter_id}/productions/{id}/serve", Op: "serveProduction", Summary: "Serve production with privilege log", h: s.serveProduction},
 
 		{Method: "GET", Path: "/api/objections", Op: "listObjections", Summary: "Objection library", h: s.listObjections},
-		{Method: "PUT", Path: "/api/objections/{key}", Op: "updateObjection", Summary: "Update an objection", Admin: true, h: s.putObjection},
+		{Method: "PUT", Path: "/api/objections/{key}", Op: "updateObjection", In: putObjectionInput{}, Summary: "Update an objection", Admin: true, h: s.putObjection},
 		{Method: "GET", Path: "/api/widget/due", Op: "listDueSets", Query: []string{"limit", "offset"}, Summary: "Sets due in widget_due_days", h: s.widgetAPI},
 		{Method: "POST", Path: "/api/people/{id}/add-contact", Op: "addPersonAsContact", Summary: "Add a found person as witness contact", h: s.addContact},
 	}
@@ -109,21 +111,6 @@ var pathParam = regexp.MustCompile(`\{([a-z_]+)\}`)
 func hasBody(method string) bool {
 	return method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch
 }
-
-// jsonBody is the body every POST, PUT and PATCH endpoint takes: a JSON object with the
-// fields its summary names, or the same fields as a form post.
-var jsonBody = map[string]any{"required": false, "content": map[string]any{
-	"application/json":                  map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": true}},
-	"application/x-www-form-urlencoded": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": true}},
-}}
-
-// uploadBody is a file: a multipart form with a "file" field, or the raw bytes with the
-// file name in the name query parameter.
-var uploadBody = map[string]any{"required": true, "content": map[string]any{
-	"multipart/form-data": map[string]any{"schema": map[string]any{"type": "object", "required": []string{"file"},
-		"properties": map[string]any{"file": map[string]string{"type": "string", "format": "binary"}}}},
-	"application/octet-stream": map[string]any{"schema": map[string]string{"type": "string", "format": "binary"}},
-}}
 
 func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 	paths := map[string]map[string]any{}
@@ -149,11 +136,8 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 			"responses":   map[string]any{"200": map[string]string{"description": "OK"}},
 			"security":    []map[string][]string{{"contextToken": {}}},
 		}
-		switch {
-		case rt.Upload:
-			op["requestBody"] = uploadBody
-		case hasBody(rt.Method):
-			op["requestBody"] = jsonBody
+		if rt.Upload || hasBody(rt.Method) {
+			op["requestBody"] = requestBody(rt)
 		}
 		paths[p][strings.ToLower(rt.Method)] = op
 	}

@@ -78,11 +78,14 @@ func (s *Server) clientFormPDF(w http.ResponseWriter, r *http.Request, v viewer)
 	s.done(w, r, http.StatusCreated, map[string]any{"file_id": pdf.ID, "source_file_id": src.ID})
 }
 
+// finalPDFInput is the body finalPDF reads.
+type finalPDFInput struct {
+	FileID string `json:"file_id"`
+}
+
 // finalPDF makes a PDF of an export on the set's matter through the core conversion.
 func (s *Server) finalPDF(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		FileID string `json:"file_id"`
-	}
+	var in finalPDFInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return

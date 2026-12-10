@@ -35,12 +35,15 @@ func (s *Server) listSets(w http.ResponseWriter, r *http.Request, v viewer) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": sets})
 }
 
+// createSetInput is the body createSet reads.
+type createSetInput struct {
+	MatterID  string `json:"matter_id"`
+	FileID    string `json:"file_id"`
+	Direction string `json:"direction" enum:"requests_received,answers_received"`
+}
+
 func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		MatterID  string `json:"matter_id"`
-		FileID    string `json:"file_id"`
-		Direction string `json:"direction"`
-	}
+	var in createSetInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -147,12 +150,15 @@ func (s *Server) getSet(w http.ResponseWriter, r *http.Request, v viewer) {
 	writeJSON(w, http.StatusOK, setJSON(set))
 }
 
+// patchSetInput is the body patchSet reads.
+type patchSetInput struct {
+	TypeOverride *string `json:"type_override"`
+	Title        *string `json:"title"`
+	PartyRole    *string `json:"party_role"`
+}
+
 func (s *Server) patchSet(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		TypeOverride *string `json:"type_override"`
-		Title        *string `json:"title"`
-		PartyRole    *string `json:"party_role"`
-	}
+	var in patchSetInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -520,11 +526,14 @@ func (s *Server) listObjections(w http.ResponseWriter, r *http.Request, v viewer
 	writeJSON(w, http.StatusOK, map[string]any{"data": objs})
 }
 
+// putObjectionInput is the body putObjection reads.
+type putObjectionInput struct {
+	Label string `json:"label"`
+	Body  string `json:"body"`
+}
+
 func (s *Server) putObjection(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		Label string `json:"label"`
-		Body  string `json:"body"`
-	}
+	var in putObjectionInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -566,10 +575,13 @@ func setLockedForEdit(status string) bool {
 	}
 }
 
+// splitQuestionInput is the body splitQuestion reads.
+type splitQuestionInput struct {
+	QuestionID string `json:"question_id"`
+}
+
 func (s *Server) splitQuestion(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		QuestionID string `json:"question_id"`
-	}
+	var in splitQuestionInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -653,10 +665,13 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'','draft','staff',$12,$12)`,
 	s.done(w, r, http.StatusOK, map[string]any{"ids": []string{idA, idB}, "numbers": []string{aNum, bNum}})
 }
 
+// mergeQuestionsInput is the body mergeQuestions reads.
+type mergeQuestionsInput struct {
+	QuestionIDs []string `json:"question_ids"`
+}
+
 func (s *Server) mergeQuestions(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		QuestionIDs []string `json:"question_ids"`
-	}
+	var in mergeQuestionsInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
