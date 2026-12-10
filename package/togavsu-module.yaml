@@ -3,7 +3,7 @@
 # production sets. Starts from a document already on the matter.
 id: discovery
 name: Discovery
-version: "1.0.0"
+version: "1.0.1"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-discovery
 license: Same as Togavsu
