@@ -440,3 +440,56 @@ func filesProduced(files []answerFile) string {
 	}
 	return "Documents produced: " + strings.Join(names, ", ") + "."
 }
+
+// clientQuestion is one question as the client answer flow shows it: the question text,
+// the client's answer and files, and the answer check. Firm review notes, objections and
+// hints stay out.
+type clientQuestion struct {
+	ID                string       `json:"id"`
+	Number            string       `json:"number"`
+	ExactText         string       `json:"exact_text"`
+	PlainText         string       `json:"plain_text"`
+	SubParts          []string     `json:"sub_parts"`
+	AnswerType        string       `json:"answer_type"`
+	Answer            string       `json:"answer"`
+	AnswerFiles       []answerFile `json:"answer_files"`
+	AnswerState       string       `json:"answer_state"`
+	ValidationStatus  string       `json:"validation_status"`
+	ValidationMessage string       `json:"validation_message"`
+	ValidationMissing string       `json:"validation_missing"`
+}
+
+// clientSetView is the client answer flow page as JSON, so a client's agent reads the
+// same questions the client page shows before it saves answers and submits.
+func (s *Server) clientSetView(w http.ResponseWriter, r *http.Request, v viewer) {
+	ctx := r.Context()
+	set, err := s.requireClientSet(ctx, v, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	qs := make([]clientQuestion, zero, len(set.Questions))
+	for _, q := range set.Questions {
+		files, err := s.answerFiles(ctx, q.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if files == nil {
+			files = []answerFile{}
+		}
+		sub := q.SubParts
+		if sub == nil {
+			sub = []string{}
+		}
+		qs = append(qs, clientQuestion{ID: q.ID, Number: q.Number, ExactText: q.ExactText, PlainText: q.PlainText, SubParts: sub,
+			AnswerType: q.AnswerType, Answer: q.ClientAnswer, AnswerFiles: files, AnswerState: q.AnswerState,
+			ValidationStatus: q.ValidationStatus, ValidationMessage: q.ValidationMessage, ValidationMissing: q.ValidationMissing})
+	}
+	out := map[string]any{"id": set.ID, "title": set.Title, "status": set.Status, "submitted": set.SubmittedAt.Valid,
+		"can_supplement": canSupplement(set), "questions": qs}
+	if set.ResponseDeadline.Valid {
+		out["response_deadline"] = set.ResponseDeadline.Time.Format("2006-01-02")
+	}
+	writeJSON(w, http.StatusOK, out)
+}
