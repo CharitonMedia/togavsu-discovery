@@ -185,3 +185,68 @@ func TestPDFsThroughCoreConversion(t *testing.T) {
 		t.Fatalf("foreign final pdf: %d %s", r.Code, r.Body)
 	}
 }
+
+// A client's agent reads the answer flow as JSON: each question with the client's answer,
+// files and answer check, and none of the firm's review notes or objection text. Before
+// the set is shared, on answers received, on a walled matter, or without a valid context
+// token, it gets nothing.
+func TestClientSetJSON(t *testing.T) {
+	k := installed(t)
+	matter, setID, qid := k.readyRogSet()
+	path := "/api/sets/" + setID + "/client"
+	if r := k.do(coretest.ClientRole, "GET", path, matter, nil); r.Code != http.StatusNotFound {
+		t.Fatalf("unshared set: %d %s", r.Code, r.Body)
+	}
+	fid, _ := k.publishMD(coretest.Attorney, matter, "answers-json.pdf", k.fixture("answers-1.md"))
+	recv := k.startSet(coretest.Attorney, matter, fid, "answers_received")
+	if r := k.do(coretest.ClientRole, "GET", "/api/sets/"+str(recv["id"])+"/client", matter, nil); r.Code != http.StatusNotFound {
+		t.Fatalf("answers received: %d %s", r.Code, r.Body)
+	}
+
+	k.shareWithClient(matter, setID)
+	k.want(k.do(coretest.Attorney, "PATCH", "/api/sets/"+setID+"/questions/"+qid+"/review", matter, map[string]any{
+		"notes": "Firm eyes only note", "objection_text": "Firm objection draft"}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter, map[string]any{
+		"answer": "Avery Sample, 1 Example Street."}), http.StatusOK)
+	r := k.want(k.do(coretest.ClientRole, "GET", path, matter, nil), http.StatusOK)
+	if strings.Contains(r.Body, "Firm eyes only note") || strings.Contains(r.Body, "Firm objection draft") || strings.Contains(r.Body, "review_notes") {
+		t.Fatalf("firm review leaked to the client: %s", r.Body)
+	}
+	var got struct {
+		ID        string           `json:"id"`
+		Title     string           `json:"title"`
+		Submitted bool             `json:"submitted"`
+		Questions []map[string]any `json:"questions"`
+	}
+	k.decode(r, &got)
+	if got.ID != setID || got.Title == "" || got.Submitted || len(got.Questions) == 0 {
+		t.Fatalf("client set: %s", r.Body)
+	}
+	q := got.Questions[0]
+	if str(q["id"]) != qid || str(q["answer"]) != "Avery Sample, 1 Example Street." || str(q["exact_text"]) == "" ||
+		str(q["validation_status"]) == "" || q["answer_files"] == nil {
+		t.Fatalf("first question: %#v", q)
+	}
+	// The firm reads the same view.
+	k.want(k.do(coretest.Attorney, "GET", path, matter, nil), http.StatusOK)
+
+	// No context token, or one the core does not know, reads nothing.
+	client := k.As(coretest.ClientRole)
+	for _, tok := range []string{"", "not-a-context-token"} {
+		if r := k.doTok(client, tok, "GET", path, nil); r.Code == http.StatusOK {
+			t.Fatalf("context token %q: %d %s", tok, r.Code, r.Body)
+		}
+	}
+
+	// A shared set on a walled matter stays out of reach of anyone off the wall.
+	walled := k.Walled
+	k.Wall(walled, k.Attorney)
+	wfid, _ := k.publishMD(coretest.Attorney, walled, "wall-client.pdf", k.fixture("served-1-rogs-only.md"))
+	wset := str(k.startSet(coretest.Attorney, walled, wfid, "requests_received")["id"])
+	k.shareWithClient(walled, wset)
+	for _, who := range []string{coretest.ClientRole, coretest.Staff} {
+		if r := k.do(who, "GET", "/api/sets/"+wset+"/client", matter, nil); r.Code != http.StatusNotFound {
+			t.Fatalf("%s on a walled set: %d %s", who, r.Code, r.Body)
+		}
+	}
+}

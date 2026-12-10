@@ -308,14 +308,17 @@ func (s *Server) listSupplements(w http.ResponseWriter, r *http.Request, v viewe
 	writeJSON(w, http.StatusOK, map[string]any{"data": out, "can_supplement": canSupplement(set)})
 }
 
+// addSupplementInput is the body addSupplement reads.
+type addSupplementInput struct {
+	QuestionID string          `json:"question_id"`
+	Text       string          `json:"answer_text"`
+	Files      json.RawMessage `json:"files" items:"string"`
+}
+
 // addSupplement records a client's supplemental answer to one question, flags it for
 // review and notifies the list. The original answer is never changed.
 func (s *Server) addSupplement(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		QuestionID string          `json:"question_id"`
-		Text       string          `json:"answer_text"`
-		Files      json.RawMessage `json:"files"`
-	}
+	var in addSupplementInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -367,14 +370,17 @@ VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, set.ID, q.ID, text, raw, by, s.now()); err !
 	s.done(w, r, http.StatusCreated, map[string]any{"id": id, "question_id": q.ID, "answer_text": text, "answer_files": files})
 }
 
+// patchSupplementInput is the body patchSupplement reads.
+type patchSupplementInput struct {
+	FirmText  *string `json:"firm_text"`
+	FirmNotes *string `json:"firm_notes"`
+	Reviewed  bool    `json:"reviewed"`
+}
+
 // patchSupplement is the firm's review: notes, the firm's version, and Mark reviewed,
 // which clears the supplement flag. The client's text is never changed.
 func (s *Server) patchSupplement(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		FirmText  *string `json:"firm_text"`
-		FirmNotes *string `json:"firm_notes"`
-		Reviewed  bool    `json:"reviewed"`
-	}
+	var in patchSupplementInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -439,4 +445,57 @@ func filesProduced(files []answerFile) string {
 		return ""
 	}
 	return "Documents produced: " + strings.Join(names, ", ") + "."
+}
+
+// clientQuestion is one question as the client answer flow shows it: the question text,
+// the client's answer and files, and the answer check. Firm review notes, objections and
+// hints stay out.
+type clientQuestion struct {
+	ID                string       `json:"id"`
+	Number            string       `json:"number"`
+	ExactText         string       `json:"exact_text"`
+	PlainText         string       `json:"plain_text"`
+	SubParts          []string     `json:"sub_parts"`
+	AnswerType        string       `json:"answer_type"`
+	Answer            string       `json:"answer"`
+	AnswerFiles       []answerFile `json:"answer_files"`
+	AnswerState       string       `json:"answer_state"`
+	ValidationStatus  string       `json:"validation_status"`
+	ValidationMessage string       `json:"validation_message"`
+	ValidationMissing string       `json:"validation_missing"`
+}
+
+// clientSetView is the client answer flow page as JSON, so a client's agent reads the
+// same questions the client page shows before it saves answers and submits.
+func (s *Server) clientSetView(w http.ResponseWriter, r *http.Request, v viewer) {
+	ctx := r.Context()
+	set, err := s.requireClientSet(ctx, v, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	qs := make([]clientQuestion, zero, len(set.Questions))
+	for _, q := range set.Questions {
+		files, err := s.answerFiles(ctx, q.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if files == nil {
+			files = []answerFile{}
+		}
+		sub := q.SubParts
+		if sub == nil {
+			sub = []string{}
+		}
+		qs = append(qs, clientQuestion{ID: q.ID, Number: q.Number, ExactText: q.ExactText, PlainText: q.PlainText, SubParts: sub,
+			AnswerType: q.AnswerType, Answer: q.ClientAnswer, AnswerFiles: files, AnswerState: q.AnswerState,
+			ValidationStatus: q.ValidationStatus, ValidationMessage: q.ValidationMessage, ValidationMissing: q.ValidationMissing})
+	}
+	out := map[string]any{"id": set.ID, "title": set.Title, "status": set.Status, "submitted": set.SubmittedAt.Valid,
+		"can_supplement": canSupplement(set), "questions": qs}
+	if set.ResponseDeadline.Valid {
+		out["response_deadline"] = set.ResponseDeadline.Time.Format("2006-01-02")
+	}
+	writeJSON(w, http.StatusOK, out)
 }

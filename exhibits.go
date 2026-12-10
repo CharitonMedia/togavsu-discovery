@@ -76,10 +76,13 @@ ON CONFLICT (matter_id) DO NOTHING`, matterID, now)
 	return n, err
 }
 
+// assignExhibitInput is the body assignExhibit reads.
+type assignExhibitInput struct {
+	FileID string `json:"file_id"`
+}
+
 func (s *Server) assignExhibit(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		FileID string `json:"file_id"`
-	}
+	var in assignExhibitInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -244,15 +247,18 @@ func (s *Server) listProducibility(w http.ResponseWriter, r *http.Request, v vie
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
+// markProducibilityInput is the body markProducibility reads.
+type markProducibilityInput struct {
+	Status string `json:"status" enum:"unreviewed,discoverable,privileged"`
+	Basis  string `json:"basis"`
+}
+
 func (s *Server) markProducibility(w http.ResponseWriter, r *http.Request, v viewer) {
 	if !s.canMarkProducibility(r.Context(), v) {
 		s.fail(w, r, &inputError{Status: http.StatusForbidden, Code: "not_allowed", Msg: "You may recommend a mark, but you may not apply it."})
 		return
 	}
-	var in struct {
-		Status string `json:"status"`
-		Basis  string `json:"basis"`
-	}
+	var in markProducibilityInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -296,12 +302,15 @@ ON CONFLICT (file_id) DO UPDATE SET status = EXCLUDED.status, marked_by = EXCLUD
 	return tx.Commit()
 }
 
+// recommendInput is the body recommend reads.
+type recommendInput struct {
+	FileID string `json:"file_id"`
+	Status string `json:"status" enum:"unreviewed,discoverable,privileged"`
+	Note   string `json:"note"`
+}
+
 func (s *Server) recommend(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		FileID string `json:"file_id"`
-		Status string `json:"status"`
-		Note   string `json:"note"`
-	}
+	var in recommendInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -419,12 +428,15 @@ SELECT id, description, basis, exhibit_number, file_id, question_id FROM privile
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
+// addPrivilegeLogInput is the body addPrivilegeLog reads.
+type addPrivilegeLogInput struct {
+	Description string `json:"description"`
+	Basis       string `json:"basis"`
+	FileID      string `json:"file_id"`
+}
+
 func (s *Server) addPrivilegeLog(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		Description string `json:"description"`
-		Basis       string `json:"basis"`
-		FileID      string `json:"file_id"`
-	}
+	var in addPrivilegeLogInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
@@ -502,13 +514,16 @@ func (s *Server) listProductions(w http.ResponseWriter, r *http.Request, v viewe
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
+// createProductionInput is the body createProduction reads.
+type createProductionInput struct {
+	Name   string   `json:"name"`
+	Prefix string   `json:"bates_prefix"`
+	Start  int      `json:"bates_start"`
+	Files  []string `json:"file_ids"`
+}
+
 func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v viewer) {
-	var in struct {
-		Name   string   `json:"name"`
-		Prefix string   `json:"bates_prefix"`
-		Start  int      `json:"bates_start"`
-		Files  []string `json:"file_ids"`
-	}
+	var in createProductionInput
 	if err := bind(r, &in); err != nil {
 		s.fail(w, r, err)
 		return
