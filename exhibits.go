@@ -173,7 +173,7 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 		return
 	}
 	label := "EXHIBIT " + num
-	stamped, err := stampPDF(orig, label)
+	stamped, err := stampPDF(ctx, orig, label)
 	if err != nil {
 		s.fail(w, r, stampFailed("exhibit stamp failed: "+err.Error()))
 		return
@@ -606,7 +606,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v view
 			return
 		}
 	}
-	stampedFiles, ranges, _, err := stampPDFBatesMulti(origs, in.Prefix, start)
+	stampedFiles, ranges, _, err := stampPDFBatesMulti(ctx, origs, in.Prefix, start)
 	if err != nil {
 		s.fail(w, r, stampFailed("production Bates stamp failed: "+err.Error()))
 		return

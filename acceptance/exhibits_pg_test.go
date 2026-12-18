@@ -2,11 +2,13 @@ package acceptance
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/CharitonMedia/togavsu-discovery/internal/pdfstamp"
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 )
 
@@ -65,14 +67,13 @@ func TestMODDSC13ExhibitNumbers(t *testing.T) {
 
 // MOD-DSC-14 Stamp lands on derivative PDF; original unchanged; stamped original content survives.
 func TestMODDSC14StampDerivative(t *testing.T) {
-	requirePdfcraft(t)
 	k := installed(t)
 	w := k.world()
 	cases := []struct {
 		name string
 		pdf  []byte
 	}{
-		{"flate-embedded", multiPageFlateEmbeddedPDF(t)},
+		{"embedded-font", multiPagePDF(t)},
 		{"mixed-sizes", mixedPageSizePDF(t)},
 		{"scan-image", scanImagePDF(t)},
 		{"committed-objstm", mustTestdataPDF(t, "objstm_xrefstream.pdf")},
@@ -82,7 +83,7 @@ func TestMODDSC14StampDerivative(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			orig := tc.pdf
-			beforePages := pdfcraftPageCount(t, orig)
+			beforePages := pdfPageCount(t, orig)
 			fid := k.file(coretest.Attorney, w.Matter, tc.name+".pdf", orig, nil)
 			var asg map[string]any
 			k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/exhibits", w.Matter, map[string]any{
@@ -101,7 +102,7 @@ func TestMODDSC14StampDerivative(t *testing.T) {
 			if num == "" {
 				t.Fatalf("missing exhibit_number: %#v", asg)
 			}
-			text := pdfcraftTextBytes(t, stamped)
+			text := pdfTextBytes(t, stamped)
 			if !strings.Contains(text, "EXHIBIT "+num) {
 				t.Fatalf("stamp missing from PDF text: %q", text)
 			}
@@ -121,8 +122,13 @@ func TestMODDSC14StampDerivative(t *testing.T) {
 					t.Fatalf("original page text missing: %q", text)
 				}
 			}
-			if pdfcraftPageCount(t, stamped) != beforePages {
-				t.Fatalf("page count changed %d→%d", beforePages, pdfcraftPageCount(t, stamped))
+			if tc.name == "embedded-font" {
+				if n, err := pdfstamp.EmbeddedFonts(context.Background(), stamped); err != nil || n != 1 {
+					t.Fatalf("embedded font lost: %d, %v", n, err)
+				}
+			}
+			if pdfPageCount(t, stamped) != beforePages {
+				t.Fatalf("page count changed %d→%d", beforePages, pdfPageCount(t, stamped))
 			}
 			again := k.downloadFile(coretest.Attorney, fid)
 			if again != string(orig) {
@@ -191,7 +197,6 @@ func TestMODDSC15PrivilegeLogExhibit(t *testing.T) {
 
 // MOD-DSC-16 Production Bates-stamps PDFs in order with prefix and serves privilege log.
 func TestMODDSC16Production(t *testing.T) {
-	requirePdfcraft(t)
 	k := installed(t)
 	w := k.world()
 	var cur []map[string]any
@@ -202,7 +207,7 @@ func TestMODDSC16Production(t *testing.T) {
 	}
 	settings["producibility_markers"] = k.Attorney.ID
 	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/modules/discovery/settings", settings)
-	p1 := multiPageFlateEmbeddedPDF(t)
+	p1 := multiPagePDF(t)
 	p2 := mixedPageSizePDF(t)
 	p3scan := scanImagePDF(t)
 	f1 := k.file(coretest.Attorney, w.Matter, "p1.pdf", p1, nil)
@@ -243,21 +248,21 @@ func TestMODDSC16Production(t *testing.T) {
 		t.Fatal(b0)
 	}
 	pdf := []byte(k.downloadFile(coretest.Attorney, stampedID))
-	text := pdfcraftTextBytes(t, pdf)
+	text := pdfTextBytes(t, pdf)
 	if !strings.HasPrefix(string(pdf), "%PDF") || !strings.Contains(text, "EX0001") || !strings.Contains(text, "EX0002") {
 		t.Fatalf("Bates stamps missing from PDF text: %q", text)
 	}
-	if pdfcraftPageCount(t, pdf) != pdfcraftPageCount(t, p1) {
+	if pdfPageCount(t, pdf) != pdfPageCount(t, p1) {
 		t.Fatal("page count changed for file 1")
 	}
 	if !strings.Contains(text, "Page One Evidence") {
 		t.Fatalf("original text lost: %q", text)
 	}
-	text2 := pdfcraftTextBytes(t, []byte(k.downloadFile(coretest.Attorney, str(b1["stamped_file_id"]))))
+	text2 := pdfTextBytes(t, []byte(k.downloadFile(coretest.Attorney, str(b1["stamped_file_id"]))))
 	if !strings.Contains(text2, "EX0003") || !strings.Contains(text2, "EX0004") {
 		t.Fatalf("file 2 Bates missing: %q", text2)
 	}
-	text3 := pdfcraftTextBytes(t, []byte(k.downloadFile(coretest.Attorney, str(b2["stamped_file_id"]))))
+	text3 := pdfTextBytes(t, []byte(k.downloadFile(coretest.Attorney, str(b2["stamped_file_id"]))))
 	if !strings.Contains(text3, "EX0005") {
 		t.Fatalf("scan Bates missing: %q", text3)
 	}
@@ -301,7 +306,6 @@ func mustTestdataPDF(t *testing.T, name string) []byte {
 // Second production continues Bates from the matter's highest stored number for the
 // prefix; an overlapping requested range is refused.
 func TestBatesContinuesAcrossProductions(t *testing.T) {
-	requirePdfcraft(t)
 	k := installed(t)
 	w := k.world()
 	var cur []map[string]any

@@ -20,10 +20,9 @@ var (
 	fallbackUploadMB     = (one << 6) + (one << 5) + (one << 2)              // 100, the upload_max_mb default
 	megabyteShift        = (one << 4) + (one << 2)                           // 20: MB to bytes
 	batesDigits          = one << 2                                          // 4
-	fileModeOwnerRW      = (one << 8) + (one << 7)                           // 0o600
-	dirModeOwnerRWX      = fileModeOwnerRW + (one << 6)                      // 0o700
-	exhibitStampFontSize = (one << 3) + (one << 2)                           // 12
-	maxEventAttempts     = (one << 2) + one                                  // 5
-	eventBackoffBaseSecs = one                                               // 1s, doubled each attempt
-	eventBackoffShiftCap = one << 3                                          // cap 2^8 so delays stay bounded
+
+	exhibitStampFontSize = (one << 3) + (one << 2) // 12
+	maxEventAttempts     = (one << 2) + one        // 5
+	eventBackoffBaseSecs = one                     // 1s, doubled each attempt
+	eventBackoffShiftCap = one << 3                // cap 2^8 so delays stay bounded
 )
