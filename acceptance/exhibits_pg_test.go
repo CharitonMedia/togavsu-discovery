@@ -2,11 +2,13 @@ package acceptance
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/CharitonMedia/togavsu-discovery/internal/pdfstamp"
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 )
 
@@ -71,7 +73,7 @@ func TestMODDSC14StampDerivative(t *testing.T) {
 		name string
 		pdf  []byte
 	}{
-		{"multi-page", multiPagePDF(t)},
+		{"embedded-font", multiPagePDF(t)},
 		{"mixed-sizes", mixedPageSizePDF(t)},
 		{"scan-image", scanImagePDF(t)},
 		{"committed-objstm", mustTestdataPDF(t, "objstm_xrefstream.pdf")},
@@ -118,6 +120,11 @@ func TestMODDSC14StampDerivative(t *testing.T) {
 			default:
 				if !strings.Contains(text, "Page One Evidence") && !strings.Contains(text, "Letter Page") {
 					t.Fatalf("original page text missing: %q", text)
+				}
+			}
+			if tc.name == "embedded-font" {
+				if n, err := pdfstamp.EmbeddedFonts(context.Background(), stamped); err != nil || n != 1 {
+					t.Fatalf("embedded font lost: %d, %v", n, err)
 				}
 			}
 			if pdfPageCount(t, stamped) != beforePages {

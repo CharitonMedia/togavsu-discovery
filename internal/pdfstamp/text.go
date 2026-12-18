@@ -29,8 +29,8 @@ func Text(ctx context.Context, pdf []byte) (string, error) {
 		if err != nil && err != model.ErrNoContent {
 			return "", fmt.Errorf("page %d: %w", p, err)
 		}
-		showText(&b, content)
-		if err := formText(pctx.XRefTable, d, &b, map[int]bool{}); err != nil {
+		drawn := showText(&b, content)
+		if err := formText(pctx.XRefTable, d, drawn, &b, map[int]bool{}); err != nil {
 			return "", fmt.Errorf("page %d: %w", p, err)
 		}
 		b.WriteString("\f")
@@ -38,9 +38,10 @@ func Text(ctx context.Context, pdf []byte) (string, error) {
 	return b.String(), nil
 }
 
-// formText adds the text of every form XObject in d's resources, following nested forms
-// once each.
-func formText(xt *model.XRefTable, d types.Dict, b *strings.Builder, seen map[int]bool) error {
+// formText adds the text of the form XObjects in d's resources that the content drew
+// with Do, following nested forms once each. A form that sits in the resources but is
+// never drawn shows nothing and adds no text.
+func formText(xt *model.XRefTable, d types.Dict, drawn []string, b *strings.Builder, seen map[int]bool) error {
 	res, err := xt.DereferenceDict(d["Resources"])
 	if err != nil || res == nil {
 		return err
@@ -49,7 +50,11 @@ func formText(xt *model.XRefTable, d types.Dict, b *strings.Builder, seen map[in
 	if err != nil || xobjs == nil {
 		return err
 	}
-	for _, o := range xobjs {
+	for _, name := range drawn {
+		o, ok := xobjs[name]
+		if !ok {
+			continue
+		}
 		if ref, ok := o.(types.IndirectRef); ok {
 			if seen[ref.ObjectNumber.Value()] {
 				continue
@@ -66,17 +71,19 @@ func formText(xt *model.XRefTable, d types.Dict, b *strings.Builder, seen map[in
 		if err := sd.Decode(); err != nil {
 			return err
 		}
-		showText(b, sd.Content)
-		if err := formText(xt, sd.Dict, b, seen); err != nil {
+		inner := showText(b, sd.Content)
+		if err := formText(xt, sd.Dict, inner, b, seen); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// showText writes the string operands of Tj, TJ, ' and " in a content stream.
-func showText(b *strings.Builder, content []byte) {
-	var last string
+// showText writes the string operands of Tj, TJ, ' and " in a content stream and returns
+// the names of the XObjects it draws with Do, in order.
+func showText(b *strings.Builder, content []byte) []string {
+	var last, name string
+	var drawn []string
 	var array []string
 	inArray := false
 	for i := zero; i < len(content); {
@@ -99,7 +106,7 @@ func showText(b *strings.Builder, content []byte) {
 		case c == '<':
 			end := strings.IndexByte(string(content[i:]), '>')
 			if end < zero {
-				return
+				return drawn
 			}
 			s := hexString(content[i+one : i+end])
 			i += end + one
@@ -115,12 +122,21 @@ func showText(b *strings.Builder, content []byte) {
 			inArray = false
 			last = strings.Join(array, "")
 			i++
+		case c == '/':
+			start := i + one
+			i++
+			for i < len(content) && isRegular(content[i]) {
+				i++
+			}
+			name = decodeName(content[start:i])
 		case isRegular(c):
 			start := i
 			for i < len(content) && isRegular(content[i]) {
 				i++
 			}
 			switch string(content[start:i]) {
+			case "Do":
+				drawn = append(drawn, name)
 			case "Tj", "TJ", "'", `"`:
 				b.WriteString(last)
 				b.WriteString("\n")
@@ -130,6 +146,7 @@ func showText(b *strings.Builder, content []byte) {
 			i++
 		}
 	}
+	return drawn
 }
 
 func isRegular(c byte) bool {
@@ -214,4 +231,20 @@ func literal(in []byte) (string, int) {
 		}
 	}
 	return latin1(out), len(in)
+}
+
+// decodeName reads a PDF name's #xx escapes.
+func decodeName(raw []byte) string {
+	var out []byte
+	for i := zero; i < len(raw); i++ {
+		if raw[i] == '#' && i+one+one < len(raw) {
+			if v, err := hex.DecodeString(string(raw[i+one : i+one+one+one])); err == nil {
+				out = append(out, v[zero])
+				i += one + one
+				continue
+			}
+		}
+		out = append(out, raw[i])
+	}
+	return string(out)
 }

@@ -31,7 +31,10 @@ func pdfSizes(t *testing.T, pdf []byte) []pdfstamp.Size {
 }
 
 func TestStampPDFPreservesPagesAndText(t *testing.T) {
-	orig := pdffixture.Build(pdffixture.Letter("Page One Evidence"), pdffixture.Landscape("Page Two Evidence"))
+	orig := pdffixture.Build(pdffixture.Embedded("Page One Evidence"), pdffixture.Page{W: 792, H: 612, Lines: []string{"Page Two Evidence"}, Embedded: true})
+	if !bytes.Contains(orig, []byte("/FontFile2")) || !bytes.Contains(orig, []byte("/FlateDecode")) {
+		t.Fatal("fixture must embed a font in FlateDecode streams")
+	}
 	keep := append([]byte(nil), orig...)
 	out, err := stampPDF(context.Background(), orig, "EXHIBIT 1")
 	if err != nil {
@@ -42,6 +45,9 @@ func TestStampPDFPreservesPagesAndText(t *testing.T) {
 	}
 	if !bytes.Equal(orig, keep) {
 		t.Fatal("original mutated")
+	}
+	if n, err := pdfstamp.EmbeddedFonts(context.Background(), out); err != nil || n != 1 {
+		t.Fatalf("embedded fonts %d, %v", n, err)
 	}
 	if before, after := pdfSizes(t, orig), pdfSizes(t, out); len(after) != 2 || !reflect.DeepEqual(before, after) {
 		t.Fatalf("pages or sizes changed: %v -> %v", before, after)
@@ -67,7 +73,7 @@ func TestStampPDFFailureIsClear(t *testing.T) {
 
 func TestStampPDFBatesAcrossFiles(t *testing.T) {
 	inputs := [][]byte{
-		pdffixture.Build(pdffixture.Letter("Page One Evidence"), pdffixture.Letter("Page Two Evidence")),
+		pdffixture.Build(pdffixture.Embedded("Page One Evidence"), pdffixture.Embedded("Page Two Evidence")),
 		pdffixture.Build(pdffixture.Letter("Letter Page"), pdffixture.Landscape("Landscape Page")),
 		pdffixture.Build(pdffixture.Scan()),
 	}

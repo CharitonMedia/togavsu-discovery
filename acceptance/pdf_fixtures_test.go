@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -15,9 +16,15 @@ func minimalPDF() []byte {
 	return pdffixture.Build(pdffixture.Letter())
 }
 
+// multiPagePDF is two pages in an embedded TrueType font with FlateDecode streams, the
+// way word processors save documents.
 func multiPagePDF(t *testing.T) []byte {
 	t.Helper()
-	return pdffixture.Build(pdffixture.Letter("Page One Evidence"), pdffixture.Letter("Page Two Evidence"))
+	b := pdffixture.Build(pdffixture.Embedded("Page One Evidence"), pdffixture.Embedded("Page Two Evidence"))
+	if !bytes.Contains(b, []byte("/FontFile2")) || !bytes.Contains(b, []byte("/FlateDecode")) {
+		t.Fatal("fixture must embed a font in FlateDecode streams")
+	}
+	return b
 }
 
 func mixedPageSizePDF(t *testing.T) []byte {

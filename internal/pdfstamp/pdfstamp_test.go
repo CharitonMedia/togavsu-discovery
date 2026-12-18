@@ -149,3 +149,47 @@ func TestCommittedProducerPDFs(t *testing.T) {
 		}
 	}
 }
+
+// Text reports only what a page draws: a form XObject that sits in the resources but is
+// never drawn with Do adds nothing, so a stamp that is never drawn fails the checks.
+func TestTextSkipsUndrawnForms(t *testing.T) {
+	pdf := pdffixture.Build(pdffixture.Page{W: 612, H: 792, Lines: []string{"Shown"}, Undrawn: "HIDDEN"})
+	got := text(t, pdf)
+	if !strings.Contains(got, "Shown") || strings.Contains(got, "HIDDEN") {
+		t.Fatalf("text %q", got)
+	}
+	out, err := Label(context.Background(), pdf, "EXHIBIT 2", 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, out); !strings.Contains(got, "EXHIBIT 2") || strings.Contains(got, "HIDDEN") {
+		t.Fatalf("stamped text %q", got)
+	}
+}
+
+// Word-processor PDFs embed their fonts; stamping keeps the embedded font and its text.
+func TestLabelAndBatesKeepEmbeddedFonts(t *testing.T) {
+	orig := pdffixture.Build(pdffixture.Embedded("Page One Evidence"), pdffixture.Embedded("Page Two Evidence"))
+	if !bytes.Contains(orig, []byte("/FontFile2")) || !bytes.Contains(orig, []byte("/FlateDecode")) {
+		t.Fatal("fixture must embed a TrueType font in FlateDecode streams")
+	}
+	label, err := Label(context.Background(), orig, "EXHIBIT 1", 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bates, _, _, err := Bates(context.Background(), [][]byte{orig}, "PROD", 1, 4, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, out := range map[string][]byte{"label": label, "bates": bates[0]} {
+		if n, err := EmbeddedFonts(context.Background(), out); err != nil || n != 1 {
+			t.Fatalf("%s: embedded fonts %d, %v", name, n, err)
+		}
+		got := text(t, out)
+		for _, want := range []string{"Page One Evidence", "Page Two Evidence"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("%s: lost %q in %q", name, want, got)
+			}
+		}
+	}
+}

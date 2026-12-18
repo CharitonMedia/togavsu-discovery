@@ -164,3 +164,29 @@ func PageSizes(ctx context.Context, pdf []byte) ([]Size, error) {
 	}
 	return out, nil
 }
+
+// EmbeddedFonts counts the font programs (FontFile, FontFile2, FontFile3) the PDF
+// embeds, wherever they sit, object streams included.
+func EmbeddedFonts(ctx context.Context, pdf []byte) (int, error) {
+	pctx, err := read(ctx, pdf)
+	if err != nil {
+		return zero, err
+	}
+	n := zero
+	for _, entry := range pctx.XRefTable.Table {
+		if entry == nil || entry.Free || entry.Object == nil {
+			continue
+		}
+		d, ok := entry.Object.(types.Dict)
+		if !ok || d.Type() == nil || *d.Type() != "FontDescriptor" {
+			continue
+		}
+		for _, k := range []string{"FontFile", "FontFile2", "FontFile3"} {
+			if _, ok := d[k]; ok {
+				n++
+				break
+			}
+		}
+	}
+	return n, nil
+}
