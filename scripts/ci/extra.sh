@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Extra CI checks after go test. PdfCraft is installed by scripts/ci/setup.sh.
+# Extra CI checks after go test.
 set -euo pipefail
-if ! command -v pdfcraft-cli >/dev/null 2>&1; then
-  echo "pdfcraft-cli missing on PATH; scripts/ci/setup.sh must run before tests" >&2
-  exit 1
-fi
-pdfcraft-cli --version
 test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+# Stamping is pure Go: the module binary must build with cgo off.
+CGO_ENABLED=0 go build -o /dev/null ./cmd/discovery

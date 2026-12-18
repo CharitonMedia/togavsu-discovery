@@ -6,19 +6,12 @@ A Togavsu marketplace module (`discovery`). Handles written discovery on a matte
 
 The spec is [docs/SPEC.md](docs/SPEC.md), from section 8 of the Togavsu modules PRD, batch 2. Build rules are in [AGENTS.md](AGENTS.md).
 
-## Runtime dependency: PdfCraft
+## PDF stamping
 
-Exhibit stamps and Bates numbering run headlessly through **pdfcraft-cli 0.21.1**
-([storytold/pdfcraft](https://github.com/storytold/pdfcraft), MIT and Apache-2.0).
-The module image and CI install that pinned release and verify its `.asc` signature
-against the ArtCraft Linux release signing key
-(`2B76 741B 414A AD6C D33E  6312 13A0 05C0 B9D7 C3ED`). There is no hand-written
-PDF parser or writer in this module.
-
-Install the same pinned CLI for local tests:
-
-```bash
-bash scripts/ci/install-pdfcraft.sh
-```
+Exhibit stamps and Bates numbers are drawn in pure Go inside the module binary
+(`internal/pdfstamp`, built on [pdfcpu](https://github.com/pdfcpu/pdfcpu), Apache-2.0).
+The stamp goes on a new copy of the file; the original stays untouched. The image is
+`distroless/static` with no C library and no outside program to install, for tests or
+for the module.
 
 License: Same as Togavsu; see LICENSE.
