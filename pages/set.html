@@ -16,6 +16,8 @@
 {{template "strip" .Strip}}
 </section>
 {{if .NoObjections}}{{template "notice" (dict "Tone" "info" "Title" "No objections needed" "Text" "The firm agreed to answer this set without objections. Firm review hides the objection picker and the response leaves objection text out.")}}{{end}}
+{{with .PickHref}}<div class="notice notice-attention"><p class="notice-title">Pick the date the deadlines count from</p>
+<p>The certificate of service gives a different date than the day the served file came in. Until someone picks, the certificate date counts. <a href="{{.}}">Pick the date</a></p></div>{{end}}
 {{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
 {{end}}
 {{with .Tabs}}{{template "tabs" (dict "Label" "Parts of this set" "Tabs" .)}}{{end}}
@@ -70,7 +72,8 @@
 {{define "setpage-client"}}{{with .P}}
 <section class="card" aria-labelledby="client-share-title">
 <h2 class="card-title" id="client-share-title">Share with the client</h2>
-{{if .Shared}}<p>This set is shared with the client.</p>{{else}}
+{{if .Shared}}<p>This set is shared with the client. The client answers it under Discovery questions in the client portal.</p>
+{{with .ClientHref}}<p><a href="{{.}}">See the client's page</a></p>{{end}}{{else}}
 <div class="card-actions">{{template "action" (dict "A" .Send "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>
 {{end}}
 {{with .Access}}{{if not .HasAccess}}{{template "notice" (dict "Tone" "attention" "Title" "Client portal" "Text" .Message)}}{{end}}{{end}}

@@ -78,6 +78,13 @@ tabs:
     title: Discovery
     placement: matter
     path: /matter
+  # Slice D (portal): the client's list of shared sets, the client portal's Discovery
+  # questions tab. Each set opens /client/sets/{id}; only shared sets show.
+  - id: answers
+    title: Discovery questions
+    placement: client
+    path: /client/sets
+    params: [matter_id]
 matter_items:
   - id: start-from-file
     kind: action
