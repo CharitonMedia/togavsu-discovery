@@ -9,7 +9,7 @@ import (
 
 func (k *kit) readyRogSet() (matter, setID, qid string) {
 	k.t.Helper()
-	// Use the harness Open matter so coretest.Client is on the wall and can answer.
+	// Use the harness Open matter, where coretest.Client is the client, so the client can answer.
 	matter = k.Open
 	k.Admin.Must(http.StatusOK, "PATCH", "/api/v1/matters/"+matter, map[string]any{"client_position": "Petitioner"})
 	md := k.fixture("served-1-rogs-only.md")

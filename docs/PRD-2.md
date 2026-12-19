@@ -29,7 +29,7 @@ and see what's left without calling the office.
   the core and the module kit now). Discovery declares its panels so each person can hide, move and resize them.
 - **Agents.** Every action on every screen is also a JSON endpoint under /m/discovery/api/ and in openapi.json.
 - **Access.** Staff and attorneys have the same access. Only settings, access and roles are admin-only. No
-  attorney-only defaults anywhere in the module. Ethical walls from the core still apply.
+  attorney-only defaults anywhere in the module.
 - **Words.** Every word a person reads follows the writing rules in AGENTS.md.
 
 ## 2. Where discovery lives in the matter
