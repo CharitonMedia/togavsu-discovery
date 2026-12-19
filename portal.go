@@ -82,6 +82,7 @@ type portalExtras struct {
 	saved        map[string]time.Time
 	uploads      map[string][]portalUpload
 	asks         map[string][]clientAsk
+	supplements  []supplementRow
 	noObjections bool
 }
 
@@ -104,8 +105,8 @@ func (e portalExtras) fields(q questionRow) portalQuestionFields {
 	return f
 }
 
-// loadPortalExtras reads Not applicable reasons, last save times, uploads and questions
-// to the attorney for every request in a set.
+// loadPortalExtras reads Not applicable reasons, last save times, documents, supplements
+// and questions to the attorney for every request in a set.
 func (s *Server) loadPortalExtras(ctx context.Context, set setRow) (portalExtras, error) {
 	e := portalExtras{na: map[string]string{}, saved: map[string]time.Time{}, uploads: map[string][]portalUpload{}, asks: map[string][]clientAsk{}}
 	noObjections, err := s.noObjections(ctx, set.ID)
@@ -194,6 +195,24 @@ FROM client_uploads u WHERE u.set_id = $1 ORDER BY u.uploaded_at, u.file_id`, se
 			e.uploads[qid] = append(e.uploads[qid], portalUpload{FileID: f.FileID, Name: f.Name})
 		}
 	}
+	e.supplements, err = s.loadSupplements(ctx, set.ID, false)
+	if err != nil {
+		return e, err
+	}
+	// A supplement can attach an existing matter file without a separate upload.
+	for _, sp := range e.supplements {
+		at, _ := time.Parse(time.RFC3339, sp.CreatedAt)
+		for _, f := range sp.Files {
+			key := questionFile{sp.QuestionID, f.FileID}
+			if listed[key] {
+				continue
+			}
+			listed[key] = true
+			e.uploads[sp.QuestionID] = append(e.uploads[sp.QuestionID], portalUpload{
+				FileID: f.FileID, Name: f.Name, Supplement: true, UploadedAt: sp.CreatedAt, at: at,
+			})
+		}
+	}
 	asks, err := s.loadAsks(ctx, askFilter{SetID: set.ID, All: true})
 	if err != nil {
 		return e, err
@@ -220,9 +239,8 @@ type portalAskView struct {
 }
 
 type portalSupplementView struct {
-	Text  string
-	Files []answerFile
-	At    portalTime
+	Text string
+	At   portalTime
 }
 
 // portalRequestView is one request card on the client's page and receipt.
@@ -277,10 +295,6 @@ type portalView struct {
 // and the overview counts by type with what's left.
 func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, set setRow) (portalView, error) {
 	e, err := s.loadPortalExtras(ctx, set)
-	if err != nil {
-		return portalView{}, err
-	}
-	sups, err := s.loadSupplements(ctx, set.ID, false)
 	if err != nil {
 		return portalView{}, err
 	}
@@ -346,10 +360,10 @@ func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, s
 			}
 			rv.Asks = append(rv.Asks, av)
 		}
-		for _, sp := range sups {
-			if sp.QuestionID == q.ID {
+		for _, sp := range e.supplements {
+			if sp.QuestionID == q.ID && sp.Text != "" {
 				at, _ := time.Parse(time.RFC3339, sp.CreatedAt)
-				rv.Supplements = append(rv.Supplements, portalSupplementView{Text: sp.Text, Files: sp.Files, At: portalStamp(at, loc)})
+				rv.Supplements = append(rv.Supplements, portalSupplementView{Text: sp.Text, At: portalStamp(at, loc)})
 			}
 		}
 		rv.CheckTone, rv.CheckMessage, rv.CheckMissing = portalCheck(q, rv.NA)

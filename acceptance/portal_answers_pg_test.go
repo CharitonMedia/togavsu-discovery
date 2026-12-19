@@ -329,6 +329,54 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 	}
 }
 
+func TestPortalListsFileOnlySupplementFromMatter(t *testing.T) {
+	k := installed(t)
+	matter, setID, qid := k.readyRogSet()
+	k.shareWithClient(matter, setID)
+	api := "/api/sets/" + setID
+	k.want(k.do(coretest.ClientRole, "POST", api+"/submit", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Attorney, "POST", api+"/serve", matter, nil), http.StatusOK)
+	const name = "existing-statement.pdf"
+	fileID := k.file(coretest.Attorney, matter, name, []byte("%PDF-1.4 synthetic statement"), nil)
+	k.want(k.do(coretest.ClientRole, "POST", api+"/supplements", matter,
+		map[string]any{"question_id": qid, "files": []string{fileID}}), http.StatusCreated)
+	if n := k.moduleCount(`SELECT COUNT(*) FROM client_uploads WHERE file_id = $1`, fileID); n != 0 {
+		t.Fatalf("file-only supplement has %d upload rows, want zero", n)
+	}
+	var receipt struct {
+		Requests []struct {
+			QuestionID string `json:"question_id"`
+			Files      []struct {
+				FileID     string `json:"file_id"`
+				Name       string `json:"name"`
+				UploadedAt string `json:"uploaded_at"`
+				Supplement bool   `json:"supplement"`
+			} `json:"files"`
+		} `json:"requests"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", api+"/receipt", matter, nil), http.StatusOK), &receipt)
+	found := false
+	for _, q := range receipt.Requests {
+		if q.QuestionID != qid {
+			continue
+		}
+		if len(q.Files) != 1 || q.Files[0].FileID != fileID || q.Files[0].Name != name || !q.Files[0].Supplement {
+			t.Fatalf("supplement files in receipt: %+v", q.Files)
+		}
+		if _, err := time.Parse(time.RFC3339, q.Files[0].UploadedAt); err != nil {
+			t.Fatalf("supplement time: %v", err)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("receipt lacks the supplemented question")
+	}
+	page := k.want(k.do(coretest.ClientRole, "GET", "/client/sets/"+setID, matter, nil), http.StatusOK).Body
+	if !strings.Contains(page, `class="portal-file-name">`+name+`</span>`) || strings.Contains(page, "What you added after sending") {
+		t.Fatal("file-only supplement should appear as a document, without an empty text entry")
+	}
+}
+
 // A client's agent marks a request not applicable and clears it with JSON; typing an
 // answer through build 1's endpoint clears the mark.
 func TestPortalNotApplicableJSON(t *testing.T) {
