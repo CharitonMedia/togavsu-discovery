@@ -20,10 +20,11 @@ import (
 // the texting module's sms.send.v1 contract (kind reminder). Nothing goes for a set that
 // isn't shared, is submitted, has nothing open, or has reminders turned off.
 //
-// The pinned core has no scheduler a module can register work with, so the module checks
-// once an hour from the module process. Several copies of the module can run: each check
-// holds an advisory lock, and each reminder is claimed by its set and day in
-// set_reminders before it goes, so the reminder for a day never goes twice.
+// The module's timer runs the check once an hour in the module process, as background
+// work the kit supports. Several copies of the module can run: each check holds an
+// advisory lock, and each reminder is claimed by its set and day in set_reminders before
+// it goes. Each channel keeps its status on that row, so a channel that went never goes
+// again for that day, and a channel that failed is tried again on the next check.
 
 // smsContract is the texting module's send contract.
 const smsContract = "sms.send.v1"
@@ -227,6 +228,9 @@ type reminderRun struct {
 	Today   string         `json:"today"`
 	Checked int            `json:"checked"`
 	Sent    []reminderSent `json:"sent"`
+	// WaiversWaiting counts deadlines of deleted sets the core still hasn't marked waived
+	// after this check tried them again.
+	WaiversWaiting int `json:"waivers_waiting"`
 }
 
 // reminderSent is one reminder a check sent.
@@ -257,6 +261,12 @@ func (s *Server) runReminders(ctx context.Context) (reminderRun, error) {
 	}
 	defer func() { _, _ = conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, key) }()
 	run.Ran = true
+
+	// Deadlines of deleted sets that the core didn't mark waived at the time go again
+	// first, whatever the reminder settings say.
+	if run.WaiversWaiting, err = s.waiveOutstanding(ctx, "", ""); err != nil {
+		s.logf("discovery: deadline waivers: %v", err)
+	}
 
 	rs := s.reminderSettingsNow(ctx)
 	today := dateIn(s.now(), s.firmLocation(ctx, ""))
@@ -325,7 +335,10 @@ func (s *Server) reminderPlanFor(ctx context.Context, set setRow, rs reminderSet
 	if set.SharedAt.Valid {
 		p.Shared = dateIn(set.SharedAt.Time, loc)
 	}
-	rows, err := s.c.DB.QueryContext(ctx, `SELECT remind_on FROM set_reminders WHERE set_id = $1`, set.ID)
+	// A day counts as sent once no channel waits on a retry.
+	rows, err := s.c.DB.QueryContext(ctx, `
+SELECT remind_on FROM set_reminders
+ WHERE set_id = $1 AND email_status <> 'failed' AND text_status <> 'failed'`, set.ID)
 	if err != nil {
 		return p, err
 	}
@@ -414,7 +427,18 @@ func (s *Server) reminderItems(ctx context.Context, set setRow) ([]openItem, err
 	return out, nil
 }
 
-// remindSet sends one set's reminder when one is due today. ok is false when nothing went.
+// What a reminder day records for a channel Discovery won't send.
+const (
+	msgEmailOff     = "Email reminders are off in the firm's reminder channels setting."
+	msgTextOff      = "Text reminders are off in the firm's reminder channels setting."
+	msgClientUnread = "Discovery couldn't read the matter's client. It tries again within the hour."
+	msgNothingOpen  = "Nothing was open when Discovery tried again, so nothing more went."
+	msgLaterDay     = "The next reminder's day came first, so that reminder went instead of a second try."
+)
+
+// remindSet sends one set's reminder when one is due today. The first check on a day
+// claims it and sends every channel; a later check that day sends again only a channel
+// that failed, never one that went. ok is false when nothing went.
 func (s *Server) remindSet(ctx context.Context, setID string, rs reminderSettings, today time.Time) (reminderSent, bool, error) {
 	set, err := s.loadSet(ctx, setID)
 	if err != nil {
@@ -429,54 +453,157 @@ func (s *Server) remindSet(ctx context.Context, setID string, rs reminderSetting
 	if !ok {
 		return reminderSent{}, false, nil
 	}
+	day := dateText(mark.On)
 	items, err := s.reminderItems(ctx, set)
-	if err != nil || len(items) == zero {
+	if err != nil {
 		return reminderSent{}, false, err
+	}
+	if len(items) == zero {
+		// A channel waiting on a retry has nothing left to say.
+		return reminderSent{}, false, settleRetries(ctx, s.c.DB, set.ID, day, false, msgNothingOpen)
 	}
 	raw, err := json.Marshal(items)
 	if err != nil {
 		return reminderSent{}, false, err
 	}
-	// Claim the day first: a second copy of the module, or a check that runs again, finds
-	// the row and sends nothing.
-	res, err := s.c.DB.ExecContext(ctx, `
-INSERT INTO set_reminders (set_id, remind_on, days_before, due_on, items, sent_at)
-VALUES ($1, $2::date, $3, $4::date, $5, $6)
-ON CONFLICT (set_id, remind_on) DO NOTHING`, set.ID, dateText(mark.On), mark.DaysBefore, dateText(plan.Due), raw, s.now())
-	if err != nil {
-		return reminderSent{}, false, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == int64(zero) {
+	claim, err := s.claimReminder(ctx, set.ID, mark, plan.Due, raw)
+	if err != nil || (!claim.Email && !claim.Text) {
 		return reminderSent{}, false, err
 	}
 	words := reminderWords(s.firmName(ctx), set.Title, items, plan.Due, daysUntil(today, plan.Due))
-	out := reminderSent{SetID: set.ID, RemindOn: dateText(mark.On), DaysBefore: mark.DaysBefore, Items: len(items),
-		Email: channelResult{Status: chNotSent, Message: "Email reminders are off in the firm's reminder channels setting."},
-		Text:  channelResult{Status: chNotSent, Message: "Text reminders are off in the firm's reminder channels setting."}}
-	contacts, err := s.clientContacts(ctx, "", set.MatterID)
-	if err != nil {
-		s.logf("discovery: reminder %s: client parties: %v", set.ID, err)
-		out.Email = channelResult{Status: chFailed, Message: "Discovery couldn't read the matter's client. It tries again within the hour."}
-		out.Text = out.Email
-	} else {
-		if rs.Email {
-			out.Email = s.emailClient(ctx, set.MatterID, contacts, words)
-		}
-		if rs.Text {
-			out.Text = s.textClient(ctx, set.MatterID, contacts, words.Text)
+	out := reminderSent{SetID: set.ID, RemindOn: day, DaysBefore: mark.DaysBefore, Items: len(items),
+		Email: claim.PrevEmail, Text: claim.PrevText}
+	if claim.Email && !rs.Email {
+		out.Email = channelResult{Status: chNotSent, Message: msgEmailOff}
+	}
+	if claim.Text && !rs.Text {
+		out.Text = channelResult{Status: chNotSent, Message: msgTextOff}
+	}
+	sendEmail, sendText := claim.Email && rs.Email, claim.Text && rs.Text
+	if sendEmail || sendText {
+		contacts, err := s.clientContacts(ctx, "", set.MatterID)
+		switch {
+		case err != nil:
+			s.logf("discovery: reminder %s: client parties: %v", set.ID, err)
+			if sendEmail {
+				out.Email = channelResult{Status: chFailed, Message: msgClientUnread}
+			}
+			if sendText {
+				out.Text = channelResult{Status: chFailed, Message: msgClientUnread}
+			}
+		default:
+			if sendEmail {
+				out.Email = s.emailClient(ctx, set.MatterID, contacts, words)
+			}
+			if sendText {
+				out.Text = s.textClient(ctx, set.MatterID, contacts, words.Text)
+			}
 		}
 	}
-	if (!rs.Email || out.Email.Status == chFailed) && (!rs.Text || out.Text.Status == chFailed) {
-		// Nothing went, so the day is let go and the next check tries again.
-		_, derr := s.c.DB.ExecContext(ctx, `DELETE FROM set_reminders WHERE set_id = $1 AND remind_on = $2::date`, set.ID, dateText(mark.On))
-		return out, false, derr
-	}
+	// A channel that failed stays failed on the row, so the next check sends it again.
+	went := (sendEmail && out.Email.Status != chFailed) || (sendText && out.Text.Status != chFailed)
 	if _, err := s.c.DB.ExecContext(ctx, `
-UPDATE set_reminders SET email_status = $3, email_message = $4, text_status = $5, text_message = $6
- WHERE set_id = $1 AND remind_on = $2::date`, set.ID, dateText(mark.On), out.Email.Status, out.Email.Message, out.Text.Status, out.Text.Message); err != nil {
-		return out, true, err
+UPDATE set_reminders
+   SET email_status = CASE WHEN $3::boolean THEN $4::text ELSE email_status END,
+       email_message = CASE WHEN $3::boolean THEN $5::text ELSE email_message END,
+       text_status = CASE WHEN $6::boolean THEN $7::text ELSE text_status END,
+       text_message = CASE WHEN $6::boolean THEN $8::text ELSE text_message END
+ WHERE set_id = $1 AND remind_on = $2::date`, set.ID, day,
+		claim.Email, out.Email.Status, out.Email.Message, claim.Text, out.Text.Status, out.Text.Message); err != nil {
+		return out, went, err
 	}
-	return out, true, nil
+	return out, went, nil
+}
+
+// reminderClaim is what one check took on of a reminder day: the channels it sends, and
+// where each channel stood before.
+type reminderClaim struct {
+	Email, Text         bool
+	PrevEmail, PrevText channelResult
+}
+
+// channelReached reports whether a channel's status means the client was reached (or
+// texting took the text to send).
+func channelReached(status string) bool {
+	return status == chSent || status == chQueued
+}
+
+// claimReminder claims a reminder day for one check. A new day is claimed whole: both
+// channels are marked sending. A day already claimed gives this check only the channels
+// that failed, marked sending under a row lock, so two checks never send one channel
+// twice. When nothing reached the client yet, the day's list becomes today's open items.
+func (s *Server) claimReminder(ctx context.Context, setID string, mark reminderMark, due time.Time, items []byte) (reminderClaim, error) {
+	var c reminderClaim
+	day := dateText(mark.On)
+	tx, err := s.c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return c, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `
+INSERT INTO set_reminders (set_id, remind_on, days_before, due_on, items, sent_at)
+VALUES ($1, $2::date, $3, $4::date, $5::jsonb, $6)
+ON CONFLICT (set_id, remind_on) DO NOTHING`, setID, day, mark.DaysBefore, dateText(due), string(items), s.now())
+	if err != nil {
+		return c, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return c, err
+	}
+	if n > int64(zero) {
+		c.Email, c.Text = true, true
+		c.PrevEmail, c.PrevText = channelResult{Status: chSending}, channelResult{Status: chSending}
+		// An earlier day still waiting on a retry gets none: this reminder goes instead.
+		if err := settleRetries(ctx, tx, setID, day, true, msgLaterDay); err != nil {
+			return c, err
+		}
+		return c, tx.Commit()
+	}
+	if err := tx.QueryRowContext(ctx, `
+SELECT email_status, email_message, text_status, text_message FROM set_reminders
+ WHERE set_id = $1 AND remind_on = $2::date FOR UPDATE`, setID, day).Scan(
+		&c.PrevEmail.Status, &c.PrevEmail.Message, &c.PrevText.Status, &c.PrevText.Message); err != nil {
+		return c, err
+	}
+	c.Email, c.Text = c.PrevEmail.Status == chFailed, c.PrevText.Status == chFailed
+	if !c.Email && !c.Text {
+		return c, tx.Commit()
+	}
+	reached := channelReached(c.PrevEmail.Status) || channelReached(c.PrevText.Status)
+	if _, err := tx.ExecContext(ctx, `
+UPDATE set_reminders
+   SET email_status = CASE WHEN $3::boolean THEN 'sending' ELSE email_status END,
+       text_status = CASE WHEN $4::boolean THEN 'sending' ELSE text_status END,
+       items = CASE WHEN $5::boolean THEN items ELSE $6::jsonb END,
+       due_on = CASE WHEN $5::boolean THEN due_on ELSE $7::date END
+ WHERE set_id = $1 AND remind_on = $2::date`, setID, day, c.Email, c.Text, reached, string(items), dateText(due)); err != nil {
+		return c, err
+	}
+	return c, tx.Commit()
+}
+
+// execer runs a statement: the database or a transaction.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// settleRetries records, for each channel of a set's reminder day that waits on a retry,
+// that Discovery won't try it again, and why. before picks every day before day instead
+// of day itself.
+func settleRetries(ctx context.Context, db execer, setID, day string, before bool, why string) error {
+	op := "="
+	if before {
+		op = "<"
+	}
+	_, err := db.ExecContext(ctx, `
+UPDATE set_reminders
+   SET email_status = CASE WHEN email_status = 'failed' THEN 'not_sent' ELSE email_status END,
+       email_message = CASE WHEN email_status = 'failed' THEN $3::text ELSE email_message END,
+       text_status = CASE WHEN text_status = 'failed' THEN 'not_sent' ELSE text_status END,
+       text_message = CASE WHEN text_status = 'failed' THEN $3::text ELSE text_message END
+ WHERE set_id = $1 AND remind_on `+op+` $2::date AND (email_status = 'failed' OR text_status = 'failed')`, setID, day, why)
+	return err
 }
 
 // firmName is the firm's name for a reminder's first line, or "" when it can't be read.

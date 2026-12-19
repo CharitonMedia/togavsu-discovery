@@ -10,7 +10,8 @@ ALTER TABLE sets
 -- One row per reminder: remind_on is the firm day the reminder was due (the client due
 -- date less days_before), so the reminder for a day can only ever be claimed once, by one
 -- copy of the module. items is the open requests it listed; each channel keeps its status
--- and the plain sentence staff read.
+-- and the plain sentence staff read. A channel whose status is failed is sent again on a
+-- later check; a channel that went is never sent again for that day.
 CREATE TABLE set_reminders (
   set_id TEXT NOT NULL REFERENCES sets (id) ON DELETE CASCADE,
   remind_on DATE NOT NULL,
@@ -43,3 +44,21 @@ CREATE TABLE file_auto_starts (
 );
 
 CREATE UNIQUE INDEX file_auto_starts_set_idx ON file_auto_starts (set_id) WHERE set_id IS NOT NULL;
+
+-- A core deadline Discovery still has to mark waived because staff deleted the set it
+-- belonged to. The delete writes the row with the set's removal; the waiver is tried at
+-- once, and a waiver that fails stays here for the hourly check to try again. The row
+-- goes once the core marks the deadline waived or no longer has it. set_id and matter_id
+-- name the deleted set and its matter for the record.
+CREATE TABLE deadline_waivers (
+  deadline_id TEXT PRIMARY KEY,
+  set_id TEXT NOT NULL,
+  matter_id TEXT NOT NULL REFERENCES core.matters (id) ON DELETE RESTRICT,
+  requested_by TEXT NOT NULL REFERENCES core.users (id) ON DELETE RESTRICT,
+  requested_at TIMESTAMPTZ NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  last_tried_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX deadline_waivers_set_idx ON deadline_waivers (set_id);

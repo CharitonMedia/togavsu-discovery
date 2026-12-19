@@ -132,7 +132,13 @@ func TestMODDSC33TaggedFileStartsOneSet(t *testing.T) {
 	k.fileAsDiscovery(letter)
 	gone := k.autoSetFor(letter)
 	k.decode(k.want(k.do(coretest.Staff, "GET", "/api/sets/"+gone+"/deadlines", w.Matter, nil), http.StatusOK), &dl)
-	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+gone+"/auto-start/delete", w.Matter, nil), http.StatusOK)
+	del := k.want(k.do(coretest.Staff, "POST", "/api/sets/"+gone+"/auto-start/delete", w.Matter, nil), http.StatusOK)
+	if n, _ := del.JSON["deadlines_waiting"].(float64); n != 0 || strings.Contains(str(del.JSON["message"]), "tries again") {
+		t.Fatalf("the delete left waivers waiting: %s", del.Body)
+	}
+	if n := k.modQuery(`SELECT COUNT(*) FROM deadline_waivers`); n != 0 {
+		t.Fatalf("%d deadline waivers left after the core took them", n)
+	}
 	k.want(k.do(coretest.Staff, "GET", "/api/sets/"+gone, w.Matter, nil), http.StatusNotFound)
 	for _, id := range []string{dl.Firm.Deadline, dl.Client.Deadline} {
 		var d map[string]any
@@ -156,5 +162,38 @@ func TestMODDSC33TaggedFileStartsOneSet(t *testing.T) {
 	k.fileAsDiscovery(quiet)
 	if n := k.setsFromFile(quiet); n != 0 {
 		t.Fatalf("with automatic starts off a tagged file started %d sets", n)
+	}
+}
+
+// A deadline waiver the core didn't take when staff deleted the set stays recorded, and
+// the hourly check marks the deadline waived as the module; a deadline the core no longer
+// has is let go.
+func TestMODDSC33DeadlineWaiverRetried(t *testing.T) {
+	k := installed(t)
+	w := k.world()
+	var d map[string]any
+	k.decode(k.want(k.As(coretest.Attorney).Do("POST", "/api/v1/deadlines", map[string]any{
+		"matter_id": w.Matter, "title": "Client answers due: Sample v. Placeholder", "due_on": "2026-12-30", "responsible_user_id": k.Attorney.ID}), http.StatusCreated), &d)
+	open := str(d["id"])
+	for _, id := range []string{open, "deadline-the-core-never-had"} {
+		if _, err := k.ModuleDB("discovery").Exec(`INSERT INTO deadline_waivers (deadline_id, set_id, matter_id, requested_by, requested_at, tries, last_error)
+VALUES ($1, 'set-deleted-earlier', $2, $3, now(), 1, 'synthetic outage')`, id, w.Matter, k.Staff.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var run struct {
+		Ran            bool `json:"ran"`
+		WaiversWaiting int  `json:"waivers_waiting"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/reminders/run", w.Matter, nil), http.StatusOK), &run)
+	if !run.Ran || run.WaiversWaiting != 0 {
+		t.Fatalf("the hourly check: %+v", run)
+	}
+	k.decode(k.want(k.coreJSON(coretest.Attorney, "/api/v1/deadlines/"+open, nil), http.StatusOK), &d)
+	if str(d["status"]) != "waived" {
+		t.Fatalf("the deadline after the hourly check: %v", d["status"])
+	}
+	if n := k.modQuery(`SELECT COUNT(*) FROM deadline_waivers`); n != 0 {
+		t.Fatalf("%d deadline waivers left", n)
 	}
 }

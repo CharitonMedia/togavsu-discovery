@@ -394,3 +394,58 @@ func TestMODDSC24RemindersOnlyWhenTheyShould(t *testing.T) {
 		t.Fatal("the switch didn't turn reminders off")
 	}
 }
+
+// A channel that fails is sent again on the next check of the day, alone: the email that
+// went never goes a second time, and once the text goes the day is done.
+func TestMODDSC24ReminderRetriesOnlyTheFailedChannel(t *testing.T) {
+	k := installed(t)
+	f := k.installReminderTexting()
+	matter, setID, _ := k.readyRogSet()
+	k.shareWithClient(matter, setID)
+	k.clientDueIn(matter, setID, 3)
+
+	// Texting can't be reached: the email goes, the text fails and says it tries again.
+	f.refuse("synthetic_outage")
+	_, email, text, ok := k.runReminders(matter).sentFor(setID)
+	if !ok || email.Status != "sent" || text.Status != "failed" || !strings.Contains(text.Message, "tries again") {
+		t.Fatalf("first check: email %+v, text %+v", email, text)
+	}
+	k.DeliverMail()
+	mails := len(k.Mail.To("cleo@client.example"))
+	if st := k.reminderState(matter, setID); st.NextOn != st.Today {
+		t.Fatalf("the failed text isn't waiting for the next check: %+v", st)
+	}
+
+	// Still down: only the text is tried again.
+	k.runReminders(matter)
+	k.DeliverMail()
+	if n := len(k.Mail.To("cleo@client.example")); n != mails {
+		t.Fatalf("the email went again on a retry: %d emails, want %d", n, mails)
+	}
+	if sends, _ := f.got(); len(sends) != 2 {
+		t.Fatalf("texting got %d sends, want 2", len(sends))
+	}
+
+	// Texting is back: the text goes and the email still doesn't.
+	f.refuse("")
+	_, email, text, ok = k.runReminders(matter).sentFor(setID)
+	if !ok || text.Status != "sent" || email.Status != "sent" {
+		t.Fatalf("the retry that worked: email %+v, text %+v", email, text)
+	}
+	k.DeliverMail()
+	if n := len(k.Mail.To("cleo@client.example")); n != mails {
+		t.Fatalf("the email went again when the text went: %d emails, want %d", n, mails)
+	}
+
+	// The day is done: nothing more goes.
+	if _, _, _, ok := k.runReminders(matter).sentFor(setID); ok {
+		t.Fatal("a reminder went after both channels went")
+	}
+	if sends, _ := f.got(); len(sends) != 3 {
+		t.Fatalf("texting got %d sends, want 3", len(sends))
+	}
+	st := k.reminderState(matter, setID)
+	if len(st.Sent) != 1 || st.Sent[0].Email.Status != "sent" || st.Sent[0].Text.Status != "sent" || st.NextOn == st.Today {
+		t.Fatalf("the reminder log: %+v", st)
+	}
+}

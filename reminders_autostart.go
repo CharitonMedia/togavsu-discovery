@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -310,7 +311,21 @@ func (s *Server) deleteAutoStarted(w http.ResponseWriter, r *http.Request, v vie
 		return
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE file_auto_starts SET deleted_by = $2, deleted_at = $3 WHERE set_id = $1`, set.ID, v.UserID, s.now()); err != nil {
+	now := s.now()
+	// Each deadline to waive is recorded with the delete, so a waiver the core doesn't take
+	// now is tried again by the hourly check.
+	for _, id := range []sql.NullString{set.DeadlineID, clientDeadline} {
+		if !id.Valid || id.String == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO deadline_waivers (deadline_id, set_id, matter_id, requested_by, requested_at)
+VALUES ($1, $2, $3, $4, $5) ON CONFLICT (deadline_id) DO NOTHING`, id.String, set.ID, set.MatterID, v.UserID, now); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE file_auto_starts SET deleted_by = $2, deleted_at = $3 WHERE set_id = $1`, set.ID, v.UserID, now); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -322,19 +337,75 @@ func (s *Server) deleteAutoStarted(w http.ResponseWriter, r *http.Request, v vie
 		s.fail(w, r, err)
 		return
 	}
-	for _, id := range []sql.NullString{set.DeadlineID, clientDeadline} {
-		if !id.Valid || id.String == "" {
-			continue
-		}
-		if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(id.String), v.Token, map[string]any{"status": "waived"}, nil); err != nil {
-			s.logf("discovery: waive deadline %s after deleting set %s: %v", id.String, set.ID, err)
-		}
+	waiting, err := s.waiveOutstanding(ctx, v.Token, set.ID)
+	if err != nil {
+		// The rows are still there, so the hourly check tries them.
+		s.logf("discovery: waive deadlines after deleting set %s: %v", set.ID, err)
+		waiting = -one
 	}
 	if err := s.writeEvent(ctx, v.Token, "discovery.set_deleted", set.MatterID, "Deleted a discovery set started from a document filed as discovery"); err != nil {
 		s.logf("discovery: writeEvent set_deleted: %v", err)
 	}
+	msg := "Deleted the set. The document stays on the matter and won't start a set automatically again."
+	switch {
+	case waiting < zero:
+		msg += " Discovery couldn't check that its deadlines were marked waived; it tries again within the hour."
+		waiting = zero
+		if err := s.c.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM deadline_waivers WHERE set_id = $1`, set.ID).Scan(&waiting); err != nil {
+			s.logf("discovery: count deadline waivers for set %s: %v", set.ID, err)
+		}
+	case waiting == one:
+		msg += " One of its deadlines isn't marked waived yet; Discovery tries again within the hour."
+	case waiting > one:
+		msg += fmt.Sprintf(" %d of its deadlines aren't marked waived yet; Discovery tries again within the hour.", waiting)
+	}
 	s.done(w, r, http.StatusOK, map[string]any{"deleted": true, "set_id": set.ID, "matter_id": set.MatterID,
-		"message": "Deleted the set. The document stays on the matter and won't start a set automatically again."})
+		"deadlines_waiting": waiting, "message": msg})
+}
+
+// waiveOutstanding marks waived the core deadlines in deadline_waivers, every one or only
+// those of setID, as the person behind tok (the module itself when tok is ""). A waiver
+// the core takes, or whose deadline the core no longer has, leaves the table; one that
+// fails stays with its error for the next hourly check. It returns how many still wait.
+func (s *Server) waiveOutstanding(ctx context.Context, tok, setID string) (int, error) {
+	q, args := `SELECT deadline_id FROM deadline_waivers ORDER BY requested_at, deadline_id`, []any{}
+	if setID != "" {
+		q, args = `SELECT deadline_id FROM deadline_waivers WHERE set_id = $1 ORDER BY requested_at, deadline_id`, []any{setID}
+	}
+	rows, err := s.c.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return zero, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return zero, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return zero, err
+	}
+	waiting := zero
+	for _, id := range ids {
+		err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(id), tok, map[string]any{"status": "waived"}, nil)
+		if err == nil || isStatus(err, http.StatusNotFound) {
+			if _, err := s.c.DB.ExecContext(ctx, `DELETE FROM deadline_waivers WHERE deadline_id = $1`, id); err != nil {
+				return waiting, err
+			}
+			continue
+		}
+		waiting++
+		s.logf("discovery: waive deadline %s: %v", id, err)
+		if _, err := s.c.DB.ExecContext(ctx, `
+UPDATE deadline_waivers SET tries = tries + 1, last_error = $2, last_tried_at = $3 WHERE deadline_id = $1`, id, err.Error(), s.now()); err != nil {
+			return waiting, err
+		}
+	}
+	return waiting, nil
 }
 
 // autoStartPanel is the set page's notice for a set waiting for its type check.
