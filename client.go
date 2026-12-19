@@ -159,14 +159,8 @@ func (s *Server) uploadAnswerFile(w http.ResponseWriter, r *http.Request, v view
 	}
 	out := map[string]any{"file_id": f.ID, "name": f.Name, "uploaded_at": at.UTC().Format(time.RFC3339)}
 	if !supplement {
-		files, err := s.answerFiles(ctx, q.ID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		files = append(files, answerFile{FileID: f.ID, Name: f.Name})
-		raw, _ := json.Marshal(files)
-		res, err := s.saveClientAnswer(ctx, set.ID, q.ID, q.ClientAnswer, raw, v.UserID)
+		res, err := s.savePortalAnswer(ctx, set.ID, q.ID,
+			portalSave{Attachment: &answerFile{FileID: f.ID, Name: f.Name}}, v.UserID)
 		if err != nil {
 			s.fail(w, r, err)
 			return

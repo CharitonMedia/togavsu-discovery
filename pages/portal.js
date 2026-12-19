@@ -103,6 +103,7 @@
 
   var lastSaved = new WeakMap();
   var pendingSaves = new WeakMap();
+  var inFlightAnswers = new WeakMap();
   var pendingUploads = new Map();
   var failedUploads = new Set();
 
@@ -115,6 +116,65 @@
       }
     });
     return out.toString();
+  }
+
+  function draftKey(form) {
+    var user = form.closest('[data-portal]').getAttribute('data-portal-user');
+    return user && JSON.stringify(['discovery-client-answer', user, new URL(form.action).pathname]);
+  }
+
+  function answerSnapshot(body) {
+    var fields = new URLSearchParams(body);
+    var na = fields.get('not_applicable') === 'true';
+    return JSON.stringify([fields.get('answer') || '', na, na ? (fields.get('not_applicable_reason') || '').trim() : '']);
+  }
+
+  function storeAnswerDraft(form) {
+    var values = answerSnapshot(formBody(form));
+    var baseline = answerSnapshot(lastSaved.get(form));
+    if (values === baseline && !pendingSaves.has(form)) {
+      return true;
+    }
+    var key = draftKey(form);
+    if (!key) {
+      return false;
+    }
+    try {
+      window.sessionStorage.setItem(key, JSON.stringify({ values: values, baseline: baseline, inFlight: inFlightAnswers.get(form) }));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function restoreAnswerDraft(form) {
+    var key = draftKey(form);
+    if (!key) {
+      return;
+    }
+    try {
+      var draft = JSON.parse(window.sessionStorage.getItem(key));
+      if (!draft) {
+        return;
+      }
+      var saved = answerSnapshot(lastSaved.get(form));
+      if (saved === draft.values) {
+        window.sessionStorage.removeItem(key);
+      } else if (saved === draft.baseline || saved === draft.inFlight) {
+        var values = JSON.parse(draft.values);
+        if (Array.isArray(values) && values.length === 3) {
+          form.elements.namedItem('answer').value = values[0];
+          form.querySelector('[data-portal-na]').checked = values[1];
+          form.elements.namedItem('not_applicable_reason').value = values[2];
+          say(form, 'Your unsaved answer was restored in this tab.', false);
+        }
+      } else {
+        window.sessionStorage.removeItem(key);
+        say(form, 'The saved answer changed. This tab’s older draft was not applied.', true);
+      }
+    } catch (err) {
+      // Some frames do not allow tab storage.
+    }
   }
 
   function say(form, text, isError) {
@@ -224,7 +284,8 @@
     var url = form.getAttribute('action');
     var headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() };
     say(form, 'Saving…', false);
-    var pending = fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'same-origin', keepalive: !!opts.keepalive })
+    inFlightAnswers.set(form, answerSnapshot(body));
+    var pending = fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'same-origin', keepalive: !!opts.keepalive && body.length <= 64 * 1024 })
       .then(function (res) {
         return res.json().then(function (j) {
           if (!res.ok || !j.saved_at) {
@@ -232,6 +293,14 @@
           }
           lastSaved.set(form, body);
           if (formBody(form) === body) {
+            try {
+              var key = draftKey(form);
+              if (key) {
+                window.sessionStorage.removeItem(key);
+              }
+            } catch (err) {
+              // The server already confirmed the save.
+            }
             showSaved(form, j);
           } else {
             say(form, 'Changes waiting to save.', false);
@@ -245,6 +314,7 @@
       })
       .then(function (saved) {
         pendingSaves.delete(form);
+        inFlightAnswers.delete(form);
         return saved;
       });
     pendingSaves.set(form, pending);
@@ -267,6 +337,7 @@
     }
     for (var i = 0; i < forms.length; i++) {
       lastSaved.set(forms[i], formBody(forms[i]));
+      restoreAnswerDraft(forms[i]);
       forms[i].addEventListener('submit', function (ev) {
         ev.preventDefault();
         save(ev.currentTarget, { force: true });
@@ -338,9 +409,19 @@
         });
       });
     }
-    window.addEventListener('pagehide', function () { saveAll({ keepalive: true }); });
+    window.addEventListener('beforeunload', function (ev) {
+      if (!Array.prototype.map.call(forms, storeAnswerDraft).every(Boolean)) {
+        ev.preventDefault();
+        ev.returnValue = '';
+      }
+    });
+    window.addEventListener('pagehide', function () {
+      Array.prototype.forEach.call(forms, storeAnswerDraft);
+      saveAll({ keepalive: true });
+    });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') {
+        Array.prototype.forEach.call(forms, storeAnswerDraft);
         saveAll({ keepalive: true });
       }
     });

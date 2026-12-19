@@ -3,7 +3,7 @@
      Send my answers at the end. pages/portal.js adds autosave, uploads and local times;
      without it every form still posts and comes back. */}}
 {{define "client"}}{{template "client-head" .}}
-{{with .Data}}<div class="portal" data-portal>
+{{with .Data}}<div class="portal" data-portal data-portal-user="{{$.Viewer.UserID}}">
 <p class="portal-crumb"><a href="{{.SetsHref}}">All your question lists</a></p>
 {{if .Submitted}}{{template "notice" (dict "Tone" "done" "Title" "Your answers are sent" "Text" "Your lawyer's office has your answers. If something changes, add it to the answer below.")}}
 <p><a class="btn btn-secondary" href="{{.ReceiptHref}}">See and print your receipt</a></p>

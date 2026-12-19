@@ -112,6 +112,9 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 
 	// Three statements for one request.
 	names := []string{"statement-jan.pdf", "statement-feb.pdf", "statement-mar.pdf"}
+	const answerWithFiles = "I kept these three statements."
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/autosave", matter,
+		map[string]any{"answer": answerWithFiles}), http.StatusOK)
 	for _, n := range names {
 		r := k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/files", matter,
 			&form{fileName: n, data: []byte("%PDF-1.4 synthetic " + n)}), http.StatusCreated)
@@ -144,6 +147,9 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 	}
 	if ups, _ := view.Questions[1]["uploads"].([]any); len(ups) != 3 {
 		t.Fatalf("uploads on the second question: %#v", view.Questions[1]["uploads"])
+	}
+	if view.Questions[1]["answer"] != answerWithFiles {
+		t.Fatalf("upload changed the saved answer: %#v", view.Questions[1])
 	}
 
 	// Send: the form comes back on the receipt.

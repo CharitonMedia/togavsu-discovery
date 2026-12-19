@@ -26,9 +26,10 @@ type portalSave struct {
 	Answer *string
 	// NA marks (true) or clears (false) Not applicable. When nil, the mark stays unless the
 	// answer text changes: typing a new answer means the request applies.
-	NA     *bool
-	Reason string
-	Files  json.RawMessage
+	NA         *bool
+	Reason     string
+	Files      json.RawMessage
+	Attachment *answerFile
 }
 
 // savePortalAnswer saves one client answer in a transaction: a locked answer is refused,
@@ -75,7 +76,26 @@ SELECT client_answer, client_answer_files, validation_status, answer_state, not_
 	if in.Files != nil {
 		files = in.Files
 	}
-	changed := prev != answer || (in.Files != nil && string(in.Files) != string(prevFiles)) || reason != prevReason
+	if in.Attachment != nil {
+		current, err := parseAnswerFiles(files)
+		if err != nil {
+			return saveAnswerResult{}, err
+		}
+		found := false
+		for _, f := range current {
+			if f.FileID == in.Attachment.FileID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			files, err = json.Marshal(append(current, *in.Attachment))
+			if err != nil {
+				return saveAnswerResult{}, err
+			}
+		}
+	}
+	changed := prev != answer || string(files) != string(prevFiles) || reason != prevReason
 	hasText := strings.TrimSpace(answer) != ""
 	if !changed {
 		return saveAnswerResult{Found: true, Changed: false, NeedsCheck: hasText && !reason.Valid && !prevStatus.Valid}, tx.Commit()
