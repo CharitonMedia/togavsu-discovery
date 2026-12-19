@@ -49,6 +49,19 @@ func TestMODDSC26ObjectedRequestLocked(t *testing.T) {
 	}
 	// Staff still work on it: the lock is the client's.
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+qid+"/autosave", matter, map[string]any{"answer": "Firm note for the record"}), http.StatusOK)
+
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/no-objections", matter, map[string]any{"no_objections": true}), http.StatusOK)
+	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
+	if !strings.Contains(page, "/questions/"+qid+"/autosave") || strings.Contains(page, legal) {
+		t.Fatal("the switch should open the answer box while keeping the prior objection private")
+	}
+	r = k.want(k.do(coretest.ClientRole, "GET", "/api/sets/"+setID+"/client", matter, nil), http.StatusOK)
+	k.decode(r, &view)
+	if view.Questions[0]["objected"] == true || strings.Contains(r.Body, legal) {
+		t.Fatal("the client API still reports an objection with the switch enabled")
+	}
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+qid+"/autosave", matter,
+		map[string]any{"answer": "Avery Sample, 1 Test Lane, Testcounty"}), http.StatusOK)
 }
 
 // MOD-DSC-27 Ask your attorney creates a Q&A item and notifies; Reply shows on the

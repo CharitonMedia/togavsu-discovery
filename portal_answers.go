@@ -147,15 +147,20 @@ RETURNING uploaded_at`, fileID, setID, qid, name, supplement, by, s.now()).Scan(
 // Objected requests. A request the firm objected to in review is the firm's to handle:
 // the client sees why in plain words and can't answer or upload there.
 
-// portalObjected reports whether the firm put an objection on a request. Slice E (firm
-// review) owns objections; this reads the objection text it saves.
-func portalObjected(q questionRow) bool { return strings.TrimSpace(q.ObjectionText) != "" }
+// portalObjected reports whether the firm is relying on an objection to this request.
+func portalObjected(q questionRow, noObjections bool) bool {
+	return !noObjections && strings.TrimSpace(q.ObjectionText) != ""
+}
 
 // portalClientLock refuses a client's change to an objected request. Firm users are
 // never refused here.
-func portalClientLock(v viewer, q questionRow) error {
-	if v.firm() || !portalObjected(q) {
+func (s *Server) portalClientLock(ctx context.Context, v viewer, set setRow, q questionRow) error {
+	if v.firm() || !portalObjected(q, false) {
 		return nil
+	}
+	noObjections, err := s.noObjections(ctx, set.ID)
+	if err != nil || noObjections {
+		return err
 	}
 	return conflict("Your lawyer's office will handle this question.")
 }
@@ -294,7 +299,7 @@ func (s *Server) autosaveAnswer(w http.ResponseWriter, r *http.Request, v viewer
 		err = clientMay(v, set)
 	}
 	if err == nil {
-		err = portalClientLock(v, q)
+		err = s.portalClientLock(ctx, v, set, q)
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -328,7 +333,7 @@ func (s *Server) markNotApplicable(w http.ResponseWriter, r *http.Request, v vie
 		err = clientMay(v, set)
 	}
 	if err == nil {
-		err = portalClientLock(v, q)
+		err = s.portalClientLock(ctx, v, set, q)
 	}
 	if err != nil {
 		s.fail(w, r, err)

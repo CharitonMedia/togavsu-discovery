@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"context"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -227,14 +228,14 @@ func TestObjectionReason(t *testing.T) {
 	if objectionReason("Custom firm objection.") != "Your lawyer is objecting to this question." {
 		t.Error("an unknown objection should read as the plain sentence alone")
 	}
-	if portalObjected(questionRow{ObjectionText: "  "}) || !portalObjected(questionRow{ObjectionText: "Vague."}) {
+	if portalObjected(questionRow{ObjectionText: "  "}, false) ||
+		!portalObjected(questionRow{ObjectionText: "Vague."}, false) ||
+		portalObjected(questionRow{ObjectionText: "Vague."}, true) {
 		t.Error("portalObjected")
 	}
-	if portalClientLock(viewer{Roles: []string{"staff"}}, questionRow{ObjectionText: "Vague."}) != nil {
+	s := &Server{}
+	if s.portalClientLock(context.Background(), viewer{Roles: []string{"staff"}}, setRow{}, questionRow{ObjectionText: "Vague."}) != nil {
 		t.Error("staff were refused on an objected request")
-	}
-	if portalClientLock(viewer{Roles: []string{"client"}}, questionRow{ObjectionText: "Vague."}) == nil {
-		t.Error("a client may change an objected request")
 	}
 }
 

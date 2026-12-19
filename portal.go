@@ -78,15 +78,16 @@ type portalQuestionFields struct {
 
 // portalExtras is what the client side keeps beside build 1's question rows.
 type portalExtras struct {
-	na      map[string]string
-	saved   map[string]time.Time
-	uploads map[string][]portalUpload
-	asks    map[string][]clientAsk
+	na           map[string]string
+	saved        map[string]time.Time
+	uploads      map[string][]portalUpload
+	asks         map[string][]clientAsk
+	noObjections bool
 }
 
 func (e portalExtras) fields(q questionRow) portalQuestionFields {
 	reason, na := e.na[q.ID]
-	f := portalQuestionFields{NotApplicable: na, NotApplicableReason: reason, Objected: portalObjected(q),
+	f := portalQuestionFields{NotApplicable: na, NotApplicableReason: reason, Objected: portalObjected(q, e.noObjections),
 		Uploads: e.uploads[q.ID], Asks: e.asks[q.ID]}
 	if f.Objected {
 		f.ObjectedReason = objectionReason(q.ObjectionText)
@@ -107,6 +108,11 @@ func (e portalExtras) fields(q questionRow) portalQuestionFields {
 // to the attorney for every request in a set.
 func (s *Server) loadPortalExtras(ctx context.Context, set setRow) (portalExtras, error) {
 	e := portalExtras{na: map[string]string{}, saved: map[string]time.Time{}, uploads: map[string][]portalUpload{}, asks: map[string][]clientAsk{}}
+	noObjections, err := s.noObjections(ctx, set.ID)
+	if err != nil {
+		return e, err
+	}
+	e.noObjections = noObjections
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT q.id, q.not_applicable_reason, q.client_answer_files, (SELECT MAX(h.created_at) FROM answer_history h WHERE h.question_id = q.id)
   FROM questions q WHERE q.set_id = $1 ORDER BY q.sort_order`, set.ID)
