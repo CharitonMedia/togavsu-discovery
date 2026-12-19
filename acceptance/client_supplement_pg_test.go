@@ -170,6 +170,14 @@ func TestPDFsThroughCoreConversion(t *testing.T) {
 	if !strings.Contains(k.downloadFile(coretest.Attorney, str(out["file_id"])), "%PDF") {
 		t.Fatal("client form is not a PDF")
 	}
+	// Staff make the client form too, and open both files: no attorney-only default.
+	var staffOut map[string]any
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/client-form", matter, nil), http.StatusCreated), &staffOut)
+	for _, id := range []string{str(out["source_file_id"]), str(staffOut["file_id"])} {
+		if body := k.downloadFile(coretest.Staff, id); body == "" {
+			t.Fatalf("staff can't open client form file %s", id)
+		}
+	}
 	// Make final PDF of a response export.
 	k.want(k.do(coretest.Attorney, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/firm-answer", matter, map[string]any{"answer": "Avery Sample."}), http.StatusOK)
 	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/export", matter, nil), http.StatusCreated), &out)
