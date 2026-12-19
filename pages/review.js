@@ -59,12 +59,19 @@
       ev.preventDefault();
     });
 
-    // Keep what the person typed if they leave by a link, the back button or closing.
+    root.addEventListener('click', function (ev) {
+      var link = ev.target.closest('[data-review-next], [data-review-prev], .review-item a');
+      if (link && !ev.defaultPrevented && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey) {
+        ev.preventDefault();
+        step(link);
+      }
+    });
+
+    // Try to keep what the person typed if they leave with the browser controls.
     window.addEventListener('pagehide', function () {
       for (var i = 0; i < forms.length; i++) {
-        if (dirty(forms[i]) && navigator.sendBeacon) {
-          navigator.sendBeacon(forms[i].action, body(forms[i], null));
-          markSaved(forms[i]);
+        if (dirty(forms[i]) || forms[i].reviewSave) {
+          saveCurrent(forms[i]);
         }
       }
     });
@@ -73,17 +80,17 @@
       if (!link) {
         return;
       }
-      saveDirty().then(function () {
-        window.location.href = link.href;
+      saveDirty().then(function (results) {
+        if (results.every(Boolean)) {
+          window.location.href = link.href;
+        }
       });
     }
 
     function saveDirty() {
       var waits = [];
       for (var i = 0; i < forms.length; i++) {
-        if (dirty(forms[i])) {
-          waits.push(save(forms[i], null));
-        }
+        waits.push(saveCurrent(forms[i]));
       }
       return Promise.all(waits);
     }
@@ -102,10 +109,10 @@
     return form.querySelectorAll('textarea');
   }
 
-  function markSaved(form) {
+  function markSaved(form, submitted) {
     var fs = fields(form);
     for (var i = 0; i < fs.length; i++) {
-      fs[i].setAttribute('data-saved-value', fs[i].value);
+      fs[i].setAttribute('data-saved-value', submitted ? submitted.get(fs[i].name) : fs[i].value);
     }
   }
 
@@ -148,11 +155,37 @@
     out.classList.toggle('is-error', !!isError);
   }
 
+  function saveCurrent(form) {
+    if (form.reviewSave) {
+      return form.reviewSave.then(function (result) {
+        return result ? saveCurrent(form) : false;
+      });
+    }
+    return dirty(form) ? save(form, null).then(function (result) {
+      return result ? saveCurrent(form) : false;
+    }) : Promise.resolve(true);
+  }
+
   function save(form, submitter) {
+    var submitted = body(form, submitter);
+    var prior = form.reviewSave || Promise.resolve();
+    var pending = prior.then(function () {
+      return send(form, submitted);
+    }).then(function (result) {
+      if (form.reviewSave === pending) {
+        form.reviewSave = null;
+      }
+      return result;
+    });
+    form.reviewSave = pending;
+    return pending;
+  }
+
+  function send(form, submitted) {
     say(form, 'Saving');
     return fetch(form.action, {
       method: 'POST',
-      body: body(form, submitter),
+      body: submitted,
       credentials: 'same-origin',
       keepalive: true,
       headers: { Accept: 'application/json' }
@@ -166,13 +199,14 @@
         return out;
       });
     }).then(function (out) {
-      markSaved(form);
+      markSaved(form, submitted);
       var now = new Date();
       var time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      say(form, 'Saved ' + time);
+      say(form, dirty(form) ? 'Unsaved changes' : 'Saved ' + time);
       return out;
     }).catch(function (err) {
       say(form, 'Not saved: ' + err.message + '. Use the button to try again.', true);
+      return null;
     });
   }
 

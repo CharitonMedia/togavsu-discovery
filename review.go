@@ -270,7 +270,8 @@ func (s *Server) readReviewState(ctx context.Context, set setRow) (reviewState, 
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT q.id, q.client_answer_files,
        EXISTS (SELECT 1 FROM privilege_entries p WHERE p.question_id = q.id),
-       EXISTS (SELECT 1 FROM firm_answers f WHERE f.question_id = q.id AND btrim(f.answer_text) <> '')
+       COALESCE((SELECT btrim(f.answer_text) <> '' FROM firm_answers f WHERE f.question_id = q.id
+                 ORDER BY f.version_number DESC LIMIT 1), false)
   FROM questions q WHERE q.set_id = $1`, set.ID)
 	if err != nil {
 		return st, err
@@ -532,7 +533,7 @@ func (s *Server) reviewPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	if canReview {
 		actions = append(actions, action{Label: "Mark firm review done", Kind: "primary", API: "sets/" + set.ID + "/review-done", Return: d.Return})
 	}
-	if canApprove {
+	if canApprove && v.canApproveSet() {
 		actions = append(actions, action{Label: "Mark attorney approved", Kind: "primary", API: "sets/" + set.ID + "/attorney-approve", Return: d.Return})
 	}
 	if q, ok := findQuestion(set, currentID); ok {
@@ -585,7 +586,7 @@ func (s *Server) reviewQueueAPI(w http.ResponseWriter, r *http.Request, v viewer
 	stage, canReview, canApprove := reviewStage(set, s.firmNow(ctx, v.Token).Location())
 	out := map[string]any{"set_id": set.ID, "status": set.Status, "filter": filter, "counts": st.Counts, "data": items,
 		"flags": flags, "no_objections": st.NoObjections, "stage": stage,
-		"can_mark_review_done": canReview, "can_mark_attorney_approved": canApprove}
+		"can_mark_review_done": canReview, "can_mark_attorney_approved": canApprove && v.canApproveSet()}
 	if flags == nil {
 		out["flags"] = []string{}
 	}
