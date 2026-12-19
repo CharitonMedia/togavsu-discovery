@@ -48,6 +48,8 @@ permissions:
   - scope: client_access:read
     required: false
     reason: Know whether client-portal is available when sharing a set with the client.
+  - scope: firm:read
+    reason: Read the firm's time zone, so received dates, deadlines and Overdue use the firm's day.
 widgets:
   - id: due
     title: Discovery due
@@ -78,6 +80,15 @@ matter_items:
     kind: action
     title: Start discovery from file
     path: /matter/start
+  - id: info-bar
+    kind: panel
+    title: Discovery
+    path: /matter/bar
+file_items:
+  - id: start-set
+    title: ROGs / RFP
+    path: /matter/start
+    kinds: [pdf, doc, docx]
 sidebar:
   - id: discovery
     title: Discovery
@@ -122,6 +133,20 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
+    - id: client-sharing
+      title: Sharing a set with the client
+      keywords: [client, share, outstanding]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Open a set and choose the **Client** tab. Select **Send to client** to share the set. **What's still open** lists requests that still need an answer.
+    - id: info-bar-deadlines
+      title: The info bar, starting a set and deadlines
+      keywords: [info bar, ROGs, RFP, deadline, received, certificate of service, mail, override]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        The **Discovery** line across the top of a matter shows each open set with its progress, the next deadline (red with the word Overdue once it passes) and anything waiting on review. Its **ROGs / RFP** menu starts a set: pick the type, then the served document. Documents Doc Tender filed as discovery come first. A document starts one set of requests and one set of answers at most.
+
+        Deadlines count from the day the served document was uploaded. When the certificate of service gives a different date, the set asks you to pick one and shows the deadline each gives. The firm deadline adds the response days setting, plus the mail days when it was served by mail. The client's deadline comes the client lead days earlier. Either date can be changed on the set's **Deadlines** page; the calculated date stays beside it.
 events: [file.updated, file.trashed, doc_tender.category_updated]
 notifications:
   - kind: client_submitted
@@ -244,3 +269,32 @@ settings:
     label: Days ahead the Discovery due widget covers
     type: int
     default: "14"
+  # Build 2 slices add their settings under their slice's line here (docs/build-slices.md),
+  # so slices built at the same time never edit the same lines.
+  # Slice A (matterbar) settings:
+  - key: mail_service_days
+    label: Extra days to respond when the requests were served by mail
+    type: int
+    default: "3"
+  - key: client_lead_days
+    label: Days before the firm deadline that the client's answers are due
+    type: int
+    default: "5"
+
+  # Slice B (setpage) settings:
+
+  # Slice D (portal) settings:
+
+  # Slice E (review) settings:
+
+  # Slice G (response) settings:
+
+  # Slice H (production) settings:
+
+  # Slice I (received) settings:
+
+  # Slice J (hometab) settings:
+
+  # Slice K (setup) settings:
+
+  # Slice L (reminders) settings:

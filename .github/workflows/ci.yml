@@ -1,15 +1,18 @@
-# The same checks as .forgejo/workflows/ci.yml, on GitHub-hosted runners.
+# CI on GitHub-hosted runners for every pull request; the Forgejo workflow is the fallback.
+# Same steps as .forgejo/workflows/ci.yml: gofmt, go vet, go test against Postgres 17,
+# scripts/ci/extra.sh, the kit's package check, and a Docker image build.
 name: ci
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -21,10 +24,12 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-retries 20
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     env:
+      # A superuser URL: coretest creates and drops databases and roles for each test.
       TOGAVSU_TEST_DATABASE_URL: postgres://postgres:pg@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v4
@@ -33,23 +38,26 @@ jobs:
           go-version-file: go.mod
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-      - run: go vet ./...
+      - name: go vet
+        run: go vet ./...
       - name: Setup script
         if: hashFiles('scripts/ci/setup.sh') != ''
         run: bash scripts/ci/setup.sh
-      - run: go test -race -timeout 0 ./...
+      - name: go test
+        run: go test -race -timeout 0 ./...
       - name: Extra checks
         if: hashFiles('scripts/ci/extra.sh') != ''
         run: bash scripts/ci/extra.sh
+      # The kit's check of the package as the pinned core installs it; -strict fails an
+      # entry in package/pending.yaml that holds nothing back.
       - name: Package check
         run: go run github.com/CharitonMedia/togavsu/cmd/togavsu-module check -installable -strict package
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
       - name: Image build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
+        run: docker build --pull -t togavsu-discovery:ci .
+      - name: Remove the image
+        if: always()
+        run: docker image rm -f togavsu-discovery:ci || true

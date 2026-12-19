@@ -1,5 +1,21 @@
-{{define "error"}}{{template "layout" .}}{{end}}
-{{define "content"}}
-<h1>Something went wrong</h1>
-<p>{{with .Data}}{{.}}{{else}}{{.Body}}{{end}}</p>
+{{define "error"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discovery</title>
+{{range stylesheets}}<link rel="stylesheet" href="{{prefix}}/static/{{.}}">
+{{end}}</head>
+<body class="shell shell-bare">
+<main id="main" class="bare-main error-page">
+{{if eq .Status 404}}<h1>Not found</h1>
+<p>This page isn't there, or it isn't open to you.</p>
+{{else if eq .Status 401}}<h1>Please sign in again</h1>
+<p>Your session ended. Open Discovery again from Togavsu.</p>
+{{else}}<h1>That didn't work</h1>
+{{template "notice" (dict "Tone" "attention" "Text" (index .Body "message"))}}
+{{end}}<p class="muted">Use your browser's Back button to return to the page you were on.</p>
+</main>
+</body>
+</html>
 {{end}}

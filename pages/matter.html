@@ -1,13 +1,24 @@
 {{define "matter"}}{{template "head" .}}
 {{with .Data}}
-{{if .Flags}}<p class="flags">{{range .Flags}}<span class="flag">{{.}}</span> {{end}}</p>{{end}}
-<p><a href="{{link $.Context "/matter/start" "matter_id" .MatterID}}">Start discovery from file</a></p>
-{{if .Sets}}
-<ul>
-{{range .Sets}}
-<li><a href="{{link $.Context (printf "/sets/%s" .ID)}}">{{.Title}}</a> — {{.Status}}</li>
-{{end}}
-</ul>
-{{else}}<p>No sets on this matter yet.</p>{{end}}
+{{with .Bar}}<section class="card matterbar-summary" aria-labelledby="matterbar-summary-title">
+<div class="matterbar-summary-head">
+<h2 id="matterbar-summary-title" class="card-title">At a glance</h2>
+{{template "matterbar-menu" (dict "Menu" .Menu "ID" "matterbar-tab-menu")}}
+</div>
+<dl class="facts matterbar-facts">
+<div><dt>Open sets</dt><dd>{{len .Sets}}</dd></div>
+<div><dt>Next deadline</dt><dd>{{if .Next}}{{template "deadline" .Next.Due}} <a href="{{.Next.Href}}">{{.Next.Title}}</a>{{else}}None{{end}}</dd></div>
+</dl>
+{{if .Flags}}<ul class="matterbar-flags" aria-label="Needs attention">{{range .Flags}}<li>{{template "badge" (dict "Status" "attention" "Word" .)}}</li>{{end}}</ul>{{end}}
+{{range .Picks}}{{template "notice" (dict "Tone" "attention" "Title" (printf "%s: pick the service date" .Title) "Text" "The certificate of service date and the received date differ. Pick the one the deadlines count from.")}}
+<p class="matterbar-pick-link"><a href="{{.DatesHref}}">Pick the date for {{.Title}}</a></p>
+{{end}}</section>
+{{else}}{{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
+{{end}}{{end}}{{if .Sets}}
+<h2 class="section-title">Every set on this matter</h2>
+<ol class="set-list">
+{{range .Sets}}{{template "set-row" (dict "S" . "Ctx" $.Context "ShowMatter" false)}}
+{{end}}</ol>
+{{else}}{{template "empty" (dict "Title" "No discovery on this matter yet" "Body" "Pick the served requests or the answers you received from this matter's documents, and Discovery reads them into a set." "Action" .Start)}}{{end}}
 {{end}}
 {{template "foot" .}}{{end}}

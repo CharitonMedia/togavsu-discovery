@@ -97,11 +97,14 @@ func parseListPage(limitStr, offsetStr string) listPage {
 }
 
 func (s *Server) openSets(ctx context.Context, tok string, page listPage) ([]setListItem, error) {
-	visible, err := s.visibleMatterIDs(ctx, tok)
+	matters, err := s.visibleMatters(ctx, tok)
 	if err != nil {
 		return nil, err
 	}
-	ids := matterIDList(visible)
+	ids := make([]string, zero, len(matters))
+	for id := range matters {
+		ids = append(ids, id)
+	}
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -122,17 +125,21 @@ SELECT id, title, status, COALESCE(to_char(response_deadline, 'YYYY-MM-DD'), '')
 		if err := rows.Scan(&it.ID, &it.Title, &it.Status, &it.Deadline, &it.MatterID); err != nil {
 			return nil, err
 		}
+		it.MatterName = matterLine(matters[it.MatterID])
 		out = append(out, it)
 	}
 	return out, rows.Err()
 }
 
 func (s *Server) dueSets(ctx context.Context, tok string, days int, page listPage) ([]setListItem, error) {
-	visible, err := s.visibleMatterIDs(ctx, tok)
+	matters, err := s.visibleMatters(ctx, tok)
 	if err != nil {
 		return nil, err
 	}
-	ids := matterIDList(visible)
+	ids := make([]string, zero, len(matters))
+	for id := range matters {
+		ids = append(ids, id)
+	}
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -155,19 +162,10 @@ SELECT id, title, status, COALESCE(to_char(response_deadline, 'YYYY-MM-DD'), '')
 		if err := rows.Scan(&it.ID, &it.Title, &it.Status, &it.Deadline, &it.MatterID); err != nil {
 			return nil, err
 		}
+		it.MatterName = matterLine(matters[it.MatterID])
 		out = append(out, it)
 	}
 	return out, rows.Err()
-}
-
-func matterIDList(visible map[string]bool) []string {
-	ids := make([]string, 0, len(visible))
-	for id, ok := range visible {
-		if ok {
-			ids = append(ids, id)
-		}
-	}
-	return ids
 }
 
 func (s *Server) setsForMatter(ctx context.Context, matterID string, page listPage) ([]setListItem, error) {
