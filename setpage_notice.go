@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -106,7 +107,7 @@ func (s *Server) clientDueDate(ctx context.Context, setID string) (string, error
 		return "", err
 	}
 	var d sql.NullTime
-	if err := s.c.DB.QueryRowContext(ctx, `SELECT `+clientDueColumn+` FROM set_deadlines WHERE set_id = $1`, setID).Scan(&d); err != nil {
+	if err := s.c.DB.QueryRowContext(ctx, `SELECT `+clientDueColumn+` FROM set_deadlines WHERE set_id = $1`, setID).Scan(&d); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
 	if !d.Valid {
