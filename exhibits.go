@@ -196,6 +196,9 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 	s.done(w, r, http.StatusOK, map[string]any{"stamped_file_id": f.ID, "original_file_id": fileID, "exhibit_number": num})
 }
 
+// canMarkProducibility: admins always may. With producibility_markers empty, every
+// attorney, staff member and admin may; once the admin lists user ids there, only
+// those users (and admins) may, and everyone else recommends.
 func (s *Server) canMarkProducibility(ctx context.Context, v viewer) bool {
 	if v.admin() {
 		return true
@@ -204,13 +207,18 @@ func (s *Server) canMarkProducibility(ctx context.Context, v viewer) bool {
 	if err != nil {
 		return false
 	}
+	listed := false
 	for _, id := range strings.Split(st["producibility_markers"], ",") {
 		id = strings.TrimSpace(id)
-		if id != "" && id == v.UserID {
+		if id == "" {
+			continue
+		}
+		listed = true
+		if id == v.UserID {
 			return true
 		}
 	}
-	return false
+	return !listed && v.firm()
 }
 
 func (s *Server) listProducibility(w http.ResponseWriter, r *http.Request, v viewer) {
