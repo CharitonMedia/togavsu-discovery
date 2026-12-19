@@ -1,0 +1,63 @@
+/* Slice K (setup): the setup checklist and the screens it points to. */
+
+.setup-summary .progress { margin-top: var(--space-2); }
+
+.setup-section { margin-top: var(--space-5); }
+.setup-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.setup-line {
+  display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); align-items: flex-start; justify-content: space-between;
+  padding: var(--space-4); background: var(--paper); border: 1px solid var(--rule); border-left: 6px solid var(--st-edge);
+  border-radius: var(--radius);
+}
+.setup-line-text { flex: 1 1 18rem; min-width: 0; }
+.setup-line-name { font-weight: 650; margin: 0 0 var(--space-1); }
+.setup-line-about { color: var(--ink-2); font-size: var(--text-small); margin: 0 0 var(--space-1); }
+.setup-line-detail { margin: 0; font-size: var(--text-small); overflow-wrap: anywhere; }
+.setup-line-side { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+
+.setup-facts { margin-bottom: var(--space-3); }
+.setup-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0 var(--space-4); }
+.setup-attorneys, .setup-objections { list-style: none; margin: 0; padding: 0; }
+.setup-attorney, .setup-objection { padding: var(--space-3) 0; border-bottom: 1px solid var(--rule); }
+.setup-attorney:last-child, .setup-objection:last-child { border-bottom: 0; }
+.setup-attorney-form { margin-bottom: var(--space-2); }
+.setup-attorney-line, .setup-objection-name { font-weight: 600; margin: 0; }
+.setup-objection-preview { margin: var(--space-2) 0 0; font-size: var(--text-small); color: var(--ink-2); }
+.setup-preview-label { font-weight: 600; color: var(--ink); }
+.setup-sample { font-family: var(--font-serif); padding: var(--space-3); background: var(--desk); border-radius: var(--radius); }
+
+.setup-template-head { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); justify-content: space-between; align-items: flex-start; }
+.setup-template { border-left: 6px solid var(--st-edge); }
+.setup-template-file { font-size: var(--text-small); overflow-wrap: anywhere; }
+.setup-template-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.setup-upload { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.setup-upload-label { font-weight: 600; font-size: var(--text-small); }
+.setup-upload input[type="file"] { max-width: 100%; font: inherit; font-size: var(--text-small); }
+.setup-upload-status { flex-basis: 100%; margin: 0; font-size: var(--text-small); }
+.setup-upload-status:empty { display: none; }
+.setup-pick { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: flex-end; margin-top: var(--space-3); }
+.setup-pick .field { flex: 1 1 14rem; }
+.setup-pick .btn { margin-bottom: var(--space-4); }
+.setup-fields-list { margin-top: var(--space-3); }
+.setup-fields-list > summary { cursor: pointer; font-weight: 600; }
+.setup-field-defs { margin: var(--space-2) 0 0; }
+.setup-field-defs div { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-1) 0; }
+.setup-field-defs dt code { font-size: var(--text-small); overflow-wrap: anywhere; }
+.setup-field-defs dd { margin: 0; font-size: var(--text-small); color: var(--ink-2); }
+@media (max-width: 559px) {
+  .setup-field-defs div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+/* The caption preview prints in the serif, as a document would. */
+.setup-caption { font-family: var(--font-serif); margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius); background: var(--paper); overflow-wrap: anywhere; }
+.setup-caption p { margin: 0; min-height: 1.5em; }
+.setup-caption-heading { text-align: center; font-weight: 700; margin-bottom: var(--space-3); }
+.setup-caption-box .setup-caption-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.setup-caption-box .setup-caption-parties { border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); padding: 0 var(--space-3) var(--space-2) 0; white-space: pre-wrap; }
+.setup-caption-box .setup-caption-case { display: flex; align-items: center; padding-left: var(--space-4); }
+.setup-caption-centered .setup-caption-body { text-align: center; }
+.setup-caption-centered .setup-caption-case { margin-top: var(--space-3); }
+@media (max-width: 559px) {
+  .setup-caption-box .setup-caption-body { grid-template-columns: minmax(0, 1fr); }
+  .setup-caption-box .setup-caption-case { padding: var(--space-3) 0 0; }
+}

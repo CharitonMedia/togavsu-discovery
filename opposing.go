@@ -340,31 +340,6 @@ func (s *Server) firmToday(ctx context.Context, tok string) string {
 	return s.firmNow(ctx, tok).Format("January 2, 2006")
 }
 
-// outputCaption fills the caption fields every outgoing template shares.
-func outputCaption(tmpl string, set setRow, m coreMatter) string {
-	role := set.PartyRole
-	if role == "" {
-		role = partyRoleFromPosition(m.ClientPosition)
-	}
-	opp := opposingRole(role)
-	if role == "" {
-		role = blankRole
-	}
-	if opp == "" {
-		opp = blankOpposing
-	}
-	r := strings.NewReplacer(
-		"{{court}}", strings.TrimSpace(m.Court),
-		"{{case_number}}", m.CaseNumber,
-		"{{matter}}", m.Name,
-		"{{title}}", set.Title,
-		"{{role}}", role,
-		"{{opposing_role}}", opp,
-		"{{discovery}}", discoveryWords(set.EffectiveType()),
-	)
-	return r.Replace(tmpl)
-}
-
 // motionBody is Count I and Count II as plain paragraphs.
 func motionBody(setType string, defs []motionDeficiency, objs []motionObjection) string {
 	var b []string
@@ -428,14 +403,27 @@ var errNothingToList = &inputError{Status: http.StatusUnprocessableEntity, Code:
 var errNotAnswersReceived = &inputError{Status: http.StatusConflict, Code: "not_answers_received",
 	Msg: "This output is drafted from answers received."}
 
-// buildMotionOrLetter fills the firm's motion or letter template from the saved passes.
+// buildMotionOrLetter is the firm's motion or letter, filled from the saved passes, as
+// text.
 func (s *Server) buildMotionOrLetter(ctx context.Context, tok string, set setRow, m coreMatter, kind string) (string, error) {
+	_, text, err := s.motionOrLetterDoc(ctx, tok, set, m, kind)
+	return text, err
+}
+
+// motionOrLetterDoc fills the firm's motion or letter template from the saved passes and
+// returns the DOCX and its text. Without the firm's template it refuses with the line to
+// finish on the Setup screen. Candor never reaches the body.
+func (s *Server) motionOrLetterDoc(ctx context.Context, tok string, set setRow, m coreMatter, kind string) ([]byte, string, error) {
 	if set.Direction != "answers_received" {
-		return "", errNotAnswersReceived
+		return nil, "", errNotAnswersReceived
+	}
+	tmpl, err := s.loadTemplate(ctx, tok, kind)
+	if err != nil {
+		return nil, "", err
 	}
 	a, err := s.readOpposing(ctx, set.ID)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	setType := set.EffectiveType()
 	var body string
@@ -443,42 +431,37 @@ func (s *Server) buildMotionOrLetter(ctx context.Context, tok string, set setRow
 	case "motion":
 		defs, objs := motionSections(a)
 		if len(defs) == zero && len(objs) == zero {
-			return "", errNothingToCompel
+			return nil, "", errNothingToCompel
 		}
 		body = motionBody(setType, defs, objs)
 	default:
 		items := letterItems(a)
 		if len(items) == zero {
-			return "", errNothingToList
+			return nil, "", errNothingToList
 		}
 		body = letterBody(setType, items)
 	}
-	tmpl, err := s.libraryTemplateText(ctx, tok, kind)
+	vals, c, err := s.mergeValues(ctx, tok, m, set.PartyRole)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	text := outputCaption(tmpl, set, m)
+	vals["title"], vals["discovery"], vals["body"] = set.Title, discoveryWords(setType), stripCandor(body)
 	if kind == "letter" {
-		c := s.opposingCounsel(ctx, tok, set.MatterID)
+		cn := s.opposingCounsel(ctx, tok, set.MatterID)
 		via, recipient, salutation := "Via First Class Mail Postage Prepaid", blankRecipient, "Counsel"
-		if c != nil && c.Name != "" {
-			addr := c.Address
+		if cn != nil && cn.Name != "" {
+			addr := cn.Address
 			if addr == "" {
 				addr = blankAddress
 			}
-			recipient, salutation = c.Name+"\n"+addr, c.Name
-			if c.Email != "" {
-				via = "Via Email: " + c.Email + ", and First Class Mail Postage Prepaid"
+			recipient, salutation = cn.Name+"\n"+addr, cn.Name
+			if cn.Email != "" {
+				via = "Via Email: " + cn.Email + ", and First Class Mail Postage Prepaid"
 			}
 		}
-		text = strings.NewReplacer(
-			"{{date}}", s.firmToday(ctx, tok),
-			"{{via}}", via,
-			"{{recipient}}", recipient,
-			"{{salutation}}", salutation,
-		).Replace(text)
+		vals["via"], vals["recipient"], vals["salutation"] = via, recipient, salutation
 	}
-	return strings.ReplaceAll(text, "{{body}}", body), nil
+	return tmpl.render(vals, map[string]string{"caption": c.XML()}, nil)
 }
 
 // buildReport is the analysis report filed to the matter: inventory, sufficiency,

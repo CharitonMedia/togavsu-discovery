@@ -46,9 +46,12 @@ func TestFoundationPagesThroughCore(t *testing.T) {
 		}
 	}
 	staffHome := k.want(k.do(coretest.Staff, "GET", "/home", "", nil), http.StatusOK).Body
-	if strings.Contains(staffHome, ">Setup<") {
-		t.Error("staff see Setup in the navigation; it is admin-only")
+	// Staff see the setup checklist read-only (PRD-2 MOD-DSC-34: only settings refuse
+	// staff); the admin-only objection library page still refuses them.
+	if !strings.Contains(staffHome, ">Setup<") || !strings.Contains(staffHome, "/admin/setup?") {
+		t.Error("staff don't see the read-only setup checklist in the navigation")
 	}
+	k.want(k.do(coretest.Staff, "GET", "/admin/library", "", nil), http.StatusNotFound)
 
 	k.shareWithClient(matter, setID)
 	client := k.want(k.do(coretest.ClientRole, "GET", "/client/sets/"+setID, matter, nil), http.StatusOK).Body
