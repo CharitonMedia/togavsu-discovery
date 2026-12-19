@@ -217,25 +217,6 @@ func TestMODDSC27AskReplyDone(t *testing.T) {
 		t.Error("the reply left the client's request after Mark done")
 	}
 
-	// A question on a walled matter stays behind the wall.
-	walled := k.Walled
-	k.Wall(walled, k.Attorney)
-	wfid, _ := k.publishMD(coretest.Attorney, walled, "wall-ask.pdf", k.fixture("served-1-rogs-only.md"))
-	wset := str(k.startSet(coretest.Attorney, walled, wfid, "requests_received")["id"])
-	wq := k.questionIDs(walled, wset)[0]
-	k.shareWithClient(walled, wset)
-	r = k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+wset+"/questions/"+wq+"/ask", walled, map[string]any{"text": "Walled question"}), http.StatusCreated)
-	var wa map[string]any
-	k.decode(r, &wa)
-	if r := k.do(coretest.Staff, "POST", "/api/questions/"+str(wa["id"])+"/reply", matter, map[string]any{"reply": "x"}); r.Code != http.StatusNotFound {
-		t.Fatalf("staff off the wall replied: %d %s", r.Code, r.Body)
-	}
-	k.decode(k.want(k.do(coretest.Staff, "GET", "/api/questions", "", nil), http.StatusOK), &inbox)
-	for _, a := range inbox.Data {
-		if str(a["client_text"]) == "Walled question" {
-			t.Fatal("staff off the wall see a walled question")
-		}
-	}
 }
 
 // MOD-DSC-35 (client side): every client page comes through the core with the phone

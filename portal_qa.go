@@ -182,8 +182,8 @@ func (s *Server) listSetAsks(w http.ResponseWriter, r *http.Request, v viewer) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": forClient(v, asks)})
 }
 
-// inboxAsks is the firm's questions: one matter when matter_id is given (behind the
-// matter's wall), else every matter the viewer can see. status is open (the default),
+// inboxAsks is the firm's questions: one matter when matter_id is given (when the
+// viewer may see it), else every matter the viewer can see. status is open (the default),
 // done or all.
 func (s *Server) inboxAsks(ctx context.Context, v viewer, matterID, status string) ([]clientAsk, map[string]coreMatter, error) {
 	matters := map[string]coreMatter{}

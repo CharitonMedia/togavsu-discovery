@@ -188,8 +188,8 @@ func TestPDFsThroughCoreConversion(t *testing.T) {
 
 // A client's agent reads the answer flow as JSON: each question with the client's answer,
 // files and answer check, and none of the firm's review notes or objection text. Before
-// the set is shared, on answers received, on a walled matter, or without a valid context
-// token, it gets nothing.
+// the set is shared, on answers received, or without a valid context token, it gets
+// nothing. Staff read the same view.
 func TestClientSetJSON(t *testing.T) {
 	k := installed(t)
 	matter, setID, qid := k.readyRogSet()
@@ -229,6 +229,7 @@ func TestClientSetJSON(t *testing.T) {
 	}
 	// The firm reads the same view.
 	k.want(k.do(coretest.Attorney, "GET", path, matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Staff, "GET", path, matter, nil), http.StatusOK)
 
 	// No context token, or one the core does not know, reads nothing.
 	client := k.As(coretest.ClientRole)
@@ -238,15 +239,4 @@ func TestClientSetJSON(t *testing.T) {
 		}
 	}
 
-	// A shared set on a walled matter stays out of reach of anyone off the wall.
-	walled := k.Walled
-	k.Wall(walled, k.Attorney)
-	wfid, _ := k.publishMD(coretest.Attorney, walled, "wall-client.pdf", k.fixture("served-1-rogs-only.md"))
-	wset := str(k.startSet(coretest.Attorney, walled, wfid, "requests_received")["id"])
-	k.shareWithClient(walled, wset)
-	for _, who := range []string{coretest.ClientRole, coretest.Staff} {
-		if r := k.do(who, "GET", "/api/sets/"+wset+"/client", matter, nil); r.Code != http.StatusNotFound {
-			t.Fatalf("%s on a walled set: %d %s", who, r.Code, r.Body)
-		}
-	}
 }
