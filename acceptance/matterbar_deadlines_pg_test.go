@@ -270,6 +270,20 @@ func TestMatterbarDeadlinesWithoutCertificate(t *testing.T) {
 	if d.Client.Due != iso(received.AddDate(0, 0, 25)) || k.coreDue(d.Client.Deadline) != d.Client.Due {
 		t.Fatalf("cleared client override without a basis date: %+v", d)
 	}
+	firmOverride := iso(received.AddDate(0, 0, 40))
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "firm", "due_on": firmOverride}), http.StatusOK)
+	d = k.deadlines(coretest.Staff, w.Matter, id)
+	if d.Firm.Due != firmOverride || k.coreDue(d.Firm.Deadline) != firmOverride {
+		t.Fatalf("firm override without a basis date: %+v", d)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "firm", "due_on": ""}), http.StatusOK)
+	d = k.deadlines(coretest.Staff, w.Matter, id)
+	if d.Firm.Due != firmDue || d.Firm.Overridden || k.coreDue(d.Firm.Deadline) != firmDue ||
+		d.Client.Due != iso(received.AddDate(0, 0, 25)) || k.coreDue(d.Client.Deadline) != d.Client.Due {
+		t.Fatalf("cleared firm override did not restore the legacy date: %+v", d)
+	}
 	db := k.ModuleDB("discovery")
 	if _, err := db.Exec(`DELETE FROM set_deadlines WHERE set_id = $1`, id); err != nil {
 		t.Fatal(err)

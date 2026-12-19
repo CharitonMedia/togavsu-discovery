@@ -17,6 +17,7 @@ CREATE TABLE set_deadlines (
   basis_picked_by TEXT NULL REFERENCES core.users (id) ON DELETE RESTRICT,
   basis_picked_at TIMESTAMPTZ NULL,
   firm_calculated DATE NULL,
+  legacy_firm_due DATE NULL,
   firm_override DATE NULL,
   firm_override_by TEXT NULL REFERENCES core.users (id) ON DELETE RESTRICT,
   firm_override_at TIMESTAMPTZ NULL,
