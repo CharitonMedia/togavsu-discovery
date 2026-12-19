@@ -1,7 +1,6 @@
 package discovery
 
 import (
-	"database/sql"
 	"strings"
 	"testing"
 	"time"
