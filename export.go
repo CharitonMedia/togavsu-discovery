@@ -50,7 +50,15 @@ func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer,
 			return
 		}
 	}
-	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental)
+	noObjections := false
+	if !supplemental {
+		noObjections, err = s.noObjections(ctx, set.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental, noObjections)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -155,7 +163,7 @@ Attorney for {{role}}`
 var errNoSupplements = &inputError{Status: http.StatusConflict, Code: "no_supplements",
 	Msg: "This set has no client supplements to export."}
 
-func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental bool) ([]byte, error) {
+func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental, noObjections bool) ([]byte, error) {
 	var bodyParts, exhibit []string
 	if supplemental {
 		sups, err := s.loadSupplements(ctx, set.ID, true)
@@ -205,7 +213,7 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 					ans = "Not applicable: " + q.NotApplicableReason
 				}
 			}
-			if q.ObjectionText != "" {
+			if !noObjections && q.ObjectionText != "" {
 				bodyParts = append(bodyParts, q.ObjectionText)
 				bodyParts = append(bodyParts, "Subject to and without waiving the foregoing objection, "+role+" states:")
 			}
