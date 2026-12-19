@@ -10,4 +10,17 @@
 # discovery_admissions ↔ discovery.admissions). The kit slug regex forbids dots; a later
 # core will accept the dotted ids. The module calls createAiCall with the underscore form.
 #
-pending: []
+pending:
+  # Slice A (matterbar): the ROGs / RFP file action in the core Documents view. It waits on
+  # core change C1, manifest file_items (CharitonMedia/togavsu PR 308, lane d2-core-hooks).
+  # Until it lands, the info bar's ROGs / RFP menu opens the document picker.
+  - field: file_items
+    core: C1
+    reason: Start a discovery set from a file in the Documents view.
+
+  - runtime: discovery.client_set_links
+    core: CORE-42
+    reason: MOD-DSC-23 needs core-managed client links for creating, copying, regenerating and revoking access.
+  - runtime: discovery.open_items_notice_delivery
+    core: CORE-42
+    reason: MOD-DSC-24 needs a core-issued set link for outstanding-items email and text notices.

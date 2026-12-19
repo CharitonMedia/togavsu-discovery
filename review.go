@@ -303,22 +303,6 @@ SELECT q.id, q.client_answer_files,
 	return st, err
 }
 
-// noObjections reads the set's no objections switch. The column comes with the set page
-// slice; until it is in the schema the switch reads off.
-func (s *Server) noObjections(ctx context.Context, setID string) (bool, error) {
-	var has bool
-	if err := s.c.DB.QueryRowContext(ctx, `
-SELECT EXISTS (SELECT 1 FROM information_schema.columns
- WHERE table_schema = current_schema() AND table_name = 'sets' AND column_name = 'no_objections')`).Scan(&has); err != nil || !has {
-		return false, err
-	}
-	var on sql.NullBool
-	if err := s.c.DB.QueryRowContext(ctx, `SELECT no_objections FROM sets WHERE id = $1`, setID).Scan(&on); err != nil {
-		return false, err
-	}
-	return on.Valid && on.Bool, nil
-}
-
 // readQuestionReview reads one request in full for the review screen.
 func (s *Server) readQuestionReview(ctx context.Context, v viewer, set setRow, st reviewState, q questionRow, filter string) (questionReview, error) {
 	out := questionReview{Question: q, Files: st.Files[q.ID], NoObjections: st.NoObjections, Filter: filter}

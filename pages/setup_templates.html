@@ -1,0 +1,55 @@
+{{define "setup-templates"}}{{template "head" .}}
+{{with .Data}}{{$d := .}}
+<p class="back-link"><a href="{{.Back}}">Back to the setup checklist</a></p>
+{{template "setup-readonly" .}}
+<p class="lede">Upload each template as a Word document. Type a merge field such as {{"{{caption}}"}} where Discovery fills it in; each slot lists the fields it can use.</p>
+{{range .Templates}}<section class="card setup-template st-{{if .Loaded}}done{{else}}none{{end}}" id="template-{{.Kind}}" aria-labelledby="template-{{.Kind}}-title">
+<header class="card-head setup-template-head">
+<div>
+<h2 id="template-{{.Kind}}-title" class="card-title">{{.Name}}</h2>
+<p class="card-sub">{{.Use}}</p>
+</div>
+{{if .Loaded}}{{template "badge" (dict "Status" "done" "Word" "Done")}}{{else}}{{template "badge" (dict "Status" "none" "Word" "To do")}}{{end}}
+</header>
+{{with .Template}}<p class="setup-template-file">Loaded: {{.FileName}}, {{.UpdatedAt.Format "Jan 2, 2006"}}.</p>{{else}}<p class="setup-template-file">No template loaded.</p>{{end}}
+{{if .Unknown}}{{template "notice" (dict "Tone" "attention" "Title" "Fields Discovery doesn't fill" "Text" (printf "This template uses %s. Discovery leaves them as typed." (join .UnknownTokens ", ")))}}{{end}}
+<div class="card-actions setup-template-actions">
+{{if .Loaded}}<a class="btn btn-secondary btn-small" href="{{link $.Context (printf "/api/setup/templates/%s/download" .Kind)}}">Download<span class="sr"> the {{.Name}} template</span></a>{{end}}
+{{if $d.CanEdit}}<form method="post" action="{{prefix}}/api/setup/templates/{{.Kind}}" enctype="multipart/form-data" class="setup-upload" data-setup-upload data-setup-return="{{link $.Context "/admin/setup/templates"}}">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/templates?message=Template+saved">
+<label for="file-{{.Kind}}" class="setup-upload-label">{{if .Loaded}}Replace with a new DOCX{{else}}Choose the DOCX{{end}}</label>
+<input type="file" id="file-{{.Kind}}" name="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
+<button type="submit" class="btn {{if .Loaded}}btn-secondary{{else}}btn-primary{{end}} btn-small">{{if .Loaded}}Replace{{else}}Upload{{end}}<span class="sr"> the {{.Name}} template</span></button>
+<p class="setup-upload-status" role="status" data-setup-status></p>
+</form>
+{{if .Loaded}}<form method="post" action="{{prefix}}/api/setup/templates/{{.Kind}}/remove" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/templates?message=Template+removed">
+<button type="submit" class="btn btn-danger btn-small">Remove<span class="sr"> the {{.Name}} template</span></button>
+</form>{{end}}{{end}}
+</div>
+{{if and .Matter .Loaded $d.Matters}}<form method="post" action="{{prefix}}/api/setup/templates/{{.Kind}}/draft" class="setup-pick">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/templates?message=Filed+on+the+matter+as+a+draft">
+<div class="field">
+<label for="draft-{{.Kind}}">Fill it for a matter</label>
+<select id="draft-{{.Kind}}" name="matter_id" required>
+{{range $d.Matters}}<option value="{{.ID}}">{{.Label}}</option>
+{{end}}</select>
+</div>
+<button type="submit" class="btn btn-secondary btn-small">File it on the matter<span class="sr">: {{.Name}}</span></button>
+</form>{{end}}
+<details class="setup-fields-list">
+<summary>Merge fields this template can use ({{len .List}})</summary>
+<dl class="setup-field-defs">
+{{range .List}}<div><dt><code>{{.Token}}</code></dt><dd>{{.About}}</dd></div>
+{{end}}</dl>
+</details>
+</section>
+{{end}}
+{{end}}
+{{template "foot" .}}{{end}}

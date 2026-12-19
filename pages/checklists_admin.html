@@ -1,0 +1,131 @@
+{{/* Firm checklists (slice K2). checklists-admin lists the firm's checklists and takes a
+     dropped .txt or .ts file; checklists-item shows one checklist, or a draft's preview
+     before it is saved. */}}
+
+{{define "checklists-file-help"}}A .txt file: the title on the first line, then one item on each line. After an item you can add " | " and a plain version for the client. A .ts file: export const checklist = { title: "...", items: [{ text: "...", plain: "..." }] }. Discovery reads the file as data and never runs it.{{end}}
+
+{{define "checklists-admin"}}{{template "head" .}}
+{{with .Data}}
+{{if .Admin}}
+<section class="card" aria-labelledby="checklists-add-title">
+<div class="card-head">
+<h2 id="checklists-add-title" class="card-title">Add a checklist</h2>
+<p class="card-sub">Drop the file, check the preview, then save it.</p>
+</div>
+<form method="post" action="{{prefix}}/api/checklists" enctype="multipart/form-data" data-checklists-form data-checklists-autosubmit>
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/checklists">
+<div class="field checklists-zone" data-checklists-zone>
+<label for="checklists-file">Checklist file (.txt or .ts)</label>
+<p class="field-help" id="checklists-file-help">{{template "checklists-file-help"}}</p>
+<p class="checklists-zone-hint" aria-hidden="true">Drop the file here, or choose it below.</p>
+<input id="checklists-file" name="file" type="file" accept=".txt,.ts,text/plain" required aria-describedby="checklists-file-help">
+<p class="checklists-zone-chosen" data-checklists-chosen aria-live="polite"></p>
+</div>
+<div class="card-actions"><button type="submit" class="btn btn-primary">Preview the checklist</button></div>
+</form>
+</section>
+{{end}}
+{{if .Drafts}}
+<section aria-labelledby="checklists-drafts-title">
+<h2 id="checklists-drafts-title" class="section-title">Waiting for a preview check</h2>
+<ul class="checklists-list">
+{{range .Drafts}}<li class="checklists-row">
+<p class="checklists-row-title"><a href="{{link $.Context (printf "/admin/checklists/%s" .ID)}}">{{.Title}}</a></p>
+<p class="checklists-row-meta">{{template "badge" (dict "Status" "attention" "Word" "Not saved yet")}} <span class="muted">{{.Count}} items from {{.SourceName}}</span></p>
+</li>
+{{end}}</ul>
+</section>
+{{end}}
+<section aria-labelledby="checklists-saved-title">
+<h2 id="checklists-saved-title" class="section-title">Saved checklists</h2>
+{{if .Saved}}<ul class="checklists-list">
+{{range .Saved}}<li class="checklists-row">
+<p class="checklists-row-title"><a href="{{link $.Context (printf "/admin/checklists/%s" .ID)}}">{{.Title}}</a></p>
+<p class="checklists-row-meta muted">{{.Count}} items, from a {{.KindWord}}</p>
+</li>
+{{end}}</ul>
+{{else}}{{template "empty" (dict "Title" "No firm checklists yet" "Body" "An admin adds a checklist here by dropping a .txt or .ts file. Staff then put it on a matter from the ROGs / RFP menu.")}}{{end}}
+</section>
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "checklists-item"}}{{template "head" .}}
+{{with .Data}}
+<p class="back-link"><a href="{{.Back}}">All firm checklists</a></p>
+{{if .C.Draft}}
+{{template "notice" (dict "Tone" "attention" "Title" "This is a preview" "Text" "Nothing is saved until you press Save the checklist. Check every item below first.")}}
+{{if .Replaces.ID}}{{template "notice" (dict "Tone" "info" "Text" (printf "Saving replaces the items of %s. Sets already on matters keep their requests." .Replaces.Title))}}{{end}}
+<div class="card checklists-actions">
+<form method="post" action="{{prefix}}/api/checklists/{{.C.ID}}/save" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/checklists">
+<input type="hidden" name="_message" value="Checklist saved">
+<button type="submit" class="btn btn-primary">Save the checklist</button>
+</form>
+<form method="post" action="{{prefix}}/api/checklists/{{.C.ID}}/remove" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/checklists">
+<input type="hidden" name="_message" value="Preview discarded">
+<button type="submit" class="btn btn-danger">Discard the preview</button>
+</form>
+</div>
+{{end}}
+<section class="card" aria-labelledby="checklists-items-title">
+<div class="card-head">
+<h2 id="checklists-items-title" class="card-title">{{.C.Count}} items</h2>
+<p class="card-sub">Each item becomes a request the client answers, with uploads and Not applicable. The plain version shows above the item when there is one.</p>
+</div>
+<ol class="checklists-items">
+{{range .C.Items}}<li class="checklists-item">
+{{if .Plain}}<p class="checklists-item-plain">{{.Plain}}</p>{{end}}
+<p class="kept-text checklists-item-text">{{.Text}}</p>
+</li>
+{{end}}</ol>
+</section>
+{{if and .Admin (not .C.Draft)}}
+<section class="card" aria-labelledby="checklists-rename-title">
+<h2 id="checklists-rename-title" class="card-title">Rename</h2>
+<form method="post" action="{{prefix}}/api/checklists/{{.C.ID}}/rename">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/checklists">
+<input type="hidden" name="_message" value="Checklist renamed">
+{{template "field" (dict "ID" "checklists-title" "Name" "title" "Label" "Name" "Value" .C.Title "Required" true)}}
+<div class="card-actions"><button type="submit" class="btn btn-primary">Save the name</button></div>
+</form>
+</section>
+<section class="card" aria-labelledby="checklists-replace-title">
+<h2 id="checklists-replace-title" class="card-title">Replace the items</h2>
+<form method="post" action="{{prefix}}/api/checklists" enctype="multipart/form-data" data-checklists-form data-checklists-autosubmit>
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/checklists">
+<input type="hidden" name="replaces" value="{{.C.ID}}">
+<div class="field checklists-zone" data-checklists-zone>
+<label for="checklists-replace-file">New checklist file (.txt or .ts)</label>
+<p class="field-help" id="checklists-replace-help">You see a preview before anything changes. {{template "checklists-file-help"}}</p>
+<p class="checklists-zone-hint" aria-hidden="true">Drop the file here, or choose it below.</p>
+<input id="checklists-replace-file" name="file" type="file" accept=".txt,.ts,text/plain" required aria-describedby="checklists-replace-help">
+<p class="checklists-zone-chosen" data-checklists-chosen aria-live="polite"></p>
+</div>
+<div class="card-actions"><button type="submit" class="btn btn-secondary">Preview the new items</button></div>
+</form>
+</section>
+<section class="card" aria-labelledby="checklists-remove-title">
+<h2 id="checklists-remove-title" class="card-title">Remove</h2>
+<p>Removing the checklist takes it off the ROGs / RFP menu. Sets already on matters keep their requests and answers.</p>
+<form method="post" action="{{prefix}}/api/checklists/{{.C.ID}}/remove">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/checklists">
+<input type="hidden" name="_message" value="Checklist removed">
+<button type="submit" class="btn btn-danger">Remove the checklist</button>
+</form>
+</section>
+{{end}}
+{{end}}
+{{template "foot" .}}{{end}}

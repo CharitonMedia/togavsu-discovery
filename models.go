@@ -41,25 +41,26 @@ func (s setRow) EffectiveType() string {
 }
 
 type questionRow struct {
-	ID                string   `json:"id"`
-	Number            string   `json:"number"`
-	SortOrder         int      `json:"sort_order"`
-	ItemType          string   `json:"item_type"`
-	ExactText         string   `json:"exact_text"`
-	PlainText         string   `json:"plain_text"`
-	SubParts          []string `json:"sub_parts"`
-	ObjectionFlags    []string `json:"objection_flags"`
-	AnswerType        string   `json:"answer_type"`
-	ValidationHint    string   `json:"validation_hint"`
-	Hint              string   `json:"hint"`
-	ClientAnswer      string   `json:"client_answer"`
-	AnswerState       string   `json:"answer_state"`
-	ValidationStatus  string   `json:"validation_status"`
-	ValidationMessage string   `json:"validation_message"`
-	ValidationMissing string   `json:"validation_missing"`
-	ReviewNotes       string   `json:"review_notes"`
-	ComeBack          bool     `json:"come_back"`
-	ObjectionText     string   `json:"objection_text"`
+	ID                  string   `json:"id"`
+	Number              string   `json:"number"`
+	SortOrder           int      `json:"sort_order"`
+	ItemType            string   `json:"item_type"`
+	ExactText           string   `json:"exact_text"`
+	PlainText           string   `json:"plain_text"`
+	SubParts            []string `json:"sub_parts"`
+	ObjectionFlags      []string `json:"objection_flags"`
+	AnswerType          string   `json:"answer_type"`
+	ValidationHint      string   `json:"validation_hint"`
+	Hint                string   `json:"hint"`
+	ClientAnswer        string   `json:"client_answer"`
+	NotApplicableReason string   `json:"-"`
+	AnswerState         string   `json:"answer_state"`
+	ValidationStatus    string   `json:"validation_status"`
+	ValidationMessage   string   `json:"validation_message"`
+	ValidationMissing   string   `json:"validation_missing"`
+	ReviewNotes         string   `json:"review_notes"`
+	ComeBack            bool     `json:"come_back"`
+	ObjectionText       string   `json:"objection_text"`
 }
 
 type setListItem struct {
@@ -191,7 +192,7 @@ SELECT id, title, status, COALESCE(to_char(response_deadline, 'YYYY-MM-DD'), '')
 func (s *Server) loadSet(ctx context.Context, id string) (setRow, error) {
 	var set setRow
 	err := s.c.DB.QueryRowContext(ctx, `
-SELECT s.id, s.matter_id, s.source_file_id, s.direction, s.set_type, s.type_override, s.status, s.title, s.serving_party,
+SELECT s.id, s.matter_id, COALESCE(s.source_file_id, ''), s.direction, s.set_type, s.type_override, s.status, s.title, s.serving_party,
        s.date_served, s.response_deadline, s.deadline_id, s.shared_at, s.submitted_at, s.firm_review_done_at,
        s.attorney_approved_at, s.served_at, s.client_position_asked, s.party_role,
        COALESCE(t.definitions, ''), COALESCE(t.instructions, '')
@@ -218,7 +219,7 @@ func (s *Server) loadQuestions(ctx context.Context, setID string) ([]questionRow
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT id, number, sort_order, item_type, exact_text, plain_text, sub_parts, objection_flags, answer_type, validation_hint,
        client_answer, answer_state, COALESCE(validation_status, ''), validation_message, validation_missing,
-       review_notes, come_back, objection_text
+       review_notes, come_back, objection_text, COALESCE(not_applicable_reason, '')
   FROM questions WHERE set_id = $1 ORDER BY sort_order`, setID)
 	if err != nil {
 		return nil, err
@@ -231,7 +232,7 @@ SELECT id, number, sort_order, item_type, exact_text, plain_text, sub_parts, obj
 		var flagList []string
 		if err := rows.Scan(&q.ID, &q.Number, &q.SortOrder, &q.ItemType, &q.ExactText, &q.PlainText, &sub, textArray(&flagList),
 			&q.AnswerType, &q.ValidationHint, &q.ClientAnswer, &q.AnswerState, &q.ValidationStatus, &q.ValidationMessage,
-			&q.ValidationMissing, &q.ReviewNotes, &q.ComeBack, &q.ObjectionText); err != nil {
+			&q.ValidationMissing, &q.ReviewNotes, &q.ComeBack, &q.ObjectionText, &q.NotApplicableReason); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(sub, &q.SubParts)

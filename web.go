@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/CharitonMedia/togavsu-discovery/internal/modkit"
+	"github.com/CharitonMedia/togavsu/pkg/modulekit/forms"
 )
 
 // The web layer: who is looking, how input is read, and how answers are written. Every
@@ -353,6 +354,9 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, err := pagesFS.ReadFile("pages/" + name)
+	if name == offlineQueueScript {
+		b, err = []byte(forms.OfflineQueueJS), nil
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return

@@ -1,0 +1,86 @@
+{{define "production-productions"}}{{template "head" .}}
+{{$ctx := .Context}}{{$csrf := .CSRF}}
+{{with .Data}}{{$d := .}}
+{{template "production-links" .Links}}
+<div class="with-panel">
+<div class="with-panel-main">
+<section class="card production-make" aria-labelledby="production-make-title">
+<h2 id="production-make-title" class="card-title">Make a production</h2>
+<p class="card-sub">Pick discoverable files. Each one is Bates-stamped in the order shown, on a new copy; the originals never change. A file with a redacted copy goes out as the redacted copy.</p>
+{{template "tabs" (dict "Label" "Which files to show" "Tabs" .Tabs)}}
+<form method="get" action="{{prefix}}/productions" class="production-filter" role="search">
+{{template "ctx" $ctx}}
+<input type="hidden" name="matter_id" value="{{.MatterID}}">
+<input type="hidden" name="show" value="{{.Show}}">
+<div class="field">
+<label for="production-q">Find files by name</label>
+<input id="production-q" name="q" type="search" value="{{.Query}}">
+</div>
+<button type="submit" class="btn btn-secondary btn-small">Filter</button>
+</form>
+<form method="post" action="{{prefix}}/api/matters/{{.MatterID}}/productions" class="production-make-form">
+{{template "ctx" $ctx}}
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<input type="hidden" name="_return" value="{{.Created}}">
+<fieldset class="choice-list">
+<legend>Files to produce</legend>
+{{if .Files}}{{range .Files}}<div class="production-choice">
+<label class="choice">
+<input type="checkbox" name="file_ids" value="{{.FileID}}">
+<span class="choice-text">
+<span class="choice-name">{{.Name}}</span>
+<span class="choice-meta">{{if .Uploaded}}Uploaded {{.Uploaded}}{{end}}{{if .ExhibitNumber}}; Exhibit {{.ExhibitNumber}}{{end}}{{if .RedactedFileID}}; the redacted copy goes out{{end}}{{if .ProductionName}}; already in {{.ProductionName}} ({{.Bates}}){{end}}</span>
+</span>
+</label>
+{{if $d.Redact}}<button type="submit" form="production-redact-{{.FileID}}" class="btn btn-secondary btn-small">{{if .RedactedFileID}}Redact again{{else}}Redact{{end}}<span class="sr">: {{.Name}}</span></button>{{end}}
+</div>
+{{end}}{{else}}{{template "empty" (dict "Title" (or (and (eq .Show "all") "No discoverable files yet") "Every discoverable file is produced") "Body" "Mark files discoverable on a set's produced list, then they show here.")}}{{end}}
+</fieldset>
+{{template "field" (dict "ID" "production-name" "Name" "name" "Label" "Production name" "Help" "Shown on this page. Left empty, it is called Production." "Value" "" "Optional" true)}}
+<div class="production-bates">
+{{template "field" (dict "ID" "production-prefix" "Name" "bates_prefix" "Label" "Bates prefix" "Help" "From the Bates prefix setting. Change it for this production only." "Value" .Prefix "Required" true)}}
+{{template "field" (dict "ID" "production-start" "Name" "bates_start" "Label" "First Bates number" "Help" (printf "The next number for this prefix is %s. Keep it to continue from the last production." .NextBates) "Value" .Next "Type" "number" "Required" true)}}
+</div>
+<button type="submit" class="btn btn-primary">Make the production</button>
+</form>
+{{if .Redact}}{{range .Files}}<form id="production-redact-{{.FileID}}" method="post" action="{{prefix}}/api/matters/{{$d.MatterID}}/files/{{.FileID}}/redact" class="inline-form">
+{{template "ctx" $ctx}}
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<input type="hidden" name="_return" value="{{$d.Redacted}}">
+</form>
+{{end}}{{else if .Files}}<p class="production-meta">{{.RedactText}}</p>{{end}}
+</section>
+
+<h2 class="section-title">Productions on this matter</h2>
+{{if .Productions}}{{range .Productions}}<section class="card production-card" aria-labelledby="production-{{.ID}}">
+<div class="card-head">
+<h3 id="production-{{.ID}}" class="card-title">{{.Name}}</h3>
+{{template "badge" (dict "Status" .StatusKey "Word" .StatusWord)}}
+</div>
+<dl class="facts">
+<div><dt>Bates range</dt><dd>{{or .Range "None"}}</dd></div>
+<div><dt>Files</dt><dd>{{len .Items}}</dd></div>
+<div><dt>Served</dt><dd>{{or .Served "Not yet"}}</dd></div>
+</dl>
+{{if .Items}}<table class="table table-stack production-items">
+<caption class="sr">Files in {{.Name}}</caption>
+<thead><tr><th scope="col">File</th><th scope="col">Bates</th><th scope="col">Copy stamped</th></tr></thead>
+<tbody>
+{{range .Items}}<tr><td data-label="File">{{.Name}}</td><td data-label="Bates">{{.Bates}}</td><td data-label="Copy stamped">{{if .RedactedFileID}}Redacted copy{{else}}Original file{{end}}</td></tr>
+{{end}}</tbody>
+</table>{{end}}
+{{if .Failed}}<p class="muted">Its files could not all be filed, so its Bates numbers were released. Make the production again.</p>
+{{else if not .ServedAt}}<div class="card-actions">{{template "production-post" (dict "API" (printf "matters/%s/productions/%s/serve" $d.MatterID .ID) "Label" "Serve with the privilege log" "Kind" "primary" "Return" $d.ServedMsg "For" .Name "Ctx" $ctx "CSRF" $csrf)}}</div>
+{{else}}<p class="muted">Served with the privilege log filed beside it.</p>{{end}}
+</section>
+{{end}}{{else}}{{template "empty" (dict "Title" "No productions yet" "Body" "Pick discoverable files above and make the first production.")}}{{end}}
+
+<h2 class="section-title">Produced lists by set</h2>
+{{if .Sets}}<ul class="production-sets">
+{{range .Sets}}<li><a href="{{link $ctx (printf "/sets/%s/produced" .ID)}}">{{.Title}}</a></li>
+{{end}}</ul>{{else}}<p class="muted">No sets on this matter yet. Each set's produced list shows every file sent for each request.</p>{{end}}
+</div>
+{{template "side-panel" (dict "ID" "production-panel" "Title" "Served beside each production" "Sections" .Panel)}}
+</div>
+{{end}}
+{{template "foot" .}}{{end}}

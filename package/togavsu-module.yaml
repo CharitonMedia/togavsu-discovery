@@ -48,6 +48,11 @@ permissions:
   - scope: client_access:read
     required: false
     reason: Know whether client-portal is available when sharing a set with the client.
+  - scope: firm:read
+    reason: Read the firm's time zone, so received dates, deadlines and Overdue use the firm's day.
+  - scope: contracts:call
+    required: false
+    reason: Ask the PDF module (togavsu-pdf) for a redacted copy of a file before it is produced.
 widgets:
   - id: due
     title: Discovery due
@@ -73,11 +78,27 @@ tabs:
     title: Discovery
     placement: matter
     path: /matter
+  # Slice D (portal): the client's list of shared sets, the client portal's Discovery
+  # questions tab. Each set opens /client/sets/{id}; only shared sets show.
+  - id: answers
+    title: Discovery questions
+    placement: client
+    path: /client/sets
+    params: [matter_id]
 matter_items:
   - id: start-from-file
     kind: action
     title: Start discovery from file
     path: /matter/start
+  - id: info-bar
+    kind: panel
+    title: Discovery
+    path: /matter/bar
+file_items:
+  - id: start-set
+    title: ROGs / RFP
+    path: /matter/start
+    kinds: [pdf, doc, docx]
 sidebar:
   - id: discovery
     title: Discovery
@@ -110,6 +131,8 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Process answers received one pass at a time (inventory, people, sufficiency, consistency, candor, admissions). Candor stays internal and never appears in the report, motion or Golden Rule letter.
+
+        **Where it is:** open the set, then **Answers received** (`/sets/{id}/received`). Each pass has its tab with its status, the time it finished and **Run** or **Retry**. On **People**, **Add as witness** checks the firm's contacts for the same name before it adds one. The **Deficiency list** tab lists every blank, deficient or objected answer with its reason; filter it by kind, print it, or export it to Word for trial prep. The Golden Rule letter and the motion to compel use the firm's templates; when one isn't loaded, the page says which template to add on the Setup screen. Every file goes to the matter as a draft every firm user can open.
     - id: exhibits
       title: Exhibits and productions
       keywords: [exhibit, Bates, privilege log, producibility]
@@ -122,10 +145,72 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
-events: [file.updated, file.trashed, doc_tender.category_updated]
+    - id: info-bar-deadlines
+      title: The info bar, starting a set and deadlines
+      keywords: [info bar, ROGs, RFP, deadline, received, certificate of service, mail, override]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        The **Discovery** line across the top of a matter shows each open set with its progress, the next deadline (red with the word Overdue once it passes) and anything waiting on review. Its **ROGs / RFP** menu starts a set: pick the type, then the served document. Documents Doc Tender filed as discovery come first. A document starts one set of requests and one set of answers at most.
+
+        Deadlines count from the day the served document was uploaded. When the certificate of service gives a different date, the set asks you to pick one and shows the deadline each gives. The firm deadline adds the response days setting, plus the mail days when it was served by mail. The client's deadline comes the client lead days earlier. Either date can be changed on the set's **Deadlines** page; the calculated date stays beside it.
+    - id: client-sharing
+      title: Sharing a set with the client
+      keywords: [client, share, outstanding]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Open a set and choose the **Client** tab. Select **Send to client** to share the set. **What's still open** lists requests that still need an answer.
+    - id: client-questions
+      title: Questions from clients
+      keywords: [client, question, ask, reply, portal]
+      covers: [/modules/discovery/tabs/matter, /modules/discovery/tabs/home]
+      body: |
+        A client answering in the client portal can press **Ask your attorney** on any request. The question goes to **Questions from clients** in the Discovery navigation, grouped by matter and set, and the set's notify list hears about it. **Send reply** puts the reply under the request on the client's page; **Mark done** takes the question off the open list. **Print this list** prints the questions and replies.
+    - id: response
+      title: The response and imports
+      keywords: [response, working copy, editor, import, supplement]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        On a set's Response page, **Make the response** puts the response DOCX in the matter as the working copy, a draft every firm user can open. **Open in the editor** opens it in the Togavsu editor. When you save, Discovery reads each answer back by its request number and saves changed answers as new firm answers, marked as edited in the document. A firm answer saved after that version of the document is never overwritten, and an answer Discovery can't find again is listed as couldn't read back. **Make final PDF** and **Mark served** finish the set.
+
+        **Import a prior response or supplement:** pick or upload a DOCX or PDF. Discovery matches answers to requests by number and highlights each one that differs from what's on file. Check the ones to keep and press **Load**. After the set is served, loaded answers become supplements.
+    - id: productions
+      title: Producing files
+      keywords: [produced, production, Bates, redact, exhibit, privilege log]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        **Produced list:** every file sent for each request, the client's uploads and files the firm attached, with its mark, exhibit number and the production it went out in. Select several files and mark them in one step, or recommend a mark when you may not apply it.
+
+        **Productions:** pick discoverable files, check the Bates prefix and the next number, and create the production. Serve it with the privilege log beside it.
+
+        **Redact:** the Redact button asks the PDF module (togavsu-pdf) for a redacted copy. The copy is a new file and the original never changes; a production uses the copy. Without the PDF module installed and linked, the button says so.
+
+        **Exhibits** and the **Privilege log** have their screens in the left navigation. Stamping an exhibit makes a new copy; the original file is never changed.
+    - id: setup
+      title: Setup checklist and templates
+      keywords: [setup, template, caption, firm block, bar number, objection, merge field]
+      covers: [/modules/discovery/tabs/home]
+      body: |
+        **Setup** in Discovery's left navigation is a checklist the firm works through once, so nothing is missing on a filing deadline. Each line shows Done or To do with a button to finish it: the firm block (the attorneys and bar numbers; the firm's name, address, phone and email come from the firm profile), the caption layout, each template, the objection library, deadline and reminder settings, firm checklists, local rules and who gets notices.
+
+        No template ships with Discovery. Each template is an empty slot: upload the firm's Word document and type merge fields such as `{{caption}}`, `{{firm_block}}` and `{{body}}` where Discovery fills them in. Each slot lists the fields it can use. A motion to compel or Golden Rule letter without its template says which template to add. Everyone at the firm can see Setup; only an admin changes it.
+    - id: checklists
+      title: Firm checklists and local rules
+      keywords: [checklist, local rules, court]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        **Firm checklists:** an admin drops a .txt file (the title on the first line, then one item per line, with an optional " | " and a plain version) or a .ts file (one exported object with a title and items) on **Setup > Firm checklists**. Discovery reads the file as data and never runs it. Staff put a checklist on a matter from the ROGs / RFP menu; it becomes a set of type Checklist that goes to the client like served requests.
+
+        **Local rules:** an admin uploads a court's local rules (PDF, DOCX or text) and names the court and county on **Setup > Local rules**. Matters in that court show the rules, discovery topics first, as a reference. Discovery never changes a deadline, template or document because of a local rule.
+consumes:
+  # Slice H (production): redacted copies before production. docs/contracts/pdf.redact.v1.md.
+  - contract: pdf.redact.v1
+events: [file.updated, file.trashed, doc_tender.category_updated, file.version_created]
 notifications:
   - kind: client_submitted
     label: Client submitted discovery answers
+    default_channels: [in_app, email]
+  - kind: client_question
+    label: A client asked a question about discovery
     default_channels: [in_app, email]
 emits:
   - discovery.set_started
@@ -136,6 +221,7 @@ emits:
   - discovery.served
   - discovery.exhibit_assigned
   - discovery.production_served
+  - discovery.file_redacted
 ai_tasks:
   # Underscore slugs map 1:1 to SPEC §8.5 dotted ids (discovery_metadata ↔ discovery.metadata).
   - id: discovery_metadata
@@ -156,6 +242,8 @@ ai_tasks:
     description: Internal candor notes on opposing answers (never exported).
   - id: discovery_admissions
     description: Find admissions in opposing answers.
+  - id: discovery_local_rules
+    description: Split a court's local rules into numbered rules with headings and topic tags.
 data:
   extends:
     - name: producibility
@@ -247,6 +335,14 @@ settings:
   # Build 2 slices add their settings under their slice's line here (docs/build-slices.md),
   # so slices built at the same time never edit the same lines.
   # Slice A (matterbar) settings:
+  - key: mail_service_days
+    label: Extra days to respond when the requests were served by mail
+    type: int
+    default: "3"
+  - key: client_lead_days
+    label: Days before the firm deadline that the client's answers are due
+    type: int
+    default: "5"
 
   # Slice B (setpage) settings:
 

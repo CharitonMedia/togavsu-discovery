@@ -75,57 +75,11 @@ type saveAnswerResult struct {
 	ValidationMissing string `json:"validation_missing,omitempty"`
 }
 
+// saveClientAnswer saves a client's answer text and, when files is not nil, its file
+// list. It goes through savePortalAnswer, so a changed save writes one history row and
+// typing a new answer clears a Not applicable mark.
 func (s *Server) saveClientAnswer(ctx context.Context, setID, qid, answer string, files json.RawMessage, savedBy string) (saveAnswerResult, error) {
-	tx, err := s.c.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return saveAnswerResult{}, err
-	}
-	defer tx.Rollback()
-	var prev string
-	var prevFiles []byte
-	var prevStatus sql.NullString
-	var answerState string
-	err = tx.QueryRowContext(ctx, `SELECT client_answer, client_answer_files, validation_status, answer_state FROM questions WHERE id = $1 AND set_id = $2 FOR UPDATE`,
-		qid, setID).Scan(&prev, &prevFiles, &prevStatus, &answerState)
-	if err == sql.ErrNoRows {
-		return saveAnswerResult{Found: false}, notFound()
-	}
-	if err != nil {
-		return saveAnswerResult{}, err
-	}
-	if answerState == "locked" {
-		return saveAnswerResult{}, conflict("the answer is locked and cannot be changed")
-	}
-	filesChanged := files != nil && string(files) != string(prevFiles)
-	changed := prev != answer || filesChanged
-	hasText := strings.TrimSpace(answer) != ""
-	if !changed {
-		return saveAnswerResult{Found: true, Changed: false, NeedsCheck: hasText && !prevStatus.Valid}, tx.Commit()
-	}
-	fileArg := prevFiles
-	if files != nil {
-		fileArg = files
-	}
-	now := s.now()
-	if _, err := tx.ExecContext(ctx, `
-UPDATE questions SET client_answer = $2, client_answer_files = $3, answer_state = 'draft',
-  validation_status = NULL, validation_message = '', validation_missing = '', updated_at = $4 WHERE id = $1`,
-		qid, answer, fileArg, now); err != nil {
-		return saveAnswerResult{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO answer_history (id, question_id, version_number, answer_text, answer_files, saved_by, created_at)
-SELECT $1, $2, COALESCE(MAX(h.version_number), 0) + 1, $3, $4, $5, $6
-  FROM answer_history h WHERE h.question_id = $2`, s.id(), qid, answer, fileArg, savedBy, now); err != nil {
-		return saveAnswerResult{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE sets SET status = 'in_progress', updated_at = $2 WHERE id = $1 AND status IN ('shared','ready','in_progress')`, setID, now); err != nil {
-		return saveAnswerResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return saveAnswerResult{}, err
-	}
-	return saveAnswerResult{Found: true, Changed: true, NeedsCheck: hasText}, nil
+	return s.savePortalAnswer(ctx, setID, qid, portalSave{Answer: &answer, Files: files}, savedBy)
 }
 
 func (s *Server) checkAnswer(ctx context.Context, tok, setID, qid, answer string) (status, message, missing string) {
@@ -227,7 +181,7 @@ func containsDigit(s string) bool {
 func (s *Server) writeValidationIfCurrent(ctx context.Context, qid, text, status, message, missing string) error {
 	res, err := s.c.DB.ExecContext(ctx, `
 UPDATE questions SET validation_status = $3, validation_message = $4, validation_missing = $5, updated_at = $6
- WHERE id = $1 AND client_answer = $2`, qid, text, status, message, missing, s.now())
+ WHERE id = $1 AND client_answer = $2 AND not_applicable_reason IS NULL`, qid, text, status, message, missing, s.now())
 	if err != nil {
 		return err
 	}
@@ -459,7 +413,8 @@ func (s *Server) addContact(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	if contactID.Valid {
-		writeJSON(w, http.StatusOK, map[string]any{"contact_id": contactID.String, "duplicate": true})
+		s.doneMessage(w, r, http.StatusOK, map[string]any{"contact_id": contactID.String, "duplicate": true},
+			name+" is already linked to a contact.")
 		return
 	}
 	// Duplicate name check against existing contacts before create.
@@ -467,16 +422,20 @@ func (s *Server) addContact(w http.ResponseWriter, r *http.Request, v viewer) {
 	if err == nil {
 		for _, c := range existing {
 			if strings.EqualFold(strings.TrimSpace(c.FullName), strings.TrimSpace(name)) {
-				if _, err := s.c.DB.ExecContext(ctx, `UPDATE people_found SET contact_id = $2 WHERE id = $1`, r.PathValue("id"), c.ID); err != nil {
+				if _, err := s.c.DB.ExecContext(ctx, `UPDATE people_found SET contact_id = $2, contact_matched = true WHERE id = $1`, r.PathValue("id"), c.ID); err != nil {
 					s.c.Log.Printf("discovery: link duplicate contact: %v", err)
 				}
-				writeJSON(w, http.StatusOK, map[string]any{"contact_id": c.ID, "duplicate": true})
+				s.doneMessage(w, r, http.StatusOK, map[string]any{"contact_id": c.ID, "duplicate": true},
+					"A contact named "+name+" already exists, so Discovery linked it instead of adding a second one.")
 				return
 			}
 		}
 	}
-	body := map[string]any{"kind": kind, "full_name": name}
+	// The core builds full_name itself: an organization takes organization_name and a
+	// person takes given and family names.
+	body := map[string]any{"kind": "organization", "organization_name": name}
 	if kind == "person" {
+		body = map[string]any{"kind": "person", "given_name": name}
 		parts := strings.Fields(name)
 		if len(parts) >= one+one {
 			body = map[string]any{"kind": "person", "given_name": parts[0], "family_name": strings.Join(parts[one:], " ")}
@@ -497,7 +456,7 @@ func (s *Server) addContact(w http.ResponseWriter, r *http.Request, v viewer) {
 	if _, err := s.c.DB.ExecContext(ctx, `UPDATE people_found SET contact_id = $2 WHERE id = $1`, r.PathValue("id"), out.ID); err != nil {
 		s.c.Log.Printf("discovery: link contact: %v", err)
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"contact_id": out.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"contact_id": out.ID}, "Added "+name+" as a witness on the matter.")
 }
 
 // fillObjection fills a library objection's {{party}} with the client's caption role

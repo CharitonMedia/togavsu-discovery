@@ -1,35 +1,168 @@
+{{/* client: portalView. One set in the client portal: where the client is, each
+     question with the answer box, Not applicable, documents and Ask your attorney, and
+     Send my answers at the end. pages/portal.js adds autosave, uploads and local times;
+     without it every form still posts and comes back. */}}
 {{define "client"}}{{template "client-head" .}}
-{{with .Data}}
-{{if .Submitted}}{{template "notice" (dict "Tone" "done" "Title" "Your answers are sent" "Text" "Your lawyer's office has your answers. If something changes, tell the office.")}}
-{{else}}<p class="lede">These are the questions the other side sent. Each one has a short version in plain words first, and the full question as it was written below it.</p>{{end}}
-<section class="card client-overview" aria-labelledby="overview-title">
+{{with .Data}}<div class="portal" data-portal>
+<p class="portal-crumb"><a href="{{.SetsHref}}">All your question lists</a></p>
+{{if .Submitted}}{{template "notice" (dict "Tone" "done" "Title" "Your answers are sent" "Text" "Your lawyer's office has your answers. If something changes, add it to the answer below.")}}
+<p><a class="btn btn-secondary" href="{{.ReceiptHref}}">See and print your receipt</a></p>
+{{else}}<p class="lede">These are the questions the other side sent. Each one has a short version in plain words first, and the full question as it was written below it. Your answers save as you go.</p>{{end}}
+<section class="card client-overview portal-overview" aria-labelledby="overview-title">
 <h2 id="overview-title" class="card-title">Where you are</h2>
+<div class="portal-overview-status">
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{if .Due.Set}}<span class="portal-due"><span class="portal-due-label">Due</span> {{template "deadline" .Due}}</span>{{end}}
+</div>
 {{template "strip" .Strip}}
+{{if .Types}}<ul class="portal-types">
+{{range .Types}}<li>{{template "progress" .}}</li>
+{{end}}</ul>{{end}}
 {{if .Todo}}<p class="todo-intro">{{len .Todo}} {{if eq (len .Todo) 1}}question still needs{{else}}questions still need{{end}} an answer:</p>
-{{template "chips" .Todo}}{{end}}
+{{template "chips" .Todo}}
+{{else if .Requests}}{{if not .Submitted}}<p class="todo-intro">Every question has an answer. Look them over, then send them at the end of the page.</p>{{end}}{{end}}
 </section>
-{{if .Instructions}}<details class="client-help">
+{{if .Instructions}}<details class="client-help portal-instructions" id="instructions">
 <summary>Read the instructions that came with the questions</summary>
 <div class="kept-text">{{.Instructions}}</div>
 </details>{{end}}
-{{range .Questions}}<article class="request request-client" id="{{anchor .Number}}">
-<header class="request-head">
-<span class="request-tab"><span class="sr">Question </span>{{.Number}}</span>
-</header>
-<div class="request-body">
-{{if .PlainText}}<p class="request-plain">{{.PlainText}}</p>{{end}}
-<div class="request-served">
-<p class="request-served-label">The full question</p>
-<div class="kept-text">{{.ExactText}}</div>
-</div>
-{{if .ClientAnswer}}<div class="request-answer">
-<p class="request-answer-label">Your answer so far</p>
-<div class="kept-text">{{.ClientAnswer}}</div>
-</div>{{end}}
-{{if .ValidationMessage}}{{template "notice" (dict "Tone" .CheckTone "Text" .CheckText)}}{{end}}
-</div>
-</article>
+{{range .Requests}}{{template "portal-request" (dict "R" . "P" $.Data "Ctx" $.Context "CSRF" $.CSRF)}}
 {{else}}{{template "empty" (dict "Title" "No questions here yet" "Body" "Your lawyer's office is still getting these ready. Check back later.")}}
 {{end}}
-{{end}}
+{{if and .Requests (not .Submitted)}}<section class="card portal-send" id="portal-send" aria-labelledby="portal-send-title" tabindex="-1">
+<h2 id="portal-send-title" class="card-title">Send your answers</h2>
+{{if .Todo}}<p>{{len .Todo}} {{if eq (len .Todo) 1}}question still needs{{else}}questions still need{{end}} an answer. You can send now and add more later, or finish them first.</p>
+{{end}}<p>Once you send them, your answers lock and your lawyer's office gets them. You get a receipt to print or keep.</p>
+<form method="post" action="{{prefix}}/api/sets/{{.ID}}/submit" class="portal-send-form" data-portal-send>
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/client/sets/{{.ID}}/receipt">
+<button type="submit" class="btn btn-primary">Send my answers</button>
+<p role="status" data-portal-send-status></p>
+</form>
+</section>{{end}}
+</div>{{end}}
 {{template "client-foot" .}}{{end}}
+
+{{/* portal-request: dict R (portalRequestView), P (portalView), Ctx, CSRF. One question
+     as a card. */}}
+{{define "portal-request"}}{{with .R}}<article class="request request-client portal-request" id="{{.Anchor}}" aria-labelledby="{{.Anchor}}-title">
+<header class="request-head">
+<span class="request-tab"><span class="sr">Question </span>{{.Q.Number}}</span>
+<span class="request-type">{{.TypeWord}}</span>
+</header>
+<div class="request-body">
+<div class="portal-request-top">
+<h2 id="{{.Anchor}}-title" class="request-plain portal-title">{{.Title}}</h2>
+<span data-portal-badge>{{template "badge" (dict "Status" .Status "Word" .Word)}}</span>
+</div>
+<div class="request-served">
+<p class="request-served-label">The full question, as it was written</p>
+<div class="kept-text">{{.Q.ExactText}}</div>
+{{if .Q.SubParts}}<p class="request-served-label">It has these parts:</p>
+<ol class="request-parts">{{range .Q.SubParts}}<li>{{.}}</li>{{end}}</ol>{{end}}
+</div>
+{{if $.P.Instructions}}<p class="portal-help-link"><a href="#instructions" data-portal-open="instructions">Read the instructions</a></p>{{end}}
+{{if .Objected}}<div class="portal-objected">
+{{template "notice" (dict "Tone" "info" "Title" "Your lawyer's office will handle this one." "Text" .ObjectionPlain)}}
+<p class="muted">You don't need to answer it or send anything for it.</p>
+</div>
+{{else if .Locked}}<div class="request-answer">
+<p class="request-answer-label">Your answer</p>
+{{if .NA}}<p>Does not apply to you: {{.NAReason}}</p>{{else if .Q.ClientAnswer}}<div class="kept-text">{{.Q.ClientAnswer}}</div>{{else}}<p class="muted">No answer written.</p>{{end}}
+</div>
+{{else}}<form class="portal-answer" method="post" action="{{prefix}}/api/sets/{{$.P.ID}}/questions/{{.Q.ID}}/autosave" data-autosave>
+{{template "ctx" $.Ctx}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{.Return}}">
+<input type="hidden" name="__present" value="not_applicable">
+<div class="field portal-answer-field">
+<label for="{{.Anchor}}-answer">Your answer</label>
+<textarea id="{{.Anchor}}-answer" name="answer" rows="6">{{.Q.ClientAnswer}}</textarea>
+</div>
+<div class="portal-na">
+<label class="choice portal-na-choice" for="{{.Anchor}}-na"><input type="checkbox" id="{{.Anchor}}-na" name="not_applicable" value="true"{{if .NA}} checked{{end}} data-portal-na><span class="choice-text"><span class="choice-name">This does not apply to me</span><span class="choice-meta">Say why in a few words, and it counts as answered.</span></span></label>
+<div class="field portal-na-reason">
+<label for="{{.Anchor}}-reason">Why it does not apply</label>
+<input type="text" id="{{.Anchor}}-reason" name="not_applicable_reason" value="{{.NAReason}}" autocomplete="off">
+</div>
+</div>
+<div class="portal-save-row">
+<button type="submit" class="btn btn-secondary">Save this answer</button>
+<p class="portal-saved" role="status" aria-live="polite" data-portal-saved>{{if .Saved.Set}}Saved at <time datetime="{{.Saved.ISO}}" data-portal-time="clock">{{.Saved.Clock}}</time>{{end}}</p>
+</div>
+</form>
+{{end}}
+<div class="portal-check" data-portal-check>{{if .CheckMessage}}<div class="notice notice-{{.CheckTone}}">
+<p>{{.CheckMessage}}</p>{{if .CheckMissing}}
+<p class="portal-missing"><strong>Missing:</strong> {{.CheckMissing}}</p>{{end}}
+</div>{{end}}</div>
+{{if not .Objected}}<section class="portal-files" aria-labelledby="{{.Anchor}}-files-title">
+<h3 id="{{.Anchor}}-files-title">Documents you sent</h3>
+<ul class="portal-file-list" data-portal-files>
+{{range .Files}}<li><span class="portal-file-name">{{.Name}}</span> <span class="portal-file-time">{{if .At.Set}}sent <time datetime="{{.At.ISO}}" data-portal-time="full">{{.At.Text}}</time>{{else}}sent earlier{{end}}{{if .Supplement}}, after your answers{{end}}</span></li>
+{{end}}</ul>
+<p class="muted portal-files-none"{{if .Files}} hidden{{end}} data-portal-files-none>Nothing sent for this one yet.</p>
+{{if .CanUpload}}<div class="portal-upload" data-portal-upload="{{.UploadURL}}"{{if .Supplement}} data-portal-supplement="{{.SupplementURL}}" data-portal-question="{{.Q.ID}}"{{end}}>
+<div class="portal-drop" data-portal-drop>
+<p class="portal-drop-text">Send a photo or a file for this question{{if .Supplement}}. It goes to your lawyer's office as something new{{end}}.</p>
+<div class="portal-pick">
+<input class="portal-file-input" type="file" id="{{.Anchor}}-camera" accept="image/*" capture="environment" data-portal-file>
+<label class="btn btn-secondary portal-pick-btn" for="{{.Anchor}}-camera">Take a photo</label>
+<input class="portal-file-input" type="file" id="{{.Anchor}}-file" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.heic" multiple data-portal-file>
+<label class="btn btn-secondary portal-pick-btn" for="{{.Anchor}}-file">Choose files</label>
+</div>
+<p class="portal-drop-hint muted">On a computer you can also drag files here.</p>
+</div>
+<p class="portal-upload-status" role="status" aria-live="polite" data-portal-upload-status></p>
+<noscript><p class="muted">Sending documents needs JavaScript turned on in your browser.</p></noscript>
+</div>{{end}}
+</section>{{end}}
+{{if .Supplements}}<section class="portal-supplements" aria-labelledby="{{.Anchor}}-sup-title">
+<h3 id="{{.Anchor}}-sup-title">What you added after sending</h3>
+<ul class="portal-file-list">{{range .Supplements}}<li>{{if .Text}}<span class="kept-text">{{.Text}}</span> {{end}}<span class="portal-file-time">added <time datetime="{{.At.ISO}}" data-portal-time="full">{{.At.Text}}</time></span></li>
+{{end}}</ul>
+</section>{{end}}
+{{if and .Locked .Supplement (not .Objected)}}<details class="portal-more">
+<summary class="btn btn-secondary">Add something new to this answer</summary>
+<form method="post" action="{{prefix}}/api/sets/{{$.P.ID}}/supplements" class="portal-more-form">
+{{template "ctx" $.Ctx}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{.Return}}">
+<input type="hidden" name="question_id" value="{{.Q.ID}}">
+<div class="field">
+<label for="{{.Anchor}}-more">What has changed or what you found</label>
+<textarea id="{{.Anchor}}-more" name="answer_text" rows="4" required></textarea>
+</div>
+<button type="submit" class="btn btn-primary">Send to your lawyer's office</button>
+</form>
+</details>{{end}}
+<div class="portal-ask">
+{{if .Asks}}<h3 class="portal-ask-title">Your questions about this one</h3>
+<ul class="portal-asks">{{range .Asks}}<li class="portal-asked">
+<p class="portal-asked-text"><span class="portal-who">You asked</span> <time datetime="{{.Asked.ISO}}" data-portal-time="full">{{.Asked.Text}}</time></p>
+<div class="kept-text">{{.Text}}</div>
+{{if .Reply}}<div class="portal-reply"><p class="portal-asked-text"><span class="portal-who">Your lawyer's office replied</span> <time datetime="{{.Replied.ISO}}" data-portal-time="full">{{.Replied.Text}}</time></p>
+<div class="kept-text">{{.Reply}}</div></div>{{else}}<p class="muted">No reply yet. Your lawyer's office will answer here.</p>{{end}}
+</li>
+{{end}}</ul>{{end}}
+<details class="portal-ask-box">
+<summary class="btn btn-secondary">Ask your attorney</summary>
+<form method="post" action="{{prefix}}/api/sets/{{$.P.ID}}/questions/{{.Q.ID}}/ask" class="portal-ask-form">
+{{template "ctx" $.Ctx}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{.Return}}">
+<div class="field">
+<label for="{{.Anchor}}-ask">Your question about this one</label>
+<textarea id="{{.Anchor}}-ask" name="text" rows="3" required></textarea>
+</div>
+<button type="submit" class="btn btn-primary">Send my question</button>
+</form>
+</details>
+</div>
+<nav class="portal-steps" aria-label="Move between questions">
+{{if .Prev}}<a class="btn btn-secondary" href="{{.Prev}}" data-portal-nav>Back</a>{{end}}
+{{if .Next}}<a class="btn btn-secondary" href="{{.Next}}" data-portal-nav>Next</a>{{end}}
+</nav>
+</div>
+</article>{{end}}{{end}}

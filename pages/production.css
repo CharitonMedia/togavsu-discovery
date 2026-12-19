@@ -1,0 +1,24 @@
+/* Slice H (production): the produced list, productions, exhibits and privilege log. */
+.production-links ul { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); list-style: none; margin: 0 0 var(--space-4); padding: 0; }
+.production-links a { font-weight: 600; }
+.production-meta { display: block; color: var(--ink-2); font-size: var(--text-small); }
+.production-file-name { font-weight: 600; overflow-wrap: anywhere; }
+.production-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.production-pick { width: 1.25rem; height: 1.25rem; accent-color: var(--accent); }
+.production-files, .production-items, .production-exhibit-list, .production-privilege-list { margin: var(--space-3) 0 var(--space-4); }
+.production-files td, .production-privilege-list td { overflow-wrap: anywhere; }
+.production-attach { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--rule); }
+.production-bulk { margin-bottom: var(--space-5); }
+.production-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin: var(--space-4) 0; }
+.production-filter .field { flex: 1 1 14rem; margin: 0; }
+.production-bates { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0 var(--space-4); }
+.production-card .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.production-sets { margin: 0 0 var(--space-5); padding-left: var(--space-5); }
+.production-sets li + li { margin-top: var(--space-2); }
+.table-stack.production-files, .table-stack.production-privilege-list { table-layout: auto; }
+@media (max-width: 719px) {
+  .production-actions .btn { width: 100%; }
+  .production-actions .inline-form { display: block; width: 100%; }
+}
+.production-choice { display: grid; gap: var(--space-2); }
+.production-choice .btn { justify-self: start; }

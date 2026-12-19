@@ -11,8 +11,7 @@ import (
 	"testing"
 )
 
-// fakeCore answers the two core calls processing makes without a viewer: the module's
-// settings and a deadline patch. It refuses everything else.
+// fakeCore serves the module settings and the deadline operations used by processing.
 type fakeCore struct {
 	mu       sync.Mutex
 	settings map[string]string
@@ -30,6 +29,14 @@ func newFakeCore(t *testing.T, settings map[string]string) (*fakeCore, *httptest
 				rows = append(rows, map[string]string{"key": k, "value": v})
 			}
 			_ = json.NewEncoder(w).Encode(rows)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/deadlines":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			fc.mu.Lock()
+			fc.patches["dl-client"] = body
+			fc.mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "dl-client"})
 		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/api/v1/deadlines/"):
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -143,6 +150,9 @@ func TestRequestsAIChunksMetadataAndDeadline(t *testing.T) {
 	}
 	if got := fc.patches["dl-1"]; got == nil || got["due_on"] != "2026-11-01" {
 		t.Fatalf("core deadline not moved: %#v", fc.patches)
+	}
+	if got := fc.patches["dl-client"]; got == nil || got["due_on"] != "2026-10-27" {
+		t.Fatalf("client deadline not created: %#v", fc.patches)
 	}
 	var metaStatus, qStatus string
 	_ = db.QueryRow(`SELECT status FROM analyses WHERE set_id = $1 AND pass = 'metadata'`, setID).Scan(&metaStatus)

@@ -134,7 +134,10 @@ func (s *Server) aiCall(ctx context.Context, tok, task, matterID string, input m
 		Content string `json:"content"`
 		Text    string `json:"text"`
 	}
-	body := map[string]any{"task": task, "input": input, "matter_id": matterID}
+	body := map[string]any{"task": task, "input": input}
+	if matterID != "" { // a firm task, such as reading local rules, has no matter
+		body["matter_id"] = matterID
+	}
 	if err := s.call(ctx, http.MethodPost, "/api/v1/ai/calls", tok, body, &out); err != nil {
 		return "", err
 	}

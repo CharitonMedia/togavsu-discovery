@@ -1,0 +1,71 @@
+/* Firm checklists and local rules (slice K2). Scoped under .checklists-... classes. */
+
+.checklists-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.checklists-row {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: var(--space-3) var(--space-4);
+  min-width: 0;
+}
+.checklists-row-title { font-size: 1.0625rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
+.checklists-row-meta { margin: var(--space-1) 0 0; font-size: var(--text-small); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.checklists-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.checklists-pick-text { min-width: 0; flex: 1 1 14rem; }
+
+/* The drop zone: a dashed box around the file field. The file input stays a real,
+   focusable control; dropping a file on the box fills it. */
+.checklists-zone {
+  max-width: none;
+  border: 2px dashed var(--edge);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  background: var(--desk);
+}
+.checklists-zone.is-over { border-color: var(--accent); background: var(--accent-tint); }
+.checklists-zone-hint { font-weight: 600; color: var(--ink-2); }
+.checklists-zone input[type="file"] { max-width: 100%; }
+.checklists-zone input[type="file"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.checklists-zone-chosen:empty { display: none; }
+.checklists-zone-chosen { margin: var(--space-2) 0 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.checklists-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.checklists-items { margin: 0; padding-left: var(--space-5); }
+.checklists-item { padding: var(--space-2) 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.checklists-item:last-child { border-bottom: 0; }
+.checklists-item-plain { font-weight: 600; margin-bottom: var(--space-1); }
+.checklists-item-text { margin: 0; color: var(--ink-2); }
+
+/* Local rules. */
+.checklists-rules-note { font-size: var(--text-small); color: var(--ink-2); border-left: 3px solid var(--edge); padding-left: var(--space-3); }
+.checklists-rules h3 { margin-top: var(--space-5); }
+.checklists-rules-search { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+.checklists-rules-search label { font-weight: 650; flex: 1 0 100%; }
+.checklists-rules-search input[type="search"] {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  font: inherit;
+}
+.checklists-rules-search input[type="search"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.checklists-rules-count { font-size: var(--text-small); }
+.checklists-rule-list { display: grid; gap: var(--space-2); }
+.checklists-rule { border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); min-width: 0; }
+.checklists-rule > summary { padding: var(--space-2) var(--space-3); cursor: pointer; overflow-wrap: anywhere; }
+.checklists-rule > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.checklists-rule[open] > summary { border-bottom: 1px solid var(--rule); }
+.checklists-rule-num { font-weight: 700; }
+.checklists-rule-head { font-weight: 600; }
+.checklists-rule-body { padding: var(--space-3); font-size: var(--text-small); overflow-wrap: anywhere; }
+.checklists-rule-topics { color: var(--muted); font-weight: 600; }
+.checklists-rule:target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
+@media print {
+  .checklists-rules-search, .checklists-zone { display: none; }
+  .checklists-rule { border: 0; }
+}

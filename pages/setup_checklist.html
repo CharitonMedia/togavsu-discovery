@@ -1,0 +1,29 @@
+{{/* Slice K (setup) pages. setup-readonly: the line staff see on every setup page. */}}
+{{define "setup-readonly"}}{{if not .CanEdit}}{{template "notice" (dict "Tone" "info" "Text" .ReadOnly)}}{{end}}{{end}}
+
+{{define "setup-checklist"}}{{template "head" .}}
+{{with .Data}}{{$d := .}}
+{{template "setup-readonly" .}}
+<section class="card setup-summary" aria-labelledby="setup-summary-title">
+<h2 id="setup-summary-title" class="card-title">Where setup stands</h2>
+{{template "progress" .Progress}}
+</section>
+{{range .Sections}}<section class="setup-section" aria-labelledby="{{.ID}}">
+<h2 id="{{.ID}}" class="section-title">{{.Name}}</h2>
+<ol class="setup-lines">
+{{range .Lines}}<li class="setup-line st-{{.Status}}" id="setup-{{.Key}}">
+<div class="setup-line-text">
+<p class="setup-line-name">{{.Name}}</p>
+<p class="setup-line-about">{{.About}}</p>
+<p class="setup-line-detail">{{.Detail}}</p>
+</div>
+<div class="setup-line-side">
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{if .Href}}<a class="btn {{if .Done}}btn-secondary{{else}}btn-primary{{end}} btn-small" href="{{.Href}}">{{if $d.CanEdit}}{{.Button}}{{else}}View{{end}}<span class="sr">: {{.Name}}</span></a>{{end}}
+</div>
+</li>
+{{end}}</ol>
+</section>
+{{end}}
+{{end}}
+{{template "foot" .}}{{end}}

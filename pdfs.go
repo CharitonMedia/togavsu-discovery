@@ -65,7 +65,9 @@ func (s *Server) clientFormPDF(w http.ResponseWriter, r *http.Request, v viewer)
 		s.fail(w, r, conflict("the client form is for requests received"))
 		return
 	}
-	src, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-client-form.docx", docxMedia, buildDOCX(clientFormLines(set)), true)
+	// Staff and attorneys have the same access (PRD-2 section 1): the form is a draft every
+	// firm user can open.
+	src, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-client-form.docx", docxMedia, buildDOCX(clientFormLines(set)), false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -105,5 +107,6 @@ func (s *Server) finalPDF(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
+	s.noteFinalPDF(ctx, set.ID, in.FileID, pdf.ID) // the response page shows the final PDF
 	s.done(w, r, http.StatusCreated, map[string]any{"file_id": pdf.ID, "source_file_id": in.FileID})
 }

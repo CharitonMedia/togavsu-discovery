@@ -1,0 +1,147 @@
+{{define "received"}}{{template "head" .}}
+{{with .Data}}
+<p class="back-link received-noprint"><a href="{{.Back}}">Back to the set page</a></p>
+
+<section class="card received-passes received-noprint" aria-labelledby="received-passes-title">
+<h2 id="received-passes-title" class="card-title">Passes</h2>
+<p class="card-sub">Each pass reads the answers separately and is saved as it ends. A failed pass shows Retry; the others stand.</p>
+<ul class="received-pass-list">
+{{range .Passes}}<li class="received-pass-item">
+<a href="{{.Href}}">{{.Label}}</a>{{if .Internal}} <span class="received-internal-tag">Internal</span>{{end}}
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+</li>
+{{end}}</ul>
+</section>
+
+<section class="card received-outputs received-noprint" aria-labelledby="received-outputs-title">
+<h2 id="received-outputs-title" class="card-title">Outputs</h2>
+<p class="card-sub">Each one goes to the matter's documents as a draft Word file every firm user can open. None of them ever includes the candor pass.</p>
+<ul class="received-output-list">
+<li>{{template "action" (dict "A" .Report "Ctx" $.Context "CSRF" $.CSRF)}}</li>
+{{template "received-output" (dict "B" .Letter "Ctx" $.Context "CSRF" $.CSRF)}}
+{{template "received-output" (dict "B" .Motion "Ctx" $.Context "CSRF" $.CSRF)}}
+</ul>
+</section>
+
+{{template "tabs" (dict "Label" "Answers received" "Tabs" .Tabs)}}
+
+{{with .Pass}}<section class="card received-tab" aria-labelledby="received-tab-title">
+<div class="card-head">
+<h2 id="received-tab-title" class="card-title">{{.Label}}</h2>
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+</div>
+{{if .Internal}}{{template "notice" (dict "Tone" "attention" "Title" "Internal only: never goes in anything sent out" "Text" "This is a speculative read for the attorney. The report, the deficiency list, the Golden Rule letter and the motion to compel never include it.")}}{{end}}
+<dl class="facts received-pass-facts">
+<div><dt>Status</dt><dd>{{.Word}}</dd></div>
+<div><dt>Finished</dt><dd>{{or .Finished "Not yet"}}</dd></div>
+</dl>
+{{if .ByRule}}<p class="muted">The AI step could not run, so this list was read by rule from the answers' wording.</p>{{end}}
+{{if eq .Status "attention"}}{{template "notice" (dict "Tone" "attention" "Title" "This pass failed" "Text" (or .Error "The pass stopped before it finished."))}}{{end}}
+{{if eq .Status "progress"}}<p class="muted">This pass is running. Reload the page in a minute to see it finish.</p>{{end}}
+{{with .Run}}<div class="card-actions">{{template "action" (dict "A" . "Ctx" $.Context "CSRF" $.CSRF)}}</div>{{end}}
+</section>
+{{end}}
+
+{{if eq .Tab "inventory"}}{{if .Inventory}}<div class="received-scroll">
+<table class="table table-stack received-table">
+<caption class="sr">Inventory: the state of each answer</caption>
+<thead><tr><th scope="col">Item</th><th scope="col">State</th><th scope="col">What the answer gives</th><th scope="col">Objection</th></tr></thead>
+<tbody>
+{{range .Inventory}}<tr>
+<th scope="row" data-label="Item">{{.Label}}</th>
+<td data-label="State">{{template "badge" (dict "Status" .Status "Word" .Word)}}</td>
+<td data-label="What the answer gives">{{or .Summary "None noted"}}</td>
+<td data-label="Objection">{{or .Objection "None"}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>{{else}}{{template "empty" (dict "Title" "No inventory yet" "Body" "Run the inventory pass to sort each answer into answered, objected or blank.")}}{{end}}{{end}}
+
+{{if eq .Tab "people"}}{{if .People}}<div class="received-scroll">
+<table class="table table-stack received-table">
+<caption class="sr">People and organizations named in the answers</caption>
+<thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Who they are</th><th scope="col">Where they appear</th><th scope="col">Contact</th></tr></thead>
+<tbody>
+{{range .People}}<tr>
+<th scope="row" data-label="Name">{{.Name}}</th>
+<td data-label="Kind">{{.KindWord}}</td>
+<td data-label="Who they are">{{or .Role "Not stated"}}</td>
+<td data-label="Where they appear">{{or .Context "Not stated"}}</td>
+<td data-label="Contact">{{if .ContactID}}{{if .Matched}}{{template "badge" (dict "Status" "done" "Word" "Linked to the existing contact")}}<span class="received-contact-note">The duplicate check found a contact with this name, so no second one was made.</span>{{else}}{{template "badge" (dict "Status" "done" "Word" "Added as a witness")}}{{end}}{{else}}<form method="post" action="{{prefix}}/api/people/{{.ID}}/add-contact" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{$.Data.Return}}">
+<button type="submit" class="btn btn-secondary btn-small">Add as witness<span class="sr">: {{.Name}}</span></button>
+</form>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+<p class="muted">Add as witness checks the firm's contacts for the same name first and links that contact instead of making a duplicate.</p>
+{{else}}{{template "empty" (dict "Title" "No people found yet" "Body" "Run the people pass to list every person and organization the answers name.")}}{{end}}{{end}}
+
+{{if eq .Tab "sufficiency"}}{{if .Sufficiency}}<ol class="received-cards">
+{{range .Sufficiency}}<li class="card received-answer">
+<div class="card-head"><h3 class="card-title">{{.Label}}</h3>{{template "badge" (dict "Status" .Status "Word" .Word)}}</div>
+{{if .Question}}<p class="request-served-label">Question as served</p><div class="kept-text">{{.Question}}</div>{{end}}
+<p class="request-served-label">Answer given</p><div class="kept-text">{{or .Answer "No answer was given."}}</div>
+<dl class="facts">
+{{if .Completeness}}<div><dt>Completeness</dt><dd>{{.Completeness}}</dd></div>{{end}}
+{{if .Missing}}<div><dt>Missing</dt><dd>{{.Missing}}</dd></div>{{end}}
+{{if .Why}}<div><dt>Why</dt><dd>{{.Why}}</dd></div>{{end}}
+</dl>
+</li>
+{{end}}</ol>{{else}}{{template "empty" (dict "Title" "No sufficiency results yet" "Body" "Run the sufficiency pass to check whether each answer meets the call of its question.")}}{{end}}{{end}}
+
+{{if eq .Tab "consistency"}}{{if .Conflicts}}<ol class="received-cards">
+{{range .Conflicts}}<li class="card received-answer">
+<div class="card-head"><h3 class="card-title">{{.Kind}}</h3></div>
+<p>{{.Description}}</p>
+<dl class="facts">
+<div><dt>{{.A.Label}}</dt><dd><q>{{.A.Quote}}</q></dd></div>
+<div><dt>{{.B.Label}}</dt><dd><q>{{.B.Quote}}</q></dd></div>
+</dl>
+</li>
+{{end}}</ol>{{else}}{{template "empty" (dict "Title" "No conflicts to show" "Body" "When the consistency pass is done and finds facts that can't all be true, each conflict shows here with both quotes.")}}{{end}}{{end}}
+
+{{if eq .Tab "candor"}}{{if .Candor}}<ol class="received-cards">
+{{range .Candor}}<li class="card received-answer received-candor">
+<div class="card-head"><h3 class="card-title">{{.Label}}</h3><span class="received-internal-tag">Internal</span></div>
+{{if .Quote}}<blockquote class="received-quote">{{.Quote}}</blockquote>{{end}}
+<p>{{.Reason}}</p>
+</li>
+{{end}}</ol>{{else}}{{template "empty" (dict "Title" "Nothing flagged" "Body" "When the candor pass is done, answers that read as evasive show here for the attorney alone.")}}{{end}}{{end}}
+
+{{if eq .Tab "admissions"}}{{if .Admissions}}<ol class="received-admissions">
+{{range .Admissions}}<li>
+<p><strong>{{.Label}}:</strong> {{.Fact}}</p>
+{{if and .Quote (ne .Quote .Fact)}}<blockquote class="received-quote">{{.Quote}}</blockquote>{{end}}
+</li>
+{{end}}</ol>{{else}}{{template "empty" (dict "Title" "No admissions to show" "Body" "When the admissions pass is done, each fact the other side concedes shows here with its quote.")}}{{end}}{{end}}
+
+{{if eq .Tab "deficiencies"}}<section class="received-deficiencies" aria-labelledby="received-defs-title">
+<h2 id="received-defs-title" class="section-title">Deficiency list</h2>
+<p class="lede">Every blank, deficient or objected answer, with the reason from the inventory and sufficiency passes. For trial prep.</p>
+<div class="received-noprint">
+{{template "tabs" (dict "Label" "Filter by kind" "Tabs" .Filters)}}
+<div class="received-def-actions">
+{{template "action" (dict "A" .Export "Ctx" $.Context "CSRF" $.CSRF)}}
+<button type="button" class="btn btn-secondary" data-received-print hidden>Print the list</button>
+</div>
+</div>
+{{if .Defs}}<ol class="received-cards">
+{{range .Defs}}<li class="card received-answer received-def received-def-{{.Kind}}">
+<div class="card-head"><h3 class="card-title">{{.Label}}</h3><span class="received-kind">{{.KindWord}}</span></div>
+{{if .Question}}<p class="request-served-label">Question as served</p><div class="kept-text">{{.Question}}</div>{{end}}
+<p class="request-served-label">Answer given</p><div class="kept-text">{{or .Answer "No answer was given."}}</div>
+<p class="request-served-label">Why it is listed</p>
+<ul class="received-reasons">{{range .Reasons}}<li>{{.}}</li>{{end}}</ul>
+</li>
+{{end}}</ol>{{else}}{{template "empty" (dict "Title" "Nothing on the list" "Body" "No blank, deficient or objected answers match. If the inventory or sufficiency pass hasn't run, run it to fill the list.")}}{{end}}
+</section>{{end}}
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{/* received-output: dict B (outputButton), Ctx, CSRF. The letter or motion button, the
+     line naming the template to add, or why there is nothing to draft yet. */}}
+{{define "received-output"}}{{with .B}}<li>{{if .Action}}{{template "action" (dict "A" .Action "Ctx" $.Ctx "CSRF" $.CSRF)}}{{else if .Missing}}<p class="received-missing">{{if .SetupHref}}<a href="{{.SetupHref}}">{{.Missing}}</a>{{else}}{{.Missing}}. An admin can add it.{{end}}</p>{{else}}<p class="received-missing">{{.Blocked}}</p>{{end}}</li>{{end}}{{end}}
