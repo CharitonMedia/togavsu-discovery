@@ -32,6 +32,7 @@ func TestMODDSC26ObjectedRequestLocked(t *testing.T) {
 	}
 	for _, r := range []coretest.Resp{
 		k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+qid+"/autosave", matter, map[string]any{"answer": "Trying anyway"}),
+		k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter, map[string]any{"answer": "Trying anyway"}),
 		k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/not-applicable", matter, map[string]any{"not_applicable": true, "reason": "x"}),
 		k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+qid+"/files", matter, &form{fileName: "x.pdf", data: []byte("%PDF-1.4 x")}),
 	} {
@@ -62,6 +63,19 @@ func TestMODDSC26ObjectedRequestLocked(t *testing.T) {
 	}
 	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+qid+"/autosave", matter,
 		map[string]any{"answer": "Avery Sample, 1 Test Lane, Testcounty"}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter,
+		map[string]any{"answer": "Avery Sample, 2 Test Lane, Testcounty"}), http.StatusOK)
+
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/submit", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/serve", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/no-objections", matter, map[string]any{"no_objections": false}), http.StatusOK)
+	supplement := map[string]any{"question_id": qid, "answer_text": "I also lived on Example Street."}
+	r = k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, supplement), http.StatusConflict)
+	if !strings.Contains(r.Body, "Your lawyer's office will handle this question.") {
+		t.Fatalf("supplement should be blocked by the objection: %s", r.Body)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/no-objections", matter, map[string]any{"no_objections": true}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, supplement), http.StatusCreated)
 }
 
 // MOD-DSC-27 Ask your attorney creates a Q&A item and notifies; Reply shows on the

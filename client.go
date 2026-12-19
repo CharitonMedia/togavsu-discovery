@@ -337,6 +337,9 @@ func (s *Server) addSupplement(w http.ResponseWriter, r *http.Request, v viewer)
 	if err == nil {
 		err = clientMay(v, set)
 	}
+	if err == nil {
+		err = s.portalClientLock(ctx, v, set, q)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

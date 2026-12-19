@@ -204,10 +204,10 @@ func TestClientSetJSON(t *testing.T) {
 	}
 
 	k.shareWithClient(matter, setID)
-	k.want(k.do(coretest.Attorney, "PATCH", "/api/sets/"+setID+"/questions/"+qid+"/review", matter, map[string]any{
-		"notes": "Firm eyes only note", "objection_text": "Firm objection draft"}), http.StatusOK)
 	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter, map[string]any{
 		"answer": "Avery Sample, 1 Example Street."}), http.StatusOK)
+	k.want(k.do(coretest.Attorney, "PATCH", "/api/sets/"+setID+"/questions/"+qid+"/review", matter, map[string]any{
+		"notes": "Firm eyes only note", "objection_text": "Firm objection draft"}), http.StatusOK)
 	r := k.want(k.do(coretest.ClientRole, "GET", path, matter, nil), http.StatusOK)
 	if strings.Contains(r.Body, "Firm eyes only note") || strings.Contains(r.Body, "Firm objection draft") || strings.Contains(r.Body, "review_notes") {
 		t.Fatalf("firm review leaked to the client: %s", r.Body)
