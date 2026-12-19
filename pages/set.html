@@ -1,7 +1,7 @@
 {{define "set"}}{{template "head" .}}
 {{with .Data}}
 <p class="back-link"><a href="{{.Back}}">All sets on this matter</a></p>
-<section class="card set-facts" aria-labelledby="set-facts-title">
+<section class="card setpage-facts" aria-labelledby="set-facts-title">
 <h2 id="set-facts-title" class="sr">About this set</h2>
 <dl class="facts">
 <div><dt>Status</dt><dd>{{template "badge" (dict "Status" .Status "Word" .Word)}}</dd></div>
@@ -9,19 +9,29 @@
 <div><dt>Served by</dt><dd>{{or .ServingParty "Not read yet"}}</dd></div>
 <div><dt>Received</dt><dd>{{or .Received "Not read yet"}}</dd></div>
 <div><dt>Firm response due</dt><dd>{{template "deadline" .Due}}{{with .DatesHref}} <a href="{{.}}">Deadlines</a>{{end}}</dd></div>
+{{with .ClientDue}}{{if .Set}}<div><dt>Client answers due</dt><dd>{{template "deadline" .}}</dd></div>{{end}}{{end}}
+{{if .Counts}}<div><dt>Requests</dt><dd><ul class="setpage-counts">{{range .Counts}}<li>{{.Text}}</li>{{end}}</ul></dd></div>{{end}}
 </dl>
+{{template "progress" .Strip.Progress}}
 {{template "strip" .Strip}}
 </section>
+{{if .NoObjections}}{{template "notice" (dict "Tone" "info" "Title" "No objections needed" "Text" "The firm agreed to answer this set without objections. Firm review hides the objection picker and the response leaves objection text out.")}}{{end}}
 {{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
 {{end}}
+{{with .Tabs}}{{template "tabs" (dict "Label" "Parts of this set" "Tabs" .)}}{{end}}
+{{with .Client}}{{template "setpage-client" (dict "P" . "Ctx" $.Context "CSRF" $.CSRF)}}{{else}}
 <div class="with-panel">
 <div class="with-panel-main">
-<h2 class="section-title">Requests</h2>
-{{if .Questions}}
-{{range .Questions}}<article class="request" id="{{anchor .Number}}">
+<h2 class="section-title" id="requests">Requests</h2>
+{{if .Filters}}<nav class="setpage-filters" aria-label="Show requests"><ul class="chips">
+{{range .Filters}}<li><a class="chip setpage-filter" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}} <span class="setpage-filter-count">{{.Count}}</span></a></li>
+{{end}}</ul></nav>{{end}}
+{{if .Jump}}<nav class="setpage-jump" aria-label="Jump to a request">{{template "chips" .Jump}}</nav>{{end}}
+{{range .Cards}}<article class="request" id="{{anchor .Number}}" aria-labelledby="{{anchor .Number}}-title">
 <header class="request-head">
-<span class="request-tab"><span class="sr">Request </span>{{.Number}}</span>
+<span class="request-tab" id="{{anchor .Number}}-title"><span class="sr">Request </span>{{.Number}}</span>
 <span class="request-type">{{itemTypeWord .ItemType}}</span>
+<span class="setpage-request-status">{{template "badge" (dict "Status" .Status "Word" .Word)}}</span>
 </header>
 <div class="request-body">
 {{if .PlainText}}<p class="request-plain">{{.PlainText}}</p>{{end}}
@@ -34,16 +44,45 @@
 {{if .ClientAnswer}}<div class="request-answer">
 <p class="request-answer-label">Client's answer</p>
 <div class="kept-text">{{.ClientAnswer}}</div>
-</div>{{end}}
+</div>{{else if .Open}}<p class="request-notes setpage-waiting">The client hasn't answered this yet.</p>{{end}}
 {{if .ValidationMessage}}{{template "notice" (dict "Tone" .CheckTone "Title" "Answer check" "Text" .CheckText)}}{{end}}
 {{if .ObjectionText}}<div class="request-objection"><p class="request-answer-label">Objection</p><div class="kept-text">{{.ObjectionText}}</div></div>{{end}}
 {{if .ReviewNotes}}<p class="request-notes"><span class="request-hint-label">Staff notes:</span> {{.ReviewNotes}}</p>{{end}}
+{{if .Split.API}}<div class="setpage-request-tools">
+{{template "action" (dict "A" .Split "Ctx" $.Context "CSRF" $.CSRF)}}
+{{with .Merge}}{{template "action" (dict "A" . "Ctx" $.Context "CSRF" $.CSRF)}}{{end}}
+</div>{{end}}
 </div>
 </article>
-{{end}}
-{{else}}{{template "empty" (dict "Title" "No requests read yet" "Body" "Discovery is still reading the document, or it found no numbered requests. Check back in a minute; if the set stays empty, check that the document has its numbered requests in the text.")}}{{end}}
+{{else}}{{if .Total}}{{template "empty" (dict "Title" "No requests match" "Body" "Choose All to see every request in this set.")}}{{else}}{{template "empty" (dict "Title" "No requests read yet" "Body" "Discovery is still reading the document, or it found no numbered requests. Check back in a minute; if the set stays empty, check that the document has its numbered requests in the text.")}}{{end}}{{end}}
+{{with .NoObjectionsToggle}}{{if .API}}<section class="card setpage-switch" aria-labelledby="no-objections-title">
+<h2 class="card-title" id="no-objections-title">No objections needed</h2>
+<p class="card-sub">Turn this on when the firm already agreed to answer this set without objections.</p>
+<div class="card-actions">{{template "action" (dict "A" . "Ctx" $.Context "CSRF" $.CSRF)}}</div>
+</section>{{end}}{{end}}
 </div>
 {{template "side-panel" (dict "ID" "set-panel" "Title" "Instructions and definitions" "Sections" .Panel)}}
 </div>
 {{end}}
+{{end}}
 {{template "foot" .}}{{end}}
+
+{{define "setpage-client"}}{{with .P}}
+<section class="card" aria-labelledby="client-share-title">
+<h2 class="card-title" id="client-share-title">Share with the client</h2>
+{{if .Shared}}<p>This set is shared with the client.</p>{{else}}
+<div class="card-actions">{{template "action" (dict "A" .Send "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>
+{{end}}
+{{with .Access}}{{if not .HasAccess}}{{template "notice" (dict "Tone" "attention" "Title" "Client portal" "Text" .Message)}}{{end}}{{end}}
+</section>
+
+<section class="card setpage-open" aria-labelledby="open-items-title">
+<div class="card-head">
+<h2 class="card-title" id="open-items-title">What's still open</h2>
+<p class="card-sub">{{if .Open}}{{len .Open}} {{if eq (len .Open) 1}}request has{{else}}requests have{{end}} no answer, no file and aren't marked not applicable.{{else}}Every request has an answer.{{end}}</p>
+</div>
+{{if .Open}}<ol class="setpage-open-list">
+{{range .Open}}<li><span class="setpage-open-num">Request {{.Number}}</span> {{.Text}}</li>
+{{end}}</ol>{{end}}
+</section>
+{{end}}{{end}}

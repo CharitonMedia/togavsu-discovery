@@ -141,6 +141,12 @@ help:
         The **Discovery** line across the top of a matter shows each open set with its progress, the next deadline (red with the word Overdue once it passes) and anything waiting on review. Its **ROGs / RFP** menu starts a set: pick the type, then the served document. Documents Doc Tender filed as discovery come first. A document starts one set of requests and one set of answers at most.
 
         Deadlines count from the day the served document was uploaded. When the certificate of service gives a different date, the set asks you to pick one and shows the deadline each gives. The firm deadline adds the response days setting, plus the mail days when it was served by mail. The client's deadline comes the client lead days earlier. Either date can be changed on the set's **Deadlines** page; the calculated date stays beside it.
+    - id: client-sharing
+      title: Sharing a set with the client
+      keywords: [client, share, outstanding]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Open a set and choose the **Client** tab. Select **Send to client** to share the set. **What's still open** lists requests that still need an answer.
 events: [file.updated, file.trashed, doc_tender.category_updated]
 notifications:
   - kind: client_submitted

@@ -18,3 +18,9 @@ pending:
     core: C1
     reason: Start a discovery set from a file in the Documents view.
 
+  - runtime: discovery.client_set_links
+    core: CORE-42
+    reason: MOD-DSC-23 needs core-managed client links for creating, copying, regenerating and revoking access.
+  - runtime: discovery.open_items_notice_delivery
+    core: CORE-42
+    reason: MOD-DSC-24 needs a core-issued set link for outstanding-items email and text notices.
