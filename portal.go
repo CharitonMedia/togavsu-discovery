@@ -107,7 +107,7 @@ func (e portalExtras) fields(q questionRow) portalQuestionFields {
 
 // loadPortalExtras reads Not applicable reasons, last save times, documents, supplements
 // and questions to the attorney for every request in a set.
-func (s *Server) loadPortalExtras(ctx context.Context, set setRow) (portalExtras, error) {
+func (s *Server) loadPortalExtras(ctx context.Context, v viewer, set setRow) (portalExtras, error) {
 	e := portalExtras{na: map[string]string{}, saved: map[string]time.Time{}, uploads: map[string][]portalUpload{}, asks: map[string][]clientAsk{}}
 	noObjections, err := s.noObjections(ctx, set.ID)
 	if err != nil {
@@ -217,7 +217,7 @@ FROM client_uploads u WHERE u.set_id = $1 ORDER BY u.uploaded_at, u.file_id`, se
 	if err != nil {
 		return e, err
 	}
-	for _, a := range asks {
+	for _, a := range forClient(v, asks) {
 		e.asks[a.QuestionID] = append(e.asks[a.QuestionID], a)
 	}
 	return e, nil
@@ -294,7 +294,7 @@ type portalView struct {
 // answer, Not applicable reason, files, questions to the attorney and answer check,
 // and the overview counts by type with what's left.
 func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, set setRow) (portalView, error) {
-	e, err := s.loadPortalExtras(ctx, set)
+	e, err := s.loadPortalExtras(ctx, v, set)
 	if err != nil {
 		return portalView{}, err
 	}
@@ -500,7 +500,7 @@ func (s *Server) receiptAPI(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	e, err := s.loadPortalExtras(ctx, set)
+	e, err := s.loadPortalExtras(ctx, v, set)
 	if err != nil {
 		s.fail(w, r, err)
 		return

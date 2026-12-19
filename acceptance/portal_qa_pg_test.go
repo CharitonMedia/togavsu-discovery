@@ -183,6 +183,32 @@ func TestMODDSC27AskReplyDone(t *testing.T) {
 	if len(inbox.Data) != 1 || inbox.Data[0]["done_at"] == nil {
 		t.Fatalf("done list: %#v", inbox.Data)
 	}
+	for _, who := range []string{coretest.ClientRole, coretest.Staff} {
+		var embedded struct {
+			Questions []struct {
+				ID   string           `json:"id"`
+				Asks []map[string]any `json:"asks"`
+			} `json:"questions"`
+		}
+		k.decode(k.want(k.do(who, "GET", "/api/sets/"+setID+"/client", matter, nil), http.StatusOK), &embedded)
+		var asks []map[string]any
+		for _, q := range embedded.Questions {
+			if q.ID == merged.ID {
+				asks = q.Asks
+				break
+			}
+		}
+		if len(asks) != 1 || str(asks[0]["id"]) != askID || str(asks[0]["reply_text"]) != "Yes, list every job since 2020." ||
+			asks[0]["replied_at"] == nil || asks[0]["done_at"] == nil {
+			t.Fatalf("%s embedded Q&A: %#v", who, asks)
+		}
+		for _, key := range []string{"replied_by", "done_by"} {
+			value, present := asks[0][key]
+			if (who == coretest.ClientRole && present) || (who == coretest.Staff && str(value) == "") {
+				t.Errorf("%s embedded Q&A has %s=%v (present=%t)", who, key, value, present)
+			}
+		}
+	}
 	html = k.want(k.do(coretest.Staff, "GET", "/questions?matter_id="+matter, matter, nil), http.StatusOK).Body
 	if strings.Contains(html, "Does this include my old job?") {
 		t.Error("a done question is still on the open inbox page")

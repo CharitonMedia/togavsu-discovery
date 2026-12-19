@@ -481,7 +481,7 @@ func (s *Server) clientSetView(w http.ResponseWriter, r *http.Request, v viewer)
 		s.fail(w, r, err)
 		return
 	}
-	extra, err := s.loadPortalExtras(ctx, set)
+	extra, err := s.loadPortalExtras(ctx, v, set)
 	if err != nil {
 		s.fail(w, r, err)
 		return
