@@ -35,7 +35,9 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		received = set.DateServed.Time.Format("Jan 2, 2006")
 	}
 	var actions []action
-	if a, ok := nextSetAction(set); ok && (set.Status != "firm_reviewed" || v.canApproveSet()) {
+	if set.Status == "submitted" || set.Status == "firm_reviewed" {
+		actions = append(actions, action{Label: "Review answers", Kind: "primary", Href: pageLink(contextToken(r), "/sets/"+set.ID+"/review")})
+	} else if a, ok := nextSetAction(set); ok {
 		actions = append(actions, a)
 	}
 	s.page(w, r, v, "set", pageHead{Title: set.Title, Subtitle: matterLine(m), Nav: "sets", Actions: actions}, &m, map[string]any{
