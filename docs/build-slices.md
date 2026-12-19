@@ -21,6 +21,7 @@ Each slice has a key. Its files, route group and tests are named by that key.
 | J | hometab | Home tab, Q&A inbox, widget | 0014 |
 | K | setup | admin setup checklist, caption builder, templates, checklists, local rules | 0015 |
 | L | reminders | reminders by email and text, automatic parse | 0016 |
+| K2 | checklists | firm checklists, checklist sets, local rules and their panel (split from K) | 0017 |
 
 A migration is `package/migrations/NNNN_<key>_<what>.sql` with the slice's number. A
 slice that needs a second migration asks for the next free number above 0016 before

@@ -369,6 +369,7 @@ var typeWords = map[string]string{
 	"requests_for_admission":  "Requests for admission",
 	"mixed":                   "Mixed requests",
 	"unknown":                 "Type not set",
+	"checklist":               "Checklist",
 }
 
 func typeWord(t string) string {
@@ -383,6 +384,7 @@ var itemTypeWords = map[string]string{
 	"interrogatory":          "Interrogatory",
 	"request_for_production": "Request for production",
 	"request_for_admission":  "Request for admission",
+	"checklist_item":         "Checklist item",
 }
 
 func itemTypeWord(t string) string {

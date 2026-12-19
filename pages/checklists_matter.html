@@ -1,0 +1,40 @@
+{{/* Firm checklists on a matter (slice K2): every saved checklist with Put on this
+     matter, the checklist sets already on the matter, and the Local rules panel for the
+     matter's court. */}}
+
+{{define "checklists-matter"}}{{template "head" .}}
+{{with .Data}}
+<p class="back-link"><a href="{{.Back}}">All sets on this matter</a></p>
+<section aria-labelledby="checklists-pick-title">
+<h2 id="checklists-pick-title" class="section-title">Put a checklist on this matter</h2>
+<p class="lede">The items become requests the client answers in the client portal, with uploads, Not applicable and the answer check. The set starts ready to send.</p>
+{{if .Checklists}}<ul class="checklists-list">
+{{range .Checklists}}<li class="checklists-row checklists-pick">
+<div class="checklists-pick-text">
+<p class="checklists-row-title">{{.Title}}</p>
+<p class="checklists-row-meta muted">{{.Count}} items</p>
+</div>
+<form method="post" action="{{prefix}}/api/checklists/{{.ID}}/apply" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/checklists">
+<input type="hidden" name="_message" value="Checklist put on the matter">
+<input type="hidden" name="matter_id" value="{{$.Data.MatterID}}">
+<button type="submit" class="btn btn-primary">Put on this matter<span class="sr">: {{.Title}}</span></button>
+</form>
+</li>
+{{end}}</ul>
+{{else if .Admin}}{{template "empty" (dict "Title" "The firm has no checklists yet" "Body" "Add one by dropping a .txt or .ts file on the Firm checklists page." "Action" (dict "Label" "Add a checklist" "Href" (link $.Context "/admin/checklists") "Class" "btn btn-primary"))}}
+{{else}}{{template "empty" (dict "Title" "The firm has no checklists yet" "Body" "An admin adds checklists on the Firm checklists page. Ask an admin to add the ones the firm uses.")}}{{end}}
+</section>
+{{if .Sets}}
+<section aria-labelledby="checklists-on-title">
+<h2 id="checklists-on-title" class="section-title">Checklists on this matter</h2>
+<ol class="set-list">
+{{range .Sets}}{{template "set-row" (dict "S" . "Ctx" $.Context)}}
+{{end}}</ol>
+</section>
+{{end}}
+{{template "local-rules-panel" (dict "P" .Rules "Ctx" $.Context)}}
+{{end}}
+{{template "foot" .}}{{end}}
