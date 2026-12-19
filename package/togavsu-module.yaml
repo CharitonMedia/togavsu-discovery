@@ -122,6 +122,14 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
+    - id: checklists
+      title: Firm checklists and local rules
+      keywords: [checklist, local rules, court]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        **Firm checklists:** an admin drops a .txt file (the title on the first line, then one item per line, with an optional " | " and a plain version) or a .ts file (one exported object with a title and items) on **Setup > Firm checklists**. Discovery reads the file as data and never runs it. Staff put a checklist on a matter from the ROGs / RFP menu; it becomes a set of type Checklist that goes to the client like served requests.
+
+        **Local rules:** an admin uploads a court's local rules (PDF, DOCX or text) and names the court and county on **Setup > Local rules**. Matters in that court show the rules, discovery topics first, as a reference. Discovery never changes a deadline, template or document because of a local rule.
 events: [file.updated, file.trashed, doc_tender.category_updated]
 notifications:
   - kind: client_submitted
@@ -156,6 +164,8 @@ ai_tasks:
     description: Internal candor notes on opposing answers (never exported).
   - id: discovery_admissions
     description: Find admissions in opposing answers.
+  - id: discovery_local_rules
+    description: Split a court's local rules into numbered rules with headings and topic tags.
 data:
   extends:
     - name: producibility

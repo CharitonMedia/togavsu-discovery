@@ -1,0 +1,147 @@
+{{/* Local rules (slice K2). checklists-rules-admin lists the courts with rules and takes
+     an upload; checklists-rules-court shows one court's rules; checklists-set-rules is
+     the panel for a set's matter. local-rules-panel is the reference panel any page can
+     draw for a matter:
+       {{template "local-rules-panel" (dict "P" <localRulesPanel> "Ctx" $.Context)}}
+     where the panel comes from s.localRulesFor(ctx, tok, matterID, query) and its
+     forPage method. */}}
+
+{{define "checklists-rules-admin"}}{{template "head" .}}
+{{with .Data}}
+{{template "notice" (dict "Tone" "info" "Text" "These rules are a reference. Discovery never changes a deadline, template or document because of a local rule.")}}
+{{if .Admin}}
+<section class="card" aria-labelledby="checklists-rules-add-title">
+<div class="card-head">
+<h2 id="checklists-rules-add-title" class="card-title">Add a court's local rules</h2>
+<p class="card-sub">Name the court the way matters name it. Uploading again for the same court and county replaces its rules.</p>
+</div>
+<form method="post" action="{{prefix}}/api/local-rules" enctype="multipart/form-data" data-checklists-form>
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/local-rules">
+{{template "field" (dict "ID" "checklists-court" "Name" "court" "Label" "Court" "Help" "The court's name as the matter shows it, such as Circuit Court." "Required" true)}}
+<div class="field">
+<label for="checklists-county">County</label>
+<p class="field-help" id="checklists-county-help">Pick the county the rules are for, or Any county when they apply to the court everywhere.</p>
+<select id="checklists-county" name="county_id" aria-describedby="checklists-county-help">
+<option value="">Any county</option>
+{{range .Counties}}<option value="{{.ID}}">{{.Name}}</option>
+{{end}}</select>
+</div>
+{{if not .CountiesRead}}{{template "notice" (dict "Tone" "attention" "Text" "The county list could not be read just now. Rules added for Any county still show on every matter in that court.")}}{{end}}
+<div class="field checklists-zone" data-checklists-zone>
+<label for="checklists-rules-file">Rules file (PDF, DOCX or text)</label>
+<p class="field-help" id="checklists-rules-file-help">A PDF or DOCX is read from its Doc Tender Markdown copy, which can take a few minutes. A text file is read as it is.</p>
+<p class="checklists-zone-hint" aria-hidden="true">Drop the file here, or choose it below.</p>
+<input id="checklists-rules-file" name="file" type="file" accept=".pdf,.docx,.doc,.txt,.md,text/plain,application/pdf" required aria-describedby="checklists-rules-file-help">
+<p class="checklists-zone-chosen" data-checklists-chosen aria-live="polite"></p>
+</div>
+<div class="card-actions"><button type="submit" class="btn btn-primary">Upload and read the rules</button></div>
+</form>
+</section>
+{{end}}
+<section aria-labelledby="checklists-courts-title">
+<h2 id="checklists-courts-title" class="section-title">Courts with local rules</h2>
+{{if .Courts}}<table class="table table-stack">
+<thead><tr><th scope="col">Court</th><th scope="col">Status</th><th scope="col">Rules</th></tr></thead>
+<tbody>
+{{range .Courts}}<tr>
+<td data-label="Court"><a href="{{link $.Context (printf "/admin/local-rules/%s" .ID)}}">{{.Place}}</a></td>
+<td data-label="Status">{{template "badge" (dict "Status" .StatusKey "Word" .StatusWord)}}</td>
+<td data-label="Rules">{{.RuleCount}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}{{template "empty" (dict "Title" "No local rules yet" "Body" "An admin uploads a court's local rules here. Matters in that court then show them as a reference.")}}{{end}}
+</section>
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "checklists-rules-court"}}{{template "head" .}}
+{{with .Data}}
+<p class="back-link"><a href="{{.Back}}">All courts</a></p>
+<section class="card" aria-labelledby="checklists-court-facts">
+<h2 id="checklists-court-facts" class="sr">About these rules</h2>
+<dl class="facts">
+<div><dt>Status</dt><dd>{{template "badge" (dict "Status" .Court.StatusKey "Word" .Court.StatusWord)}}</dd></div>
+<div><dt>File</dt><dd>{{.Court.SourceName}}</dd></div>
+<div><dt>Rules</dt><dd>{{.Court.RuleCount}}</dd></div>
+<div><dt>Read by</dt><dd>{{if eq .Court.ParsedBy "ai"}}The AI task{{else if eq .Court.ParsedBy "rules"}}Rule numbers{{else}}Not read yet{{end}}</dd></div>
+</dl>
+{{if .Court.Message}}{{template "notice" (dict "Tone" "attention" "Text" .Court.Message)}}{{end}}
+<p class="checklists-rules-note">{{.Note}}</p>
+{{if .Admin}}<div class="card-actions">
+<form method="post" action="{{prefix}}/api/local-rules/{{.Court.ID}}/parse" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/local-rules">
+<input type="hidden" name="_message" value="Rules read again">
+<button type="submit" class="btn btn-primary">Read the rules again</button>
+</form>
+<form method="post" action="{{prefix}}/api/local-rules/{{.Court.ID}}/remove" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/local-rules">
+<input type="hidden" name="_message" value="Local rules removed">
+<button type="submit" class="btn btn-danger">Remove these rules</button>
+</form>
+</div>{{end}}
+</section>
+<section aria-labelledby="checklists-court-rules">
+<h2 id="checklists-court-rules" class="section-title">Rules</h2>
+{{if .Rules}}<div class="checklists-rule-list">
+{{range .Rules}}{{template "checklists-rule" .}}
+{{end}}</div>
+{{else}}{{template "empty" (dict "Title" "No rules read yet" "Body" "When the file's Markdown copy is ready, press Read the rules again.")}}{{end}}
+</section>
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "checklists-set-rules"}}{{template "head" .}}
+{{with .Data}}
+<p class="back-link"><a href="{{.Back}}">Back to the set</a></p>
+{{template "local-rules-panel" (dict "P" .Rules "Ctx" $.Context)}}
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{/* checklists-rule: ruleView. One rule as a closed box with its number and heading. */}}
+{{define "checklists-rule"}}<details class="checklists-rule"{{if .Anchor}} id="{{.Anchor}}"{{end}}>
+<summary><span class="checklists-rule-num">Rule {{.Number}}</span>{{if .Heading}} <span class="checklists-rule-head">{{.Heading}}</span>{{end}}</summary>
+<div class="checklists-rule-body">
+{{if .Topics}}<p class="checklists-rule-topics">Topics: {{range $i, $t := .Topics}}{{if $i}}, {{end}}{{$t}}{{end}}</p>{{end}}
+<div class="kept-text">{{.Text}}</div>
+</div>
+</details>{{end}}
+
+{{/* local-rules-panel: dict P (localRulesPanel), Ctx. The matter's court's local rules:
+     the ones about discovery, deadlines, motions to compel and meeting and conferring
+     first, then the rest, with a search box that works without JavaScript. */}}
+{{define "local-rules-panel"}}{{with .P}}<section class="card checklists-rules" aria-labelledby="local-rules-title">
+<div class="card-head">
+<h2 id="local-rules-title" class="card-title">Local rules</h2>
+{{if .Court}}<p class="card-sub">{{.Place}}</p>{{end}}
+</div>
+<p class="checklists-rules-note">{{.Note}}</p>
+{{if .NoCourt}}{{template "empty" (dict "Title" "This matter has no court yet" "Body" "Add the court on the matter, and that court's local rules show here.")}}
+{{else if not .Found}}{{template "empty" (dict "Title" (printf "No local rules are loaded for %s" .Place) "Body" "An admin adds a court's local rules on the Local rules page." "Action" .Add)}}
+{{else}}
+{{if .Message}}{{template "notice" (dict "Tone" "attention" "Text" .Message)}}{{end}}
+{{if .Search}}<form method="get" action="{{prefix}}{{.Search}}" class="checklists-rules-search" role="search">
+{{template "ctx" $.Ctx}}
+{{if .MatterID}}<input type="hidden" name="matter_id" value="{{.MatterID}}">{{end}}
+<label for="local-rules-q">Search the rules</label>
+<input id="local-rules-q" name="rules_q" type="search" value="{{.Query}}">
+<button type="submit" class="btn btn-secondary btn-small">Search</button>
+</form>{{end}}
+{{if .Query}}<p class="checklists-rules-count" role="status">{{.Shown}} of {{.Total}} rules match &ldquo;{{.Query}}&rdquo;. {{if .Search}}<a href="{{link $.Ctx .Search "matter_id" .MatterID}}">Show every rule</a>{{end}}</p>{{end}}
+{{if .Related}}<h3 id="local-rules-related">About discovery, deadlines and motions</h3>
+<div class="checklists-rule-list">
+{{range .Related}}{{template "checklists-rule" .}}
+{{end}}</div>{{end}}
+{{if .Other}}<h3 id="local-rules-other">Other rules</h3>
+<div class="checklists-rule-list">
+{{range .Other}}{{template "checklists-rule" .}}
+{{end}}</div>{{end}}
+{{if and (not .Related) (not .Other)}}{{if .Query}}<p class="muted">No rule has those words. Try fewer or other words.</p>{{else}}<p class="muted">No rules have been read for this court yet.</p>{{end}}{{end}}
+{{end}}
+</section>{{end}}{{end}}
