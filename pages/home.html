@@ -1,7 +1,68 @@
+{{/* Slice J (hometab): the Home tab. Every open set the viewer can see, in four groups by
+     the firm deadline, with filters that work without JavaScript. */}}
 {{define "home"}}{{template "head" .}}
-{{with .Data}}{{if .Sets}}
+{{$ctx := .Context}}{{$csrf := .CSRF}}
+{{with .Data}}
+<section class="card hometab-overview" aria-labelledby="hometab-summary">
+<h2 id="hometab-summary" class="sr">Summary</h2>
+<p class="hometab-summary-line">{{.Summary.Text}}</p>
+{{if .Questions}}<p class="hometab-questions">{{if .Summary.OpenQuestions}}<a href="{{.QuestionsHref}}">{{.Summary.QuestionsText}}</a>{{else}}No open questions from clients. <a href="{{.QuestionsHref}}">See all questions</a>{{end}}</p>{{end}}
+</section>
+{{if .Summary.Open}}
+<form method="get" action="{{prefix}}/home" class="hometab-filter" role="search" aria-label="Filter the sets">
+{{template "ctx" $ctx}}
+<div class="field">
+<label for="hometab-type">Type</label>
+<select id="hometab-type" name="type">
+<option value="">All types</option>
+{{range .Types}}<option value="{{.Key}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+{{end}}</select>
+</div>
+<div class="field">
+<label for="hometab-waiting">Waiting on</label>
+<select id="hometab-waiting" name="waiting">
+<option value="">Anything</option>
+{{range .Waits}}<option value="{{.Key}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+{{end}}</select>
+</div>
+<div class="field hometab-search">
+<label for="hometab-q">Search</label>
+<p id="hometab-q-help" class="field-help">Set title, matter name or number, or type</p>
+<input id="hometab-q" name="q" type="search" value="{{.Filter.Query}}" aria-describedby="hometab-q-help">
+</div>
+<div class="hometab-filter-actions">
+<button type="submit" class="btn btn-secondary">Filter</button>
+{{if .Filter.Set}}<a class="btn btn-secondary" href="{{.Clear}}">Clear filters</a>{{end}}
+</div>
+</form>
+{{if .Filter.Set}}<p class="hometab-shown" role="status">{{.ShownText}}</p>{{end}}
+{{if .Groups}}{{range .Groups}}<section class="hometab-group hometab-group-{{.Key}}" aria-labelledby="hometab-group-{{.Key}}">
+<h2 id="hometab-group-{{.Key}}" class="section-title hometab-group-title">{{.Title}} <span class="hometab-count">{{.CountText}}</span></h2>
 <ol class="set-list">
-{{range .Sets}}{{template "set-row" (dict "S" . "Ctx" $.Context "ShowMatter" true)}}
+{{range .Rows}}{{template "hometab-row" (dict "R" . "Ctx" $ctx "CSRF" $csrf)}}
 {{end}}</ol>
-{{else}}{{template "empty" (dict "Title" "No open discovery sets" "Body" "A set shows here once someone starts it from a served document on a matter's Discovery tab.")}}{{end}}{{end}}
+</section>
+{{end}}{{else}}{{template "empty" (dict "Title" "No sets match these filters" "Body" "Change the type, what the set is waiting on or the search words, or clear the filters to see every open set." "Action" (dict "Label" "Clear filters" "Href" .Clear "Class" "btn btn-secondary"))}}{{end}}
+{{else}}{{template "empty" .Start}}{{end}}
+{{end}}
 {{template "foot" .}}{{end}}
+
+{{/* hometab-row: dict R (homeRow), Ctx, CSRF. One open set: title and matter, status,
+     the firm and client dates, the request strip, client answers and the next step. */}}
+{{define "hometab-row"}}{{with .R}}<li class="set-row hometab-row st-{{.Status}}">
+<div class="set-row-head">
+<p class="set-row-title"><a href="{{link $.Ctx (printf "/sets/%s" .ID)}}">{{.Title}}</a></p>
+<p class="set-row-matter">{{if .Matter}}{{.Matter}}<span aria-hidden="true"> · </span><span class="sr">, </span>{{end}}{{.TypeWord}}</p>
+</div>
+<div class="set-row-meta">
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{if .Stage}}<span class="hometab-stage">{{.Stage}}</span>{{end}}
+</div>
+<dl class="hometab-dates">
+<div><dt>Response due</dt><dd>{{template "deadline" .Due}}</dd></div>
+{{if .ClientDue.Set}}<div><dt>Client answers due</dt><dd>{{template "deadline" .ClientDue}}</dd></div>{{end}}
+</dl>
+<div class="set-row-strip">{{template "strip" .Strip}}</div>
+{{if .HasClient}}<div class="hometab-client">{{template "progress" .Client}}</div>{{end}}
+<div class="hometab-next" role="group" aria-label="Next step for {{.Title}}">{{template "action" (dict "A" .Next "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>
+</li>{{end}}{{end}}
