@@ -48,6 +48,10 @@ permissions:
   - scope: client_access:read
     required: false
     reason: Know whether client-portal is available when sharing a set with the client.
+  - scope: layouts:read
+    reason: Show each person's arrangement of the Discovery screens.
+  - scope: layouts:write
+    reason: Save each person's changes to how the Discovery screens are arranged.
 widgets:
   - id: due
     title: Discovery due
@@ -79,7 +83,8 @@ matter_items:
     title: Start discovery from file
     path: /matter/start
 # Screens each firm user can arrange: move, hide, and save panels as setups. Panels are
-# listed in the order the screen draws them before anyone changes it.
+# listed in the order the screen draws them before anyone changes it. A slice that adds
+# a screen declares it here; layouts.go says what else to do.
 layout_pages:
   - id: home
     title: Discovery home
@@ -89,41 +94,94 @@ layout_pages:
       - id: about
         title: About this list
         side: true
+        hidden: true
   - id: matter
     title: Matter Discovery tab
     panels:
       - id: flags
         title: Discovery flags
-      - id: start
-        title: Start a set
       - id: sets
         title: Sets on this matter
   - id: start
-    title: Start discovery from file
+    title: Start a discovery set
     panels:
       - id: form
-        title: Start from a file
+        title: Start from a document
       - id: help
         title: How to start
         side: true
+        hidden: true
   - id: set
     title: Discovery set
+    tabs:
+      - id: requests
+        title: Requests
+      - id: client
+        title: Client
     panels:
-      - id: summary
-        title: Status
+      - id: facts
+        title: About this set
+        tab: requests
+      - id: notices
+        title: Notices
+        tab: requests
+      - id: filters
+        title: Show and jump to requests
+        tab: requests
+      - id: requests
+        title: Requests
+        tab: requests
+      - id: no-objections
+        title: No objections needed
+        tab: requests
       - id: instructions
-        title: Instructions
-      - id: definitions
-        title: Definitions
-      - id: questions
-        title: Questions
-  - id: library
-    title: Discovery library
+        title: Instructions and definitions
+        tab: requests
+        side: true
+      - id: client-facts
+        title: About this set
+        tab: client
+      - id: client-notices
+        title: Notices
+        tab: client
+      - id: share
+        title: Share with the client
+        tab: client
+      - id: open
+        title: What's still open
+        tab: client
+  - id: review
+    title: Firm review
     panels:
+      - id: requests
+        title: Requests list
+      - id: status
+        title: Where review stands
+      - id: request
+        title: The request
+      - id: history
+        title: Answer history
+      - id: notes
+        title: Notes and come back
+        side: true
+      - id: objection
+        title: Objection
+        side: true
+      - id: privilege
+        title: Privilege claims
+        side: true
+      - id: firm-answer
+        title: Firm answer
+        side: true
+  - id: library
+    title: Setup
+    panels:
+      - id: objections
+        title: Objection library
       - id: about
         title: About the library
-      - id: objections
-        title: Objections
+        side: true
+        hidden: true
 sidebar:
   - id: discovery
     title: Discovery
@@ -143,7 +201,7 @@ help:
 
         **Where it is:** on a matter, the **Discovery** tab; on Home, **Discovery** (open sets by deadline). Start from a PDF, DOC or DOCX already on the matter with **Start discovery from file**.
 
-        Each person can arrange these screens. Click **Customize** to move or hide panels, and **Save as** to keep a setup.
+        Each person can arrange the Discovery screens: Home, the matter tab, the start page, a set, firm review, and Setup. Click **Customize** to move panels up or down, move them to the other column, or hide them, and **Save as** to keep a setup under a name. Your arrangement changes only your screen, never what you can see.
 
         Every screen action is also a JSON endpoint under `/m/discovery/api/`, described at `/m/discovery/api/openapi.json`, for agents with a context token.
     - id: client-answers
@@ -170,6 +228,8 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
+
+        Screen layouts work the same way for the person the context token names. `GET /m/discovery/api/layouts/{page}` reads the arrangement. To change it, post to `/m/discovery/api/layouts/{page}/panels/{panel}/{op}` (op is hide, show, up, down, side, or main), `/setups` (save as), `/setups/{setup_id}/apply`, `/default`, `/rename`, or `/overwrite`, `/reset`, or `/role-layout` (admins only), and send DELETE to `/setups/{setup_id}`. The pages are home, matter, start, set, review, and library.
     - id: client-sharing
       title: Sharing a set with the client
       keywords: [client, share, outstanding]
