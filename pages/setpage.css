@@ -10,18 +10,10 @@
 .setpage-request-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
 .setpage-request-tools .btn { font-size: var(--text-small); }
 .setpage-switch, .setpage-open { margin-top: var(--space-5); }
-.setpage-copy { max-width: 40rem; }
-.setpage-link-field { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--text-small); }
-.setpage-copy .btn { margin-top: var(--space-2); }
-.setpage-copied { min-height: 1.5em; margin: var(--space-1) 0 0; color: var(--st-done-ink); font-size: var(--text-small); }
-.setpage-link-facts { margin-top: var(--space-4); }
-.setpage-link-actions { flex-wrap: wrap; }
-.setpage-note { font-size: var(--text-small); }
 .setpage-open-list { padding-left: var(--space-5); }
 .setpage-open-list li { margin-bottom: var(--space-2); overflow-wrap: anywhere; }
 .setpage-open-num { font-weight: 650; }
 .setpage-waiting { font-style: italic; }
-.setpage-last { margin-top: var(--space-4); }
 @media (max-width: 720px) {
   .setpage-request-status { margin-left: 0; }
   .request-head { flex-wrap: wrap; }

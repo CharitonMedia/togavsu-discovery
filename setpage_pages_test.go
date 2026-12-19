@@ -37,12 +37,15 @@ func TestSetPageClientTabDraws(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		pd := base
 		d := base.Data.(setPageData)
+		d.Cards, d.Jump, d.Filters = nil, nil, nil
+		d.Strip = questionStrip("Client answers", nil, nil, false, true)
 		d.Client = &clientPanel{
 			Shared: shared,
 			Send:   action{Label: "Send to client", API: "sets/s1/share", Return: "/sets/s1?tab=client"},
 			Open:   []openItem{{QuestionID: "q3", Number: "5a", Text: "Admit the contract was signed."}},
 		}
 		pd.Data = d
+		pd.Head.Actions = nil
 		page := drawPage(t, "set", pd)
 		checkMarkup(t, "set/client", page)
 		for _, m := range textRE.FindAllStringSubmatch(page, -1) {
@@ -51,7 +54,7 @@ func TestSetPageClientTabDraws(t *testing.T) {
 		if !strings.Contains(page, "Admit the contract was signed.") || strings.Contains(page, `<article class="request"`) {
 			t.Errorf("wrong client tab content (shared = %t)", shared)
 		}
-		if strings.Contains(page, ">Send to client<") == shared || strings.Contains(page, "Regenerate link") {
+		if strings.Contains(page, `action="/m/discovery/api/sets/s1/share"`) == shared || strings.Contains(page, "Regenerate link") {
 			t.Errorf("wrong client tab actions (shared = %t)", shared)
 		}
 	}
