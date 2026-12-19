@@ -78,10 +78,25 @@ var (
 	manifestSet  []settingSpec
 )
 
+// installableManifest is the manifest as the pinned core installs it: the parts
+// package/pending.yaml holds back (such as slice A's file_items) taken out, so the
+// strict parser reads it.
+func installableManifest() ([]byte, error) {
+	files, err := Files()
+	if err != nil {
+		return nil, err
+	}
+	ip, err := modulekit.Installable(files)
+	if err != nil {
+		return nil, err
+	}
+	return ip.Files[modulekit.ManifestFile], nil
+}
+
 // manifestSettings is the settings the module's manifest declares.
 func manifestSettings() []settingSpec {
 	manifestOnce.Do(func() {
-		b, err := packageFS.ReadFile("package/togavsu-module.yaml")
+		b, err := installableManifest()
 		if err != nil {
 			return
 		}
