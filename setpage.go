@@ -290,7 +290,7 @@ func setSubtitle(m coreMatter, d setPageData) string {
 		}
 		parts = append(parts, line)
 	}
-	return strings.Join(parts, " Â· ")
+	return strings.Join(parts, " · ")
 }
 
 // hasPage reports whether some slice registered the page path.
