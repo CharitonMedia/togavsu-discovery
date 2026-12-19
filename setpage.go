@@ -180,6 +180,7 @@ type setPageData struct {
 	NoObjections                                          bool
 	NoObjectionsToggle                                    action
 	Client                                                *clientPanel
+	AutoStart                                             *autoStartPanel // slice L: a set started from a filed document
 }
 
 // clientPanel is the sharing status, portal access and open requests.
@@ -191,6 +192,7 @@ type clientPanel struct {
 	Send       action
 	Access     portalAccess
 	Open       []openItem
+	Reminders  *reminderPanel // slice L
 }
 
 func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -266,6 +268,7 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	if noObj {
 		d.NoObjectionsToggle.Label = "Turn off No objections needed"
 	}
+	d.AutoStart = s.autoStartPanelFor(ctx, set)
 	if set.Direction == "requests_received" && s.hasPage(deadlinesPagePath) {
 		d.DatesHref = pageLink(ctxTok, "/sets/"+set.ID+"/deadlines")
 		pick, err := s.needsServiceDatePick(ctx, set.ID)
@@ -432,6 +435,7 @@ func (s *Server) clientPanelFor(ctx context.Context, v viewer, set setRow, ctxTo
 		ClientHref: pageLink(ctxTok, "/client/sets/"+set.ID),
 		Access:     s.portalAccess(ctx, v.Token, set.MatterID),
 		Open:       open,
+		Reminders:  s.reminderPanelFor(ctx, set, v.Token),
 		Send:       action{Label: "Send to client", Kind: "primary", API: "sets/" + set.ID + "/share", Return: "/sets/" + set.ID + "?tab=client"},
 	}, nil
 }
