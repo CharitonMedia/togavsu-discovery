@@ -15,7 +15,7 @@ import (
 )
 
 // responseTestServer is a server on a scratch schema with the tables the response
-// export reads, and the shipped response template through the test seam.
+// export reads, and a synthetic firm response template through the test seam.
 func responseTestServer(t *testing.T, extra string) (*Server, *sql.DB) {
 	t.Helper()
 	db := openTemplateDB(t)
@@ -25,7 +25,7 @@ func responseTestServer(t *testing.T, extra string) (*Server, *sql.DB) {
 		HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return nil, errors.New("no core in unit test")
 		})},
-		TemplateText: func(kind string) (string, error) { return defaultResponseTemplate, nil },
+		TemplateText: func(kind string) (string, error) { return testResponseTemplate, nil },
 	}}
 	if _, err := db.Exec(`
 CREATE TABLE privilege_entries (id TEXT PRIMARY KEY, set_id TEXT, question_id TEXT, description TEXT, basis TEXT, created_at TIMESTAMPTZ);

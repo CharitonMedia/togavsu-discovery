@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func TestResponseTemplateUsesLibraryFileNotSetting(t *testing.T) {
 			if kind != "response" {
 				t.Fatalf("kind=%s", kind)
 			}
-			return defaultResponseTemplate, nil
+			return testResponseTemplate, nil
 		},
 	}}
 	if _, err := db.Exec(`CREATE TABLE privilege_entries (id TEXT PRIMARY KEY, set_id TEXT, question_id TEXT, description TEXT, basis TEXT, created_at TIMESTAMPTZ);
@@ -81,13 +82,42 @@ func TestLibraryTemplateFailsWithoutSeamOrCore(t *testing.T) {
 	}
 }
 
-func TestDefaultMotionTemplateStatesRule5601(t *testing.T) {
-	if !strings.Contains(defaultMotionTemplate, "56.01(b)(1)") {
-		t.Fatal("shipped motion template must state Rule 56.01(b)(1)")
+// No template ships (PRD-2 section 10): with no firm template loaded, the motion and
+// letter refuse with the line that names the template to add, and the response falls
+// back to the plain layout. Build 1's shipped Missouri motion text is gone from the code.
+func TestNoTemplateShips(t *testing.T) {
+	db := openTemplateDB(t)
+	s := &Server{c: Config{DB: db, Now: func() time.Time { return time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC) }}}
+	setID := seedOpposing(t, db, s)
+	set := setRow{ID: setID, Direction: "answers_received", SetType: "interrogatories", Title: "First Interrogatories", PartyRole: "Plaintiff"}
+	for kind, want := range map[string]string{"motion": "Add your motion to compel template on the Setup screen.", "letter": "Add your Golden Rule letter template on the Setup screen."} {
+		_, err := s.buildMotionOrLetter(context.Background(), "", set, coreMatter{}, kind)
+		var ie *inputError
+		if !isTemplateMissing(err) || !errors.As(err, &ie) || ie.Msg != want || ie.Status != http.StatusUnprocessableEntity {
+			t.Fatalf("%s without a template: %v", kind, err)
+		}
 	}
-	for _, ph := range []string{"{{court}}", "{{case_number}}", "{{matter}}", "{{title}}", "{{role}}", "{{body}}"} {
-		if !strings.Contains(defaultResponseTemplate, ph) {
-			t.Fatalf("default response template missing %s", ph)
+	for _, slot := range templateSlots {
+		if ok, err := s.templateReady(context.Background(), slot.Kind); err != nil || ok {
+			t.Fatalf("%s ready=%v err=%v with nothing loaded", slot.Kind, ok, err)
+		}
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, shipped := range []string{"Rule 56.01", "IN THE CIRCUIT COURT OF", "Motion to Compel Discovery", "I write in a good faith effort"} {
+			if strings.Contains(string(b), shipped) {
+				t.Errorf("%s still ships template text %q", f, shipped)
+			}
 		}
 	}
 }
@@ -100,9 +130,9 @@ func TestMotionAndLetterUseLibraryTemplates(t *testing.T) {
 		TemplateText: func(kind string) (string, error) {
 			switch kind {
 			case "motion":
-				return defaultMotionTemplate, nil
+				return testMotionTemplate, nil
 			case "letter":
-				return defaultLetterTemplate, nil
+				return testLetterTemplate, nil
 			default:
 				return "", errors.New("unexpected " + kind)
 			}
@@ -116,7 +146,7 @@ func TestMotionAndLetterUseLibraryTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"56.01(b)(1)", "Plaintiff's Motion to Compel", "compelling Defendant", "Case No. 26TC-CV00001",
+		"[The firm's standard paragraph]", "Plaintiff's Motion to Compel", "compelling Defendant", "Case No. 26TC-CV00001",
 		"COUNT I: BLANK OR DEFICIENT ANSWERS", "Interrogatory 3:\nState every payment.\nDeficiency: No answer was provided.",
 		"Interrogatory 10:\nList all drivers.\nDeficiency: Missing: names of the other drivers. Says it will supplement.",
 		"COUNT II: OBJECTIONS", "Interrogatory 2:\nIdentify your pricing.\nObjection: Defendant objects as overly broad.",
@@ -184,6 +214,57 @@ func TestMotionRefusesWhenNothingToCompel(t *testing.T) {
 }
 
 const candorSentinel = "CANDOR-SENTINEL-reads-as-evasive"
+
+// Synthetic firm templates for tests (text form, as a firm library file can be). No
+// template ships with the module; these stand in for the ones a firm uploads.
+const testResponseTemplate = `{{court}}
+Case No. {{case_number}}
+{{matter}}
+{{title}}
+{{role}}'s {{heading}}
+
+{{body}}
+
+_________________________________
+{{signature}}
+
+CERTIFICATE OF SERVICE
+[Test firm's certificate text]`
+
+const testMotionTemplate = `{{court}}
+Case No. {{case_number}}
+{{matter}}
+
+{{role}}'s Motion to Compel
+
+{{role}} asks the Court for an order compelling {{opposing_role}} to answer {{title}}.
+
+[The firm's standard paragraph]
+
+{{body}}
+
+_________________________________
+Attorney for {{role}}`
+
+const testLetterTemplate = `{{date}}
+
+{{via}}
+
+{{recipient}}
+
+Re: {{matter}}
+Case No. {{case_number}}
+{{title}}
+
+Dear {{salutation}}:
+
+These are the problems with {{opposing_role}}'s answers to {{title}}:
+
+{{body}}
+[The firm's closing paragraph]
+
+_________________________________
+Attorney for {{role}}`
 
 // seedOpposing writes a small answers-received set (synthetic fixture firm) with its passes.
 func seedOpposing(t *testing.T, db *sql.DB, s *Server) string {
@@ -258,7 +339,14 @@ func openTemplateDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 	if _, err := db.Exec(`CREATE TABLE templates (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, file_id TEXT NOT NULL,
-  active BOOLEAN NOT NULL DEFAULT true, updated_at TIMESTAMPTZ NOT NULL)`); err != nil {
+  active BOOLEAN NOT NULL DEFAULT true, updated_at TIMESTAMPTZ NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'build1', file_name TEXT NOT NULL DEFAULT '', fields TEXT[] NOT NULL DEFAULT '{}', uploaded_by TEXT NULL);
+CREATE TABLE setup_attorneys (id TEXT PRIMARY KEY, name TEXT NOT NULL, bar_number TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_by TEXT NULL, updated_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE setup_caption (id TEXT PRIMARY KEY, layout TEXT NOT NULL, heading TEXT NOT NULL DEFAULT '',
+  case_label TEXT NOT NULL DEFAULT '', upper_names BOOLEAN NOT NULL DEFAULT true, updated_by TEXT NULL, updated_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE setup_checks (item TEXT PRIMARY KEY, checked_values JSONB NOT NULL DEFAULT '{}', checked_by TEXT NULL, checked_at TIMESTAMPTZ NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -297,7 +385,7 @@ func TestLetterAddressedToOpposingCounsel(t *testing.T) {
 	t.Cleanup(core.Close)
 	s := &Server{c: Config{DB: db, Core: core.URL, HTTP: core.Client(),
 		Now:          func() time.Time { return time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC) },
-		TemplateText: func(string) (string, error) { return defaultLetterTemplate, nil }}}
+		TemplateText: func(string) (string, error) { return testLetterTemplate, nil }}}
 	setID := seedOpposing(t, db, s)
 	set := setRow{ID: setID, MatterID: "m-1", Direction: "answers_received", SetType: "interrogatories", Title: "First Interrogatories", PartyRole: "Petitioner"}
 	letter, err := s.buildMotionOrLetter(context.Background(), "", set, coreMatter{Name: "Sample v. Placeholder"}, "letter")

@@ -208,6 +208,9 @@ func TestMODDSC12CandorExcluded(t *testing.T) {
 	fid, _ := k.publishMD(coretest.Attorney, w.Matter, "answers-1c.pdf", md)
 	set := k.startSet(coretest.Attorney, w.Matter, fid, "answers_received")
 	id := str(set["id"])
+	// No template ships (PRD-2 section 10): load the firm's motion and letter first.
+	k.loadTemplate("motion", "motion.docx", testMotionTemplate(t))
+	k.loadTemplate("letter", "letter.docx", testLetterTemplate(t))
 	for _, path := range []string{"/api/sets/" + id + "/motion", "/api/sets/" + id + "/letter", "/api/sets/" + id + "/report"} {
 		r := k.want(k.do(coretest.Attorney, "POST", path, w.Matter, nil), http.StatusCreated)
 		var out map[string]any

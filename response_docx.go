@@ -131,11 +131,11 @@ func buildMarkedDOCX(paragraphs []string) []byte {
 	}
 	body.WriteString(`<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>`)
 	body.WriteString(`</w:body></w:document>`)
-	return packDOCX(body.String())
+	return packDocument(body.String())
 }
 
-// packDOCX zips a document.xml body into a .docx with the parts a DOCX needs.
-func packDOCX(document string) []byte {
+// packDocument zips a whole document.xml into a .docx with the parts a DOCX needs.
+func packDocument(document string) []byte {
 	plain := buildDOCX(nil)
 	zr, err := zip.NewReader(bytes.NewReader(plain), int64(len(plain)))
 	if err != nil {
@@ -175,7 +175,7 @@ type docxRead struct {
 // Text is the document as plain text, one paragraph a line.
 func (d docxRead) Text() string { return strings.Join(d.Paragraphs, "\n") }
 
-var errNotDOCX = errors.New("the file is not a DOCX Discovery can read")
+var errUnreadableDOCX = errors.New("the file is not a DOCX Discovery can read")
 
 const wordNS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
@@ -185,7 +185,7 @@ const wordNS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 func readDOCX(data []byte) (docxRead, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return docxRead{}, errNotDOCX
+		return docxRead{}, errUnreadableDOCX
 	}
 	var doc *zip.File
 	for _, f := range zr.File {
@@ -194,11 +194,11 @@ func readDOCX(data []byte) (docxRead, error) {
 		}
 	}
 	if doc == nil {
-		return docxRead{}, errNotDOCX
+		return docxRead{}, errUnreadableDOCX
 	}
 	rc, err := doc.Open()
 	if err != nil {
-		return docxRead{}, errNotDOCX
+		return docxRead{}, errUnreadableDOCX
 	}
 	defer rc.Close()
 	out := docxRead{Bookmarks: map[string]string{}}
@@ -222,7 +222,7 @@ func readDOCX(data []byte) (docxRead, error) {
 			break
 		}
 		if err != nil {
-			return docxRead{}, errNotDOCX
+			return docxRead{}, errUnreadableDOCX
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:

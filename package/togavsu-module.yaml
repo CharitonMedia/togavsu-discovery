@@ -178,6 +178,14 @@ help:
         **Redact:** the Redact button asks the PDF module (togavsu-pdf) for a redacted copy. The copy is a new file and the original never changes; a production uses the copy. Without the PDF module installed and linked, the button says so.
 
         **Exhibits** and the **Privilege log** have their screens in the left navigation. Stamping an exhibit makes a new copy; the original file is never changed.
+    - id: setup
+      title: Setup checklist and templates
+      keywords: [setup, template, caption, firm block, bar number, objection, merge field]
+      covers: [/modules/discovery/tabs/home]
+      body: |
+        **Setup** in Discovery's left navigation is a checklist the firm works through once, so nothing is missing on a filing deadline. Each line shows Done or To do with a button to finish it: the firm block (the attorneys and bar numbers; the firm's name, address, phone and email come from the firm profile), the caption layout, each template, the objection library, deadline and reminder settings, firm checklists, local rules and who gets notices.
+
+        No template ships with Discovery. Each template is an empty slot: upload the firm's Word document and type merge fields such as `{{caption}}`, `{{firm_block}}` and `{{body}}` where Discovery fills them in. Each slot lists the fields it can use. A motion to compel or Golden Rule letter without its template says which template to add. Everyone at the firm can see Setup; only an admin changes it.
 consumes:
   # Slice H (production): redacted copies before production. docs/contracts/pdf.redact.v1.md.
   - contract: pdf.redact.v1

@@ -266,16 +266,10 @@ func (s *Server) receivedSet(ctx context.Context, tok, id string) (setRow, coreM
 
 // Templates.
 
-// templateLoaded reports whether the firm has an active template of kind, read through
-// activeTemplateFileID, the lookup libraryTemplateText (and so draftMotion and
-// draftLetter) uses.
+// templateLoaded reports whether the firm has loaded a template of kind, through slice
+// K's templateReady, the same lookup draftMotion and draftLetter use.
 func (s *Server) templateLoaded(ctx context.Context, kind string) (bool, error) {
-	if s.c.TemplateText != nil {
-		t, err := s.c.TemplateText(kind)
-		return err == nil && strings.TrimSpace(t) != "", nil
-	}
-	id, err := s.activeTemplateFileID(ctx, kind)
-	return id != "", err
+	return s.templateReady(ctx, kind)
 }
 
 // setupPath is the setup screen's path: the setup checklist once it is registered, the
