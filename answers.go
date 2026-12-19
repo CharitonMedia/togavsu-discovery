@@ -413,7 +413,8 @@ func (s *Server) addContact(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	if contactID.Valid {
-		writeJSON(w, http.StatusOK, map[string]any{"contact_id": contactID.String, "duplicate": true})
+		s.doneMessage(w, r, http.StatusOK, map[string]any{"contact_id": contactID.String, "duplicate": true},
+			name+" is already linked to a contact.")
 		return
 	}
 	// Duplicate name check against existing contacts before create.
@@ -421,16 +422,20 @@ func (s *Server) addContact(w http.ResponseWriter, r *http.Request, v viewer) {
 	if err == nil {
 		for _, c := range existing {
 			if strings.EqualFold(strings.TrimSpace(c.FullName), strings.TrimSpace(name)) {
-				if _, err := s.c.DB.ExecContext(ctx, `UPDATE people_found SET contact_id = $2 WHERE id = $1`, r.PathValue("id"), c.ID); err != nil {
+				if _, err := s.c.DB.ExecContext(ctx, `UPDATE people_found SET contact_id = $2, contact_matched = true WHERE id = $1`, r.PathValue("id"), c.ID); err != nil {
 					s.c.Log.Printf("discovery: link duplicate contact: %v", err)
 				}
-				writeJSON(w, http.StatusOK, map[string]any{"contact_id": c.ID, "duplicate": true})
+				s.doneMessage(w, r, http.StatusOK, map[string]any{"contact_id": c.ID, "duplicate": true},
+					"A contact named "+name+" already exists, so Discovery linked it instead of adding a second one.")
 				return
 			}
 		}
 	}
-	body := map[string]any{"kind": kind, "full_name": name}
+	// The core builds full_name itself: an organization takes organization_name and a
+	// person takes given and family names.
+	body := map[string]any{"kind": "organization", "organization_name": name}
 	if kind == "person" {
+		body = map[string]any{"kind": "person", "given_name": name}
 		parts := strings.Fields(name)
 		if len(parts) >= one+one {
 			body = map[string]any{"kind": "person", "given_name": parts[0], "family_name": strings.Join(parts[one:], " ")}
@@ -451,7 +456,7 @@ func (s *Server) addContact(w http.ResponseWriter, r *http.Request, v viewer) {
 	if _, err := s.c.DB.ExecContext(ctx, `UPDATE people_found SET contact_id = $2 WHERE id = $1`, r.PathValue("id"), out.ID); err != nil {
 		s.c.Log.Printf("discovery: link contact: %v", err)
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"contact_id": out.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"contact_id": out.ID}, "Added "+name+" as a witness on the matter.")
 }
 
 // fillObjection fills a library objection's {{party}} with the client's caption role

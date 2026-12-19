@@ -342,18 +342,16 @@ func (s *Server) libraryTemplateText(ctx context.Context, tok, kind string) (str
 	if s.c.TemplateText != nil {
 		return s.c.TemplateText(kind)
 	}
-	var fileID string
-	err := s.c.DB.QueryRowContext(ctx, `
-SELECT file_id FROM templates WHERE kind = $1 AND active
- ORDER BY updated_at DESC LIMIT 1`, kind).Scan(&fileID)
-	if err == sql.ErrNoRows {
+	fileID, err := s.activeTemplateFileID(ctx, kind)
+	if err != nil {
+		return "", err
+	}
+	if fileID == "" {
 		f, err := s.ensureLibraryTemplate(ctx, tok, kind)
 		if err != nil {
 			return "", fmt.Errorf("discovery: could not publish the %s template to the firm library: %w", kind, err)
 		}
 		fileID = f.ID
-	} else if err != nil {
-		return "", err
 	}
 	b, err := s.downloadFileBytes(ctx, tok, fileID)
 	if err != nil {
@@ -363,6 +361,20 @@ SELECT file_id FROM templates WHERE kind = $1 AND active
 		return "", fmt.Errorf("discovery: the %s template in the firm library is empty", kind)
 	}
 	return string(b), nil
+}
+
+// activeTemplateFileID is the library file of the firm's active template of kind, or ""
+// when none is loaded. The answers received page reads the same lookup to decide
+// whether the letter and motion buttons show.
+func (s *Server) activeTemplateFileID(ctx context.Context, kind string) (string, error) {
+	var fileID string
+	err := s.c.DB.QueryRowContext(ctx, `
+SELECT file_id FROM templates WHERE kind = $1 AND active
+ ORDER BY updated_at DESC LIMIT 1`, kind).Scan(&fileID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return fileID, err
 }
 
 func (s *Server) ensureLibraryTemplate(ctx context.Context, tok, kind string) (coreFile, error) {
@@ -420,12 +432,12 @@ func (s *Server) draftMotion(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxMedia, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxMedia, body, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"file_id": f.ID}, "The motion to compel is on the matter as a draft Word file.")
 }
 
 func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -447,12 +459,12 @@ func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxMedia, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxMedia, body, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"file_id": f.ID}, "The Golden Rule letter is on the matter as a draft Word file.")
 }
 
 func stripCandor(s string) string {

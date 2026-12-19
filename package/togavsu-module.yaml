@@ -124,6 +124,8 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Process answers received one pass at a time (inventory, people, sufficiency, consistency, candor, admissions). Candor stays internal and never appears in the report, motion or Golden Rule letter.
+
+        **Where it is:** open the set, then **Answers received** (`/sets/{id}/received`). Each pass has its tab with its status, the time it finished and **Run** or **Retry**. On **People**, **Add as witness** checks the firm's contacts for the same name before it adds one. The **Deficiency list** tab lists every blank, deficient or objected answer with its reason; filter it by kind, print it, or export it to Word for trial prep. The Golden Rule letter and the motion to compel use the firm's templates; when one isn't loaded, the page says which template to add on the Setup screen. Every file goes to the matter as a draft every firm user can open.
     - id: exhibits
       title: Exhibits and productions
       keywords: [exhibit, Bates, privilege log, producibility]
