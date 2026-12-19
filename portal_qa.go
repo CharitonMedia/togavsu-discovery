@@ -339,7 +339,7 @@ func (s *Server) inboxData(r *http.Request, v viewer) (map[string]any, *coreMatt
 		if len(g.Sets) == zero || g.Sets[len(g.Sets)-one].ID != a.SetID {
 			g.Sets = append(g.Sets, inboxSet{ID: a.SetID, Title: a.SetTitle, Href: pageLink(ctxTok, "/sets/"+a.SetID)})
 		}
-		it := inboxItem{clientAsk: a, Asked: stamp(a.created, loc), Replied: stamp(a.replied, loc), Closed: stamp(a.done, loc),
+		it := inboxItem{clientAsk: a, Asked: portalStamp(a.created, loc), Replied: portalStamp(a.replied, loc), Closed: portalStamp(a.done, loc),
 			Request: a.QuestionText}
 		if a.Reply != nil {
 			it.ReplyText = *a.Reply

@@ -17,7 +17,7 @@ func portalSamplePages(t *testing.T) map[string]pageData {
 	t.Helper()
 	today := time.Date(2026, time.December, 19, 9, 0, 0, 0, time.UTC)
 	loc := time.FixedZone("CST", -6*3600)
-	at := stamp(today.Add(-2*time.Hour), loc)
+	at := portalStamp(today.Add(-2*time.Hour), loc)
 	client := viewer{UserID: "c1", Roles: []string{"client"}, Token: "ctx-token"}
 	staff := viewer{UserID: "u2", Roles: []string{"staff"}, Token: "ctx-token"}
 	reply := "Yes, include the joint account."

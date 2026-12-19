@@ -45,7 +45,7 @@ type portalTime struct {
 // Set reports whether there is a time.
 func (t portalTime) Set() bool { return t.ISO != "" }
 
-func stamp(t time.Time, loc *time.Location) portalTime {
+func portalStamp(t time.Time, loc *time.Location) portalTime {
 	if t.IsZero() {
 		return portalTime{}
 	}
@@ -278,9 +278,16 @@ func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, s
 		ReceiptHref:  pageLink(ctxTok, "/client/sets/"+set.ID+"/receipt"),
 		SetsHref:     pageLink(ctxTok, "/client/sets")}
 	if set.SubmittedAt.Valid {
-		pv.SubmittedAt = stamp(set.SubmittedAt.Time, loc)
+		pv.SubmittedAt = portalStamp(set.SubmittedAt.Time, loc)
 	}
-	pv.Due = newDeadline(portalDue(set), now)
+	due, err := s.clientDueDate(ctx, set.ID)
+	if err != nil {
+		return portalView{}, err
+	}
+	if due == "" && set.ResponseDeadline.Valid {
+		due = set.ResponseDeadline.Time.Format(time.DateOnly)
+	}
+	pv.Due = newDeadline(due, now)
 	if pv.Submitted {
 		pv.Due.Overdue = false
 	}
@@ -312,23 +319,23 @@ func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, s
 		rv.SupplementURL = apiLink(ctxTok, "/sets/"+set.ID+"/supplements", false)
 		rv.Return = "/client/sets/" + set.ID + "#" + rv.Anchor
 		if t, ok := e.saved[q.ID]; ok {
-			rv.Saved = stamp(t, loc)
+			rv.Saved = portalStamp(t, loc)
 		}
 		for _, u := range f.Uploads {
-			rv.Files = append(rv.Files, portalFileView{Name: u.Name, At: stamp(u.at, loc), Supplement: u.Supplement})
+			rv.Files = append(rv.Files, portalFileView{Name: u.Name, At: portalStamp(u.at, loc), Supplement: u.Supplement})
 		}
 		for _, a := range f.Asks {
-			av := portalAskView{Text: a.Text, Asked: stamp(a.created, loc)}
+			av := portalAskView{Text: a.Text, Asked: portalStamp(a.created, loc)}
 			if a.Reply != nil {
 				av.Reply = *a.Reply
-				av.Replied = stamp(a.replied, loc)
+				av.Replied = portalStamp(a.replied, loc)
 			}
 			rv.Asks = append(rv.Asks, av)
 		}
 		for _, sp := range sups {
 			if sp.QuestionID == q.ID {
 				at, _ := time.Parse(time.RFC3339, sp.CreatedAt)
-				rv.Supplements = append(rv.Supplements, portalSupplementView{Text: sp.Text, Files: sp.Files, At: stamp(at, loc)})
+				rv.Supplements = append(rv.Supplements, portalSupplementView{Text: sp.Text, Files: sp.Files, At: portalStamp(at, loc)})
 			}
 		}
 		rv.CheckTone, rv.CheckMessage, rv.CheckMissing = portalCheck(q, rv.NA)

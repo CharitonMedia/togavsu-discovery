@@ -513,7 +513,12 @@ func (s *Server) clientSetView(w http.ResponseWriter, r *http.Request, v viewer)
 	if set.ResponseDeadline.Valid {
 		out["response_deadline"] = set.ResponseDeadline.Time.Format("2006-01-02")
 	}
-	if due := portalClientDue(set); due != "" {
+	due, err := s.clientDueDate(ctx, set.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if due != "" {
 		out["client_due_date"] = due
 	}
 	writeJSON(w, http.StatusOK, out)

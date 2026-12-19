@@ -192,27 +192,6 @@ func objectionReason(text string) string {
 	return strings.Join(out, " ")
 }
 
-// Due dates. The client's due date is a separate deadline (slice A). Until slice A stores
-// it, portalClientDue is empty and the client pages use the set's firm due date.
-
-// portalClientDue is the set's client due date (YYYY-MM-DD), or "" until slice A adds it.
-func portalClientDue(set setRow) string {
-	_ = set
-	return ""
-}
-
-// portalDue is the date the client pages count from: the client due date, else the
-// set's firm due date.
-func portalDue(set setRow) string {
-	if d := portalClientDue(set); d != "" {
-		return d
-	}
-	if set.ResponseDeadline.Valid {
-		return set.ResponseDeadline.Time.Format(time.DateOnly)
-	}
-	return ""
-}
-
 // Autosave.
 
 // portalAnswerForm is the client's answer as a kit form, so autosave posts are read by
