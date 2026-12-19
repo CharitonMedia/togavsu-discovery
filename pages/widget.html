@@ -1,13 +1,20 @@
+{{/* Slice J (hometab): the Discovery due widget on the core's Home. Sets due in the next
+     widget_due_days, Overdue first, in rows narrow enough for its 4 by 3 size. */}}
 {{define "widget"}}{{template "bare-head" .}}
+<div class="hometab-widget">
 <h1 class="widget-title">Discovery due</h1>
-{{with .Data}}{{if .Sets}}
+{{with .Data}}
+{{if .Sets}}<p class="hometab-widget-sub">Next {{.Days}} days{{if .Overdue}}, {{.Overdue}} overdue{{end}}</p>
 <ol class="due-list">
 {{range .Sets}}<li class="due-item st-{{.Status}}">
 <a class="due-item-title" href="{{link $.Context (printf "/sets/%s" .ID)}}">{{.Title}}</a>
 {{if .Matter}}<span class="due-item-matter">{{.Matter}}</span>{{end}}
-{{template "deadline" .Due}}
-{{template "progress" .Strip.Progress}}
+<span class="hometab-widget-due">{{template "badge" (dict "Status" .Status "Word" .Word)}} {{template "deadline" .Due}}</span>
+{{template "strip" .Strip}}
 </li>
 {{end}}</ol>
-{{else}}{{template "empty" (dict "Title" (printf "Nothing due in the next %d days" .Days))}}{{end}}{{end}}
+{{else}}{{template "empty" (dict "Title" (printf "Nothing due in the next %d days" .Days) "Body" "Sets with a firm deadline in that time show here, overdue ones first.")}}{{end}}
+{{if .Home}}<p class="hometab-widget-more"><a href="{{.Home}}">See every open set</a></p>{{end}}
+{{end}}
+</div>
 {{template "bare-foot" .}}{{end}}
