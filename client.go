@@ -114,7 +114,7 @@ func (s *Server) uploadAnswerFile(w http.ResponseWriter, r *http.Request, v view
 		err = clientMay(v, set)
 	}
 	if err == nil {
-		err = portalClientLock(v, q)
+		err = s.portalClientLock(ctx, v, set, q)
 	}
 	if err != nil {
 		s.fail(w, r, err)

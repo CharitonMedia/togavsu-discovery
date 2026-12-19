@@ -227,14 +227,20 @@ func TestObjectionReason(t *testing.T) {
 	if objectionReason("Custom firm objection.") != "Your lawyer is objecting to this question." {
 		t.Error("an unknown objection should read as the plain sentence alone")
 	}
-	if portalObjected(questionRow{ObjectionText: "  "}) || !portalObjected(questionRow{ObjectionText: "Vague."}) {
+	if portalObjected(questionRow{ObjectionText: "  "}, false) || !portalObjected(questionRow{ObjectionText: "Vague."}, false) {
 		t.Error("portalObjected")
 	}
-	if portalClientLock(viewer{Roles: []string{"staff"}}, questionRow{ObjectionText: "Vague."}) != nil {
+	if portalObjected(questionRow{ObjectionText: "Vague."}, true) {
+		t.Error("a set answered without objections has no objected request")
+	}
+	if portalLock(viewer{Roles: []string{"staff"}}, questionRow{ObjectionText: "Vague."}, false) != nil {
 		t.Error("staff were refused on an objected request")
 	}
-	if portalClientLock(viewer{Roles: []string{"client"}}, questionRow{ObjectionText: "Vague."}) == nil {
+	if portalLock(viewer{Roles: []string{"client"}}, questionRow{ObjectionText: "Vague."}, false) == nil {
 		t.Error("a client may change an objected request")
+	}
+	if portalLock(viewer{Roles: []string{"client"}}, questionRow{ObjectionText: "Vague."}, true) != nil {
+		t.Error("a client was locked out on a set answered without objections")
 	}
 }
 
