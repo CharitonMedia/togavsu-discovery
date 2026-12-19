@@ -153,7 +153,15 @@ help:
       covers: [/modules/discovery/tabs/matter, /modules/discovery/tabs/home]
       body: |
         A client answering in the client portal can press **Ask your attorney** on any request. The question goes to **Questions from clients** in the Discovery navigation, grouped by matter and set, and the set's notify list hears about it. **Send reply** puts the reply under the request on the client's page; **Mark done** takes the question off the open list. **Print this list** prints the questions and replies.
-events: [file.updated, file.trashed, doc_tender.category_updated]
+    - id: response
+      title: The response and imports
+      keywords: [response, working copy, editor, import, supplement]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        On a set's Response page, **Make the response** puts the response DOCX in the matter as the working copy, a draft every firm user can open. **Open in the editor** opens it in the Togavsu editor. When you save, Discovery reads each answer back by its request number and saves changed answers as new firm answers, marked as edited in the document. A firm answer saved after that version of the document is never overwritten, and an answer Discovery can't find again is listed as couldn't read back. **Make final PDF** and **Mark served** finish the set.
+
+        **Import a prior response or supplement:** pick or upload a DOCX or PDF. Discovery matches answers to requests by number and highlights each one that differs from what's on file. Check the ones to keep and press **Load**. After the set is served, loaded answers become supplements.
+events: [file.updated, file.trashed, doc_tender.category_updated, file.version_created]
 notifications:
   - kind: client_submitted
     label: Client submitted discovery answers

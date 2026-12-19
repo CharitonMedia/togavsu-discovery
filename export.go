@@ -59,13 +59,25 @@ func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer,
 	if supplemental {
 		name = set.Title + "-supplemental-answers.docx"
 	}
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, name, docxMedia, body, true)
+	// Staff and attorneys have the same access (PRD-2 section 1): the export is a draft
+	// every firm user can open, never attorney-only.
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, name, docxMedia, body, false)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The export is the set's working copy: edits to it in the editor flow back.
+	kind := copyResponse
+	if supplemental {
+		kind = copySupplemental
+	}
+	wc, err := s.trackWorkingCopy(ctx, v.Token, set, f.ID, kind, v.UserID, body)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	// Export does not mark the set served; serving is POST .../serve.
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID, "party_role": role})
+	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID, "party_role": role, "working_copy_id": wc.ID, "kind": kind})
 }
 
 func partyRoleFromPosition(cp string) string {
@@ -184,49 +196,29 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			if !ok {
 				continue
 			}
-			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", strings.Join(texts, "\n\n"), "")
+			// The supplemental answer is bookmarked by number so edits in the editor
+			// can be read back (response_readback.go).
+			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", markAnswer(q.Number, strings.Join(texts, "\n\n")), "")
 		}
 	} else {
 		logNum, claims, err := s.setPrivilegeLog(ctx, tok, set)
 		if err != nil {
 			return nil, err
 		}
-		claimed := map[string]bool{}
-		for _, c := range claims {
-			claimed[c.QuestionID] = true
+		items, err := s.responseItems(ctx, set, role, logNum, claims)
+		if err != nil {
+			return nil, err
 		}
-		for _, q := range set.Questions {
-			bodyParts = append(bodyParts, "QUESTION "+q.Number+":")
-			bodyParts = append(bodyParts, q.ExactText)
-			ans := s.latestFirmAnswer(ctx, q.ID)
-			if ans == "" {
-				ans = q.ClientAnswer
-				if q.NotApplicableReason != "" {
-					ans = "Not applicable: " + q.NotApplicableReason
-				}
+		for _, it := range items {
+			bodyParts = append(bodyParts, "QUESTION "+it.Number+":", it.Exact)
+			if it.Objection != "" {
+				bodyParts = append(bodyParts, it.Objection, it.SubjectTo)
 			}
-			if q.ObjectionText != "" {
-				bodyParts = append(bodyParts, q.ObjectionText)
-				bodyParts = append(bodyParts, "Subject to and without waiving the foregoing objection, "+role+" states:")
-			}
-			if strings.TrimSpace(ans) == "" {
-				// An upload-only answer lists the documents produced.
-				files, err := s.answerFiles(ctx, q.ID)
-				if err != nil {
-					return nil, err
-				}
-				ans = filesProduced(files)
-			}
-			if strings.TrimSpace(ans) == "" {
-				ans = "[No answer provided.]"
-			}
-			bodyParts = append(bodyParts, ans)
-			if claimed[q.ID] {
-				noun := "request"
-				if q.ItemType == "interrogatory" {
-					noun = "interrogatory"
-				}
-				bodyParts = append(bodyParts, "Information responsive to this "+noun+" is withheld under a claim of privilege; see Exhibit "+logNum+", Privilege Log.")
+			// Each answer carries a bookmark named for its request number, so an edit
+			// to the working copy flows back to the right firm answer.
+			bodyParts = append(bodyParts, markAnswer(it.Number, it.Answer))
+			if it.Withheld != "" {
+				bodyParts = append(bodyParts, it.Withheld)
 			}
 			bodyParts = append(bodyParts, "")
 		}
@@ -266,8 +258,82 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 		"{{signature}}", "Attorney for "+role,
 	).Replace(tmpl)
 	filled = strings.ReplaceAll(filled, "{{body}}", body)
-	return buildDOCX(append(strings.Split(filled, "\n"), exhibit...)), nil
+	return buildMarkedDOCX(append(strings.Split(filled, "\n"), exhibit...)), nil
 }
+
+// responseItem is one request as the response states it.
+type responseItem struct {
+	QuestionID string `json:"question_id"`
+	Number     string `json:"number"`
+	ItemType   string `json:"item_type"`
+	Exact      string `json:"exact_text"`
+	Objection  string `json:"objection_text,omitempty"`
+	SubjectTo  string `json:"subject_to,omitempty"`
+	Answer     string `json:"answer"`
+	// Source says where the answer came from: firm (the firm answer), client (the
+	// client's answer), not_applicable, files (the documents produced) or none.
+	Source   string `json:"source"`
+	Withheld string `json:"withheld,omitempty"`
+}
+
+// responseItems is what the response says for each request: the firm answer over the
+// client's, a Not applicable reason, or the documents produced; the objection text and
+// the subject-to line before it unless the set has no objections; and the privilege
+// line. logNum is the privilege log's exhibit number, or empty for a preview.
+func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum string, claims []setClaim) ([]responseItem, error) {
+	claimed := map[string]bool{}
+	for _, c := range claims {
+		claimed[c.QuestionID] = true
+	}
+	noObjections := s.responseNoObjections(ctx, set.ID)
+	notApplicable := s.notApplicable(ctx, set.ID)
+	if role == "" {
+		role = "the responding party"
+	}
+	out := make([]responseItem, zero, len(set.Questions))
+	for _, q := range set.Questions {
+		it := responseItem{QuestionID: q.ID, Number: q.Number, ItemType: q.ItemType, Exact: q.ExactText}
+		if q.ObjectionText != "" && !noObjections {
+			it.Objection = q.ObjectionText
+			it.SubjectTo = "Subject to and without waiving the foregoing objection, " + role + " states:"
+		}
+		it.Answer, it.Source = s.latestFirmAnswer(ctx, q.ID), "firm"
+		if strings.TrimSpace(it.Answer) == "" {
+			if reason, ok := notApplicable[q.ID]; ok {
+				it.Answer, it.Source = strings.TrimSpace("Not applicable: "+strings.TrimSpace(reason)), "not_applicable"
+			} else {
+				it.Answer, it.Source = q.ClientAnswer, "client"
+			}
+		}
+		if strings.TrimSpace(it.Answer) == "" && q.ID != "" {
+			// An upload-only answer lists the documents produced.
+			files, err := s.answerFiles(ctx, q.ID)
+			if err != nil {
+				return nil, err
+			}
+			it.Answer, it.Source = filesProduced(files), "files"
+		}
+		if strings.TrimSpace(it.Answer) == "" {
+			it.Answer, it.Source = noAnswerText, "none"
+		}
+		if claimed[q.ID] {
+			noun := "request"
+			if q.ItemType == "interrogatory" {
+				noun = "interrogatory"
+			}
+			see := "the privilege log"
+			if logNum != "" {
+				see = "Exhibit " + logNum + ", Privilege Log"
+			}
+			it.Withheld = "Information responsive to this " + noun + " is withheld under a claim of privilege; see " + see + "."
+		}
+		out = append(out, it)
+	}
+	return out, nil
+}
+
+// noAnswerText stands where a request has no answer at all.
+const noAnswerText = "[No answer provided.]"
 
 // libraryTemplateText loads an active firm template of the given kind from the core
 // document library. There is no silent fallback: if the library file cannot be
