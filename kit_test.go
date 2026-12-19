@@ -31,6 +31,17 @@ func files(t *testing.T) map[string][]byte {
 	return f
 }
 
+// migrationCount is the number of migration files in package/migrations, so a slice
+// that adds its migration file edits nothing shared.
+func migrationCount(t *testing.T) int {
+	t.Helper()
+	m, err := filepath.Glob("package/migrations/*.sql")
+	if err != nil || len(m) == 0 {
+		t.Fatalf("no migrations: %v", err)
+	}
+	return len(m)
+}
+
 func installable(t *testing.T) (map[string][]byte, []modulekit.Held) {
 	t.Helper()
 	ip, err := modulekit.Installable(files(t))
@@ -53,7 +64,7 @@ func TestPackageCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pkg.Manifest.ID != ID || pkg.Manifest.Version != Version || len(ms) != migrationCount {
+	if pkg.Manifest.ID != ID || pkg.Manifest.Version != Version || len(ms) != migrationCount(t) {
 		t.Fatalf("checked %s %s with %d migrations", pkg.Manifest.ID, pkg.Manifest.Version, len(ms))
 	}
 	entries, err := modulekit.ParsePending(f[modulekit.PendingFile])
@@ -77,7 +88,7 @@ func TestBuildSignVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ms, err := modulekit.CheckPackage(raw); err != nil || len(ms) != migrationCount {
+	if _, ms, err := modulekit.CheckPackage(raw); err != nil || len(ms) != migrationCount(t) {
 		t.Fatalf("check package: %d migrations, %v", len(ms), err)
 	}
 	pub, priv, err := ed25519.GenerateKey(nil)
@@ -89,7 +100,7 @@ func TestBuildSignVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, ms, err := modulekit.VerifyFile(signed, []modulekit.TrustedKey{modulekit.Trust(pub)})
-	if err != nil || v.ModuleID != ID || len(ms) != migrationCount {
+	if err != nil || v.ModuleID != ID || len(ms) != migrationCount(t) {
 		t.Fatalf("verify: %s %d %v", v.ModuleID, len(ms), err)
 	}
 	other, _, _ := ed25519.GenerateKey(nil)

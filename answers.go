@@ -315,48 +315,62 @@ func (s *Server) patchReview(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	ctx := r.Context()
-	setID := r.PathValue("id")
-	qid := r.PathValue("qid")
-	set, q, err := s.requireQuestion(ctx, v.Token, setID, qid)
+	set, q, err := s.requireQuestion(ctx, v.Token, r.PathValue("id"), r.PathValue("qid"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	if err := s.applyReview(ctx, v, set, q, in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.done(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
+// applyReview writes a review patch to one question: notes, come back, and the
+// objection text (objection_key replaces it with the library entry, filled in).
+func (s *Server) applyReview(ctx context.Context, v viewer, set setRow, q questionRow, in patchReviewInput) error {
+	qid := q.ID
 	if in.ObjectionKey != nil && *in.ObjectionKey != "" {
-		s.ensureSeed(ctx)
-		var body string
-		if err := s.c.DB.QueryRowContext(ctx, `SELECT body FROM objections WHERE key = $1`, *in.ObjectionKey).Scan(&body); err != nil {
-			s.fail(w, r, unprocessable("unknown objection key", map[string]any{"objection_key": *in.ObjectionKey}))
-			return
+		body, err := s.objectionBody(ctx, v, set, q, *in.ObjectionKey)
+		if err != nil {
+			return err
 		}
-		party := set.PartyRole
-		if party == "" {
-			if m, err := s.requireMatter(ctx, v.Token, set.MatterID); err == nil {
-				party = partyRoleFromPosition(m.ClientPosition)
-			}
-		}
-		body = fillObjection(body, party, q.ItemType)
 		in.ObjectionText = &body
 	}
 	if in.Notes != nil {
 		if _, err := s.c.DB.ExecContext(ctx, `UPDATE questions SET review_notes = $2, updated_at = $3 WHERE id = $1`, qid, *in.Notes, s.now()); err != nil {
-			s.fail(w, r, err)
-			return
+			return err
 		}
 	}
 	if in.ComeBack != nil {
 		if _, err := s.c.DB.ExecContext(ctx, `UPDATE questions SET come_back = $2, updated_at = $3 WHERE id = $1`, qid, *in.ComeBack, s.now()); err != nil {
-			s.fail(w, r, err)
-			return
+			return err
 		}
 	}
 	if in.ObjectionText != nil {
 		if _, err := s.c.DB.ExecContext(ctx, `UPDATE questions SET objection_text = $2, updated_at = $3 WHERE id = $1`, qid, *in.ObjectionText, s.now()); err != nil {
-			s.fail(w, r, err)
-			return
+			return err
 		}
 	}
-	s.done(w, r, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+// objectionBody is one library objection's text filled in for this question: the
+// client's caption role and the request's kind.
+func (s *Server) objectionBody(ctx context.Context, v viewer, set setRow, q questionRow, key string) (string, error) {
+	s.ensureSeed(ctx)
+	var body string
+	if err := s.c.DB.QueryRowContext(ctx, `SELECT body FROM objections WHERE key = $1`, key).Scan(&body); err != nil {
+		return "", unprocessable("unknown objection key", map[string]any{"objection_key": key})
+	}
+	party := set.PartyRole
+	if party == "" {
+		if m, err := s.requireMatter(ctx, v.Token, set.MatterID); err == nil {
+			party = partyRoleFromPosition(m.ClientPosition)
+		}
+	}
+	return fillObjection(body, party, q.ItemType), nil
 }
 
 // addPrivilegeInput is the body addPrivilege reads.

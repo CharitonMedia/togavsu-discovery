@@ -1,9 +1,17 @@
 {{define "admin"}}{{template "head" .}}
-{{template "panels" .}}
+{{with .Data}}
+<section class="card" aria-labelledby="objections-title">
+<header class="card-head">
+<h2 id="objections-title" class="card-title">Objection library</h2>
+<p class="card-sub">The objections staff can pick for a response. Each one goes into the response as written here.</p>
+</header>
+{{if .Objections}}<table class="table table-stack">
+<thead><tr><th scope="col">Objection</th><th scope="col">Wording in the response</th></tr></thead>
+<tbody>
+{{range .Objections}}<tr><th scope="row" data-label="Objection">{{.Label}}</th><td data-label="Wording"><div class="kept-text">{{.Body}}</div></td></tr>
+{{end}}</tbody>
+</table>
+{{else}}{{template "empty" (dict "Title" "The objection library is empty" "Body" "Objections the firm adds show here, ready to pick during review.")}}{{end}}
+</section>
+{{end}}
 {{template "foot" .}}{{end}}
-
-{{define "admin-about"}}<p>Objection library, response templates, deadline rule and Bates settings.</p>{{end}}
-
-{{define "admin-objections"}}{{with .Data}}
-<ul>{{range .Objections}}<li><strong>{{.Key}}</strong> — {{.Label}}</li>{{end}}</ul>
-{{end}}{{end}}

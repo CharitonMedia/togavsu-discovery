@@ -311,9 +311,16 @@ var pages = template.Must(template.New("pages").Funcs(template.FuncMap{
 		}
 		return Prefix + p + "?" + q.Encode()
 	},
-	"prefix": func() string { return Prefix },
-	"list":   func(v ...string) []string { return v },
-	"join":   strings.Join,
+	"prefix":       func() string { return Prefix },
+	"dict":         dict,
+	"statusWord":   statusWord,
+	"typeWord":     typeWord,
+	"itemTypeWord": itemTypeWord,
+	"anchor":       questionAnchor,
+	"stylesheets":  stylesheets,
+	"scripts":      scripts,
+	"list":         func(v ...string) []string { return v },
+	"join":         strings.Join,
 	"has": func(list []string, s string) bool {
 		for _, v := range list {
 			if v == s {
@@ -337,11 +344,16 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, data any
 	_, _ = w.Write(buf.Bytes())
 }
 
-// static serves the one stylesheet and the one script; no external assets.
+// static serves the embedded stylesheets (style.css and any pages/<slice>.css) and
+// scripts (app.js and any pages/<slice>.js); no external assets.
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	name := path.Base(r.PathValue("name"))
+	if !strings.HasSuffix(name, ".css") && !strings.HasSuffix(name, ".js") {
+		http.NotFound(w, r)
+		return
+	}
 	b, err := pagesFS.ReadFile("pages/" + name)
-	if err != nil || (name != "style.css" && name != "app.js") {
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -353,7 +365,8 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// pageData is what every page template gets.
+// pageData is what every page template gets. Head is the sticky page header and Nav
+// the left navigation (empty on client pages and the widget).
 type pageData struct {
 	Title   string
 	Context string
@@ -363,6 +376,6 @@ type pageData struct {
 	Grants  grants
 	Data    any
 	Message string
-	// Screen is the page's panels in the viewer's order, on pages with a layout.
-	Screen *drawnScreen
+	Head    pageHead
+	Nav     []navItem
 }

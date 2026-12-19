@@ -1,17 +1,7 @@
 {{define "home"}}{{template "head" .}}
-{{template "panels" .}}
+{{with .Data}}{{if .Sets}}
+<ol class="set-list">
+{{range .Sets}}{{template "set-row" (dict "S" . "Ctx" $.Context "ShowMatter" true)}}
+{{end}}</ol>
+{{else}}{{template "empty" (dict "Title" "No open discovery sets" "Body" "A set shows here once someone starts it from a served document on a matter's Discovery tab.")}}{{end}}{{end}}
 {{template "foot" .}}{{end}}
-
-{{define "home-sets"}}{{with .Data}}{{if .Sets}}
-<table>
-<thead><tr><th>Matter</th><th>Title</th><th>Status</th><th>Deadline</th></tr></thead>
-<tbody>
-{{range .Sets}}
-<tr><td>{{.MatterName}}</td><td><a href="{{link $.Context (printf "/sets/%s" .ID)}}">{{.Title}}</a></td><td>{{.Status}}</td><td>{{.Deadline}}</td></tr>
-{{end}}
-</tbody>
-</table>
-{{else}}<p>No open discovery sets.</p>{{end}}{{end}}{{end}}
-
-{{define "home-about"}}<p>Open sets across matters you can see, by response deadline.</p>
-<p>To start a set, open a matter's Discovery tab and pick Start discovery from file.</p>{{end}}

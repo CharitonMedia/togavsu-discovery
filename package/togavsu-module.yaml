@@ -3,7 +3,7 @@
 # production sets. Starts from a document already on the matter.
 id: discovery
 name: Discovery
-version: "1.0.4"
+version: "1.0.3"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-discovery
 license: Same as Togavsu
@@ -170,6 +170,12 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
+    - id: client-sharing
+      title: Sharing a set with the client
+      keywords: [client, share, outstanding]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Open a set and choose the **Client** tab. Select **Send to client** to share the set. **What's still open** lists requests that still need an answer.
 events: [file.updated, file.trashed, doc_tender.category_updated]
 notifications:
   - kind: client_submitted
@@ -292,3 +298,24 @@ settings:
     label: Days ahead the Discovery due widget covers
     type: int
     default: "14"
+  # Build 2 slices add their settings under their slice's line here (docs/build-slices.md),
+  # so slices built at the same time never edit the same lines.
+  # Slice A (matterbar) settings:
+
+  # Slice B (setpage) settings:
+
+  # Slice D (portal) settings:
+
+  # Slice E (review) settings:
+
+  # Slice G (response) settings:
+
+  # Slice H (production) settings:
+
+  # Slice I (received) settings:
+
+  # Slice J (hometab) settings:
+
+  # Slice K (setup) settings:
+
+  # Slice L (reminders) settings:
