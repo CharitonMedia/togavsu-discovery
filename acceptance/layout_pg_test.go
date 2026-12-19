@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -134,5 +135,61 @@ func TestAgentArrangesScreen(t *testing.T) {
 		if p.Hidden {
 			t.Fatalf("the reset to the standard layout left %s hidden", p.ID)
 		}
+	}
+}
+
+// Through the module's endpoints on the real core: a saved default comes back on a reset
+// with no setup named, a second setup with the same name is refused with 409 conflict,
+// and once the person has saved as many setups as the core allows, one more is refused
+// with 409 layout_limit.
+func TestAgentSetupDefaultAndLimit(t *testing.T) {
+	k := installed(t)
+	w := k.world()
+	staff := k.As(coretest.Staff)
+	tok := k.ctx(coretest.Staff, w.Matter)
+
+	type arrangement struct {
+		Panels []struct {
+			ID     string `json:"id"`
+			Hidden bool   `json:"hidden"`
+		} `json:"panels"`
+		Setups []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"setups"`
+		SetupLimit int `json:"setup_limit"`
+	}
+	hidden := func(a arrangement, id string) bool {
+		for _, p := range a.Panels {
+			if p.ID == id {
+				return p.Hidden
+			}
+		}
+		return false
+	}
+	var a arrangement
+	k.decode(k.want(k.doTok(staff, tok, "POST", "/api/layouts/home/panels/sets/hide", map[string]any{}), http.StatusOK), &a)
+	k.decode(k.want(k.doTok(staff, tok, "POST", "/api/layouts/home/setups", map[string]any{"name": "No list", "default": true}), http.StatusOK), &a)
+	k.decode(k.want(k.doTok(staff, tok, "POST", "/api/layouts/home/panels/sets/show", map[string]any{}), http.StatusOK), &a)
+	if hidden(a, "sets") {
+		t.Fatalf("show: %+v", a)
+	}
+	k.decode(k.want(k.doTok(staff, tok, "POST", "/api/layouts/home/reset", map[string]any{}), http.StatusOK), &a)
+	if !hidden(a, "sets") {
+		t.Fatalf("a reset with no setup named didn't open the saved default: %+v", a)
+	}
+	r := k.doTok(staff, tok, "POST", "/api/layouts/home/setups", map[string]any{"name": "No list"})
+	if r.Code != http.StatusConflict || !strings.Contains(r.Body, `"conflict"`) {
+		t.Fatalf("a second setup named No list: %d %s", r.Code, r.Body)
+	}
+	if a.SetupLimit < 1 {
+		t.Fatalf("no setup limit: %+v", a)
+	}
+	for i := len(a.Setups); i < a.SetupLimit; i++ {
+		k.want(k.doTok(staff, tok, "POST", "/api/layouts/home/setups", map[string]any{"name": "Setup " + strconv.Itoa(i)}), http.StatusOK)
+	}
+	r = k.doTok(staff, tok, "POST", "/api/layouts/home/setups", map[string]any{"name": "One too many"})
+	if r.Code != http.StatusConflict || !strings.Contains(r.Body, `"layout_limit"`) {
+		t.Fatalf("past the setup limit: %d %s", r.Code, r.Body)
 	}
 }

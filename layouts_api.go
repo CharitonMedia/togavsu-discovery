@@ -53,7 +53,15 @@ func (s *Server) layoutCall(w http.ResponseWriter, r *http.Request, call func(ct
 		s.fail(w, r, errLayoutUnavailable)
 		return
 	}
-	a, err := call(r.Context(), s.layoutClient(), contextToken(r), page)
+	c := s.layoutClient()
+	ctx := r.Context()
+	if key := r.Header.Get(idempotencyHeader); key != "" {
+		// The caller's Idempotency-Key goes to the core with the change, so a retried
+		// change is made once.
+		c.HTTP = withIdempotencyKey(c.HTTP)
+		ctx = context.WithValue(ctx, idempotencyKeyCtx{}, key)
+	}
+	a, err := call(ctx, c, contextToken(r), page)
 	if err != nil {
 		s.fail(w, r, layoutError(err))
 		return
@@ -67,12 +75,43 @@ func (s *Server) layoutCall(w http.ResponseWriter, r *http.Request, call func(ct
 	writeJSON(w, http.StatusOK, a)
 }
 
+// idempotencyHeader is the header an agent sends so a retried change runs once.
+const idempotencyHeader = "Idempotency-Key"
+
+type idempotencyKeyCtx struct{}
+
+// withIdempotencyKey is client with a transport that sends the request context's
+// Idempotency-Key to the core.
+func withIdempotencyKey(client *http.Client) *http.Client {
+	out := http.Client{}
+	if client != nil {
+		out = *client
+	}
+	base := out.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	out.Transport = idempotencyTransport{base: base}
+	return &out
+}
+
+type idempotencyTransport struct{ base http.RoundTripper }
+
+func (t idempotencyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if key, ok := req.Context().Value(idempotencyKeyCtx{}).(string); ok && key != "" {
+		req = req.Clone(req.Context())
+		req.Header.Set(idempotencyHeader, key)
+	}
+	return t.base.RoundTrip(req)
+}
+
 // errLayoutUnavailable is the answer when the module has no core address or token.
 var errLayoutUnavailable = errors.New("discovery: the core's layout API is not configured")
 
 // layoutError maps the core's refusal to the module's error shape: validation 422,
-// forbidden 403, not_found 404, layout_limit 409, unauthenticated 401. Anything else is
-// the core being unreachable.
+// forbidden and scope_denied 403, not_found 404, layout_limit, conflict (a setup name
+// already used) and idempotency_conflict 409, unauthenticated 401. Anything else is the
+// core being unreachable.
 func layoutError(err error) error {
 	code := modulekit.Code(err)
 	msg := layoutMessage(err, code)
@@ -85,6 +124,12 @@ func layoutError(err error) error {
 		return notFound()
 	case "layout_limit":
 		return &inputError{Status: http.StatusConflict, Code: "layout_limit", Msg: msg}
+	case "conflict":
+		return conflict(msg)
+	case "idempotency_conflict":
+		return &inputError{Status: http.StatusConflict, Code: "idempotency_conflict", Msg: msg}
+	case "scope_denied":
+		return &inputError{Status: http.StatusForbidden, Code: "scope_denied", Msg: msg}
 	case "unauthenticated":
 		return errNoViewer
 	}

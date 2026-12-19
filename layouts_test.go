@@ -516,6 +516,9 @@ func TestLayoutAgentErrors(t *testing.T) {
 		{http.StatusForbidden, "forbidden", http.StatusForbidden},
 		{http.StatusNotFound, "not_found", http.StatusNotFound},
 		{http.StatusConflict, "layout_limit", http.StatusConflict},
+		{http.StatusConflict, "conflict", http.StatusConflict},
+		{http.StatusConflict, "idempotency_conflict", http.StatusConflict},
+		{http.StatusForbidden, "scope_denied", http.StatusForbidden},
 		{http.StatusUnauthorized, "unauthenticated", http.StatusUnauthorized},
 		{http.StatusInternalServerError, "", http.StatusBadGateway},
 	} {
@@ -528,8 +531,11 @@ func TestLayoutAgentErrors(t *testing.T) {
 		if w.Code != tc.want || body["code"] == nil || body["message"] == nil {
 			t.Errorf("core %d %q: answered %d %s", tc.status, tc.code, w.Code, w.Body.String())
 		}
-		if tc.code == "layout_limit" && (body["code"] != "layout_limit" || body["message"] != "Refused for the test.") {
-			t.Errorf("layout_limit answered %s", w.Body.String())
+		switch tc.code {
+		case "layout_limit", "conflict", "idempotency_conflict", "scope_denied":
+			if body["code"] != tc.code || body["message"] != "Refused for the test." {
+				t.Errorf("%s answered %s", tc.code, w.Body.String())
+			}
 		}
 	}
 
