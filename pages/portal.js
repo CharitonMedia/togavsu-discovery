@@ -421,7 +421,7 @@
             send.submit();
           } else {
             sendButton.disabled = false;
-            sendStatus.textContent = 'Check the answers or files that could not save, then try sending again.';
+            sendStatus.textContent = 'Check any answers that could not save, and retry or remove failed uploads before sending.';
           }
         });
       });
@@ -510,6 +510,7 @@
 
   function upload(box, files) {
     var status = box.querySelector('[data-portal-upload-status]');
+    var failures = box.querySelector('[data-portal-upload-failures]');
     var list = Array.prototype.slice.call(files || []);
     if (!list.length) {
       return;
@@ -517,24 +518,53 @@
     var prior = pendingUploads.get(box) || Promise.resolve();
     var batch = prior.then(async function () {
       var failed = failedUploads.get(box) || new Map();
+      failures.textContent = '';
+      failures.hidden = true;
       var sent = 0;
       for (var i = 0; i < list.length; i++) {
         var file = list[i];
         // The picker creates a new File object when the client selects a failed file again.
         var key = JSON.stringify([file.name, file.size, file.lastModified, file.type]);
         status.textContent = 'Sending ' + file.name + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : '') + '\u2026';
+        var result;
         try {
-          var result = await sendFile(box, file);
-          failed.delete(key);
-          sent++;
-          listFile(box, result);
+          result = await sendFile(box, file);
         } catch (err) {
-          failed.set(key, file.name + ': ' + err.message);
+          failed.set(key, { name: file.name, message: err.message });
+          continue;
         }
+        failed.delete(key);
+        sent++;
+        listFile(box, result);
       }
       if (failed.size) {
         failedUploads.set(box, failed);
-        status.textContent = Array.from(failed.values()).join(' ') + ' Choose the files that failed to try again.';
+        status.textContent = 'Some files were not sent. Choose them again to retry, or remove them from this list.';
+        failed.forEach(function (failure, key) {
+          var item = document.createElement('li');
+          item.textContent = failure.name + ': ' + failure.message + ' ';
+          var remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'btn btn-secondary';
+          remove.textContent = 'Remove failed upload';
+          remove.setAttribute('aria-label', 'Remove failed upload: ' + failure.name);
+          remove.addEventListener('click', function () {
+            failed.delete(key);
+            var next = item.nextElementSibling || item.previousElementSibling;
+            item.remove();
+            if (next) {
+              next.querySelector('button').focus();
+            } else {
+              failedUploads.delete(box);
+              failures.hidden = true;
+              status.textContent = 'No failed uploads remaining.';
+              box.querySelector('input[data-portal-file]').focus();
+            }
+          });
+          item.appendChild(remove);
+          failures.appendChild(item);
+        });
+        failures.hidden = false;
       } else {
         failedUploads.delete(box);
         status.textContent = sent === 1 ? 'Sent 1 file.' : 'Sent ' + sent + ' files.';
