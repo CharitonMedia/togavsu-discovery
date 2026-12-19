@@ -1,0 +1,45 @@
+{{define "production-privilege"}}{{template "head" .}}
+{{$ctx := .Context}}{{$csrf := .CSRF}}
+{{with .Data}}
+{{template "production-links" .Links}}
+{{if .LogNumber}}{{template "notice" (dict "Tone" "info" "Title" (printf "The privilege log is Exhibit %s" .LogNumber) "Text" "Every entry below is on that one exhibit: claims on requests, files marked privileged and entries added here. It is served beside each production.")}}
+{{else if .Known}}{{template "notice" (dict "Tone" "info" "Title" "No exhibit number yet" "Text" "The log takes the next exhibit number with its first entry and keeps it.")}}
+{{else}}{{template "notice" (dict "Tone" "attention" "Title" "Set the client's position first" "Text" "The privilege log takes an exhibit number, and exhibit numbers depend on the client's side. Set the client position on the matter, then add entries.")}}{{end}}
+
+{{if .Known}}<section class="card production-privilege-add" aria-labelledby="production-privilege-add-title">
+<h2 id="production-privilege-add-title" class="card-title">Add an entry</h2>
+<form method="post" action="{{prefix}}/api/matters/{{.MatterID}}/privilege-log" class="production-privilege-form">
+{{template "ctx" $ctx}}
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<input type="hidden" name="_return" value="{{.Added}}">
+{{template "field" (dict "ID" "privilege-description" "Name" "description" "Label" "Description" "Help" "What the item is, without giving away what it says." "Value" "" "Required" true)}}
+{{template "field" (dict "ID" "privilege-basis" "Name" "basis" "Label" "Basis" "Help" "The privilege claimed, such as attorney-client or work product." "Value" "" "Required" true)}}
+{{if .Files}}<div class="field">
+<label for="privilege-file">File <span class="field-optional">(optional)</span></label>
+<select id="privilege-file" name="file_id">
+<option value="">No file</option>
+{{range .Files}}<option value="{{.ID}}">{{.Name}} ({{.Added}})</option>
+{{end}}</select>
+</div>{{end}}
+<button type="submit" class="btn btn-primary">Add to the privilege log</button>
+</form>
+</section>{{end}}
+
+<h2 class="section-title">Entries</h2>
+{{if .Entries}}<table class="table table-stack production-privilege-list">
+<caption class="sr">Privilege log entries, oldest first</caption>
+<thead><tr><th scope="col">Exhibit</th><th scope="col">From</th><th scope="col">Description</th><th scope="col">Basis</th><th scope="col">Date</th><th scope="col">Authors</th><th scope="col">Recipients</th></tr></thead>
+<tbody>
+{{range .Entries}}<tr>
+<td data-label="Exhibit">{{or .Number "Not numbered yet"}}</td>
+<td data-label="From">{{.Source}}</td>
+<td data-label="Description">{{.Description}}</td>
+<td data-label="Basis">{{.Basis}}</td>
+<td data-label="Date">{{or .Date "None"}}</td>
+<td data-label="Authors">{{or .Authors "None"}}</td>
+<td data-label="Recipients">{{or .Recipients "None"}}</td>
+</tr>
+{{end}}</tbody>
+</table>{{else}}{{template "empty" (dict "Title" "The privilege log is empty" "Body" "Add an entry above, claim privilege on a request during review, or mark a file privileged on a set's produced list.")}}{{end}}
+{{end}}
+{{template "foot" .}}{{end}}
