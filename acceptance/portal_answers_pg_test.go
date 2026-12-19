@@ -1,0 +1,257 @@
+package acceptance
+
+import (
+	"html"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
+)
+
+// portalForm reads the hidden fields of one request's answer form on the client page,
+// the way a browser posts it.
+func portalForm(t *testing.T, page, qid string) url.Values {
+	t.Helper()
+	i := strings.Index(page, "/questions/"+qid+"/autosave")
+	if i < 0 {
+		t.Fatalf("no answer form for %s", qid)
+	}
+	form := page[i:]
+	form = form[:strings.Index(form, "</form>")]
+	fields := url.Values{}
+	for _, m := range regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`).FindAllStringSubmatch(form, -1) {
+		fields.Add(m[1], html.UnescapeString(m[2]))
+	}
+	if fields.Get("csrf") == "" || fields.Get("context") == "" {
+		t.Fatalf("the answer form lacks its csrf or context: %v", fields)
+	}
+	return fields
+}
+
+func (k *kit) questionIDs(matter, setID string) []string {
+	k.t.Helper()
+	var ids []string
+	for _, q := range k.getSet(coretest.Attorney, matter, setID)["questions"].([]any) {
+		ids = append(ids, str(q.(map[string]any)["id"]))
+	}
+	return ids
+}
+
+// MOD-DSC-25 A client answers Not applicable with a reason, uploads three files to one
+// request, and the receipt lists them with times. The page's whole-form autosave is the
+// kit's shape; an unchanged save writes no history row and a changed one writes one.
+func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
+	k := installed(t)
+	matter, setID, first := k.readyRogSet()
+	ids := k.questionIDs(matter, setID)
+	if len(ids) < 2 {
+		t.Fatalf("need two questions, have %d", len(ids))
+	}
+	second := ids[1]
+	k.shareWithClient(matter, setID)
+	tok := k.ctx(coretest.ClientRole, matter)
+	page := k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
+	if !strings.Contains(page, "This does not apply to me") || !strings.Contains(page, `capture="environment"`) || !strings.Contains(page, "Ask your attorney") {
+		t.Fatal("the client page lacks Not applicable, the camera upload or Ask your attorney")
+	}
+	fields := portalForm(t, page, first)
+	post := func(f url.Values) coretest.Resp {
+		return k.Client.Do("POST", at("/api/sets/"+setID+"/questions/"+first+"/autosave", tok), f, "X-CSRF-Token", "")
+	}
+	history := func(qid string) int {
+		return k.moduleCount(`SELECT COUNT(*) FROM answer_history WHERE question_id = $1`, qid)
+	}
+
+	// Not applicable needs a reason.
+	f := url.Values{}
+	for key, v := range fields {
+		f[key] = v
+	}
+	f.Del("_return")
+	f.Set("answer", "")
+	f.Set("not_applicable", "true")
+	f.Set("not_applicable_reason", " ")
+	if r := post(f); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("not applicable without a reason: %d %s", r.Code, r.Body)
+	}
+	if history(first) != 0 {
+		t.Fatal("a refused save wrote history")
+	}
+	f.Set("not_applicable_reason", "Nobody helped me answer.")
+	r := k.want(post(f), http.StatusOK)
+	var out map[string]any
+	k.decode(r, &out)
+	if out["not_applicable"] != true || str(out["status"]) != "done" || str(out["validation_status"]) != "pass" || str(out["saved_at"]) == "" {
+		t.Fatalf("not applicable save: %s", r.Body)
+	}
+	if history(first) != 1 {
+		t.Fatalf("history rows %d, want 1", history(first))
+	}
+	// The same form again changes nothing and writes no row.
+	k.want(post(f), http.StatusOK)
+	if history(first) != 1 {
+		t.Fatal("an unchanged autosave wrote history")
+	}
+	if k.moduleCount(`SELECT COUNT(*) FROM answer_history WHERE question_id = $1 AND not_applicable_reason = 'Nobody helped me answer.'`, first) != 1 {
+		t.Fatal("the history row lacks the reason")
+	}
+	// Without JavaScript the form comes back to the request on the page.
+	withReturn := url.Values{}
+	for key, v := range f {
+		withReturn[key] = v
+	}
+	withReturn.Set("_return", fields.Get("_return"))
+	back := k.Client.Do("POST", at("/api/sets/"+setID+"/questions/"+first+"/autosave", tok), withReturn, "X-CSRF-Token", "")
+	if back.Code != http.StatusSeeOther {
+		t.Fatalf("form post: %d %s", back.Code, back.Body)
+	}
+
+	// Three statements for one request.
+	names := []string{"statement-jan.pdf", "statement-feb.pdf", "statement-mar.pdf"}
+	for _, n := range names {
+		r := k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/files", matter,
+			&form{fileName: n, data: []byte("%PDF-1.4 synthetic " + n)}), http.StatusCreated)
+		var up map[string]any
+		k.decode(r, &up)
+		if _, err := time.Parse(time.RFC3339, str(up["uploaded_at"])); err != nil {
+			t.Fatalf("upload has no time: %s", r.Body)
+		}
+	}
+	if n := k.moduleCount(`SELECT COUNT(*) FROM client_uploads WHERE question_id = $1 AND NOT supplement`, second); n != 3 {
+		t.Fatalf("client_uploads lists %d files, want 3", n)
+	}
+	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
+	for _, n := range names {
+		if !strings.Contains(page, n) {
+			t.Errorf("the page doesn't list %s", n)
+		}
+	}
+	if !strings.Contains(page, `data-portal-time="full"`) {
+		t.Error("the page lists files without times")
+	}
+
+	// The firm sees the reason, and the answer check counts it as answered.
+	var view struct {
+		Questions []map[string]any `json:"questions"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", "/api/sets/"+setID+"/client", matter, nil), http.StatusOK), &view)
+	if view.Questions[0]["not_applicable"] != true || str(view.Questions[0]["not_applicable_reason"]) != "Nobody helped me answer." {
+		t.Fatalf("client view: %#v", view.Questions[0])
+	}
+	if ups, _ := view.Questions[1]["uploads"].([]any); len(ups) != 3 {
+		t.Fatalf("uploads on the second question: %#v", view.Questions[1]["uploads"])
+	}
+
+	// Send: the form comes back on the receipt.
+	sendFields := url.Values{"context": {tok}, "csrf": {fields.Get("csrf")}, "_return": {"/client/sets/" + setID + "/receipt"}}
+	sent := k.Client.Do("POST", at("/api/sets/"+setID+"/submit", tok), sendFields, "X-CSRF-Token", "")
+	if sent.Code != http.StatusSeeOther {
+		t.Fatalf("send: %d %s", sent.Code, sent.Body)
+	}
+	var rec struct {
+		Submitted   bool   `json:"submitted"`
+		SubmittedAt string `json:"submitted_at"`
+		Requests    []struct {
+			QuestionID          string `json:"question_id"`
+			NotApplicable       bool   `json:"not_applicable"`
+			NotApplicableReason string `json:"not_applicable_reason"`
+			Files               []struct {
+				Name       string `json:"name"`
+				UploadedAt string `json:"uploaded_at"`
+			} `json:"files"`
+		} `json:"requests"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", "/api/sets/"+setID+"/receipt", matter, nil), http.StatusOK), &rec)
+	if !rec.Submitted || rec.SubmittedAt == "" || len(rec.Requests) < 2 {
+		t.Fatalf("receipt: %+v", rec)
+	}
+	if !rec.Requests[0].NotApplicable || rec.Requests[0].NotApplicableReason != "Nobody helped me answer." {
+		t.Fatalf("receipt first request: %+v", rec.Requests[0])
+	}
+	if len(rec.Requests[1].Files) != 3 {
+		t.Fatalf("receipt files: %+v", rec.Requests[1].Files)
+	}
+	for i, f := range rec.Requests[1].Files {
+		if f.Name != names[i] {
+			t.Errorf("receipt file %d is %q, want %q", i, f.Name, names[i])
+		}
+		if _, err := time.Parse(time.RFC3339, f.UploadedAt); err != nil {
+			t.Errorf("receipt file %s has no time: %q", f.Name, f.UploadedAt)
+		}
+	}
+	receipt := k.want(k.Client.Do("GET", at("/client/sets/"+setID+"/receipt", tok), nil), http.StatusOK).Body
+	for _, want := range append(names, "Nobody helped me answer.", "Print this receipt", `class="portal receipt`, "data-text-size-control") {
+		if !strings.Contains(receipt, want) {
+			t.Errorf("the receipt page lacks %q", want)
+		}
+	}
+	exported := k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/export", matter, nil), http.StatusCreated)
+	var export map[string]any
+	k.decode(exported, &export)
+	if response := docxText(k.downloadFile(coretest.Attorney, str(export["file_id"]))); !strings.Contains(response, "Not applicable: Nobody helped me answer.") {
+		t.Fatalf("the response omitted the not-applicable reason: %s", response)
+	}
+	// Sent answers are locked (MOD-DSC-08) for the new endpoints too.
+	if r := post(f); r.Code != http.StatusConflict {
+		t.Fatalf("autosave after send: %d %s", r.Code, r.Body)
+	}
+	if r := k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+first+"/not-applicable", matter, map[string]any{"not_applicable": false}); r.Code != http.StatusConflict {
+		t.Fatalf("not applicable after send: %d %s", r.Code, r.Body)
+	}
+
+	// Supplement after service keeps working, and its upload lists as sent after the answers.
+	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/serve", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/files?supplement=1", matter,
+		&form{fileName: "statement-apr.pdf", data: []byte("%PDF-1.4 april")}), http.StatusCreated)
+	if k.moduleCount(`SELECT COUNT(*) FROM client_uploads WHERE question_id = $1 AND supplement`, second) != 1 {
+		t.Fatal("the supplement upload isn't listed")
+	}
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, map[string]any{"question_id": second, "answer_text": "April too."}), http.StatusCreated)
+	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
+	if !strings.Contains(page, "statement-apr.pdf") || !strings.Contains(page, "April too.") || !strings.Contains(page, "Add something new to this answer") {
+		t.Fatal("the page after service lacks the supplement or its upload")
+	}
+}
+
+// A client's agent marks a request not applicable and clears it with JSON; typing an
+// answer through build 1's endpoint clears the mark.
+func TestPortalNotApplicableJSON(t *testing.T) {
+	k := installed(t)
+	matter, setID, qid := k.readyRogSet()
+	k.shareWithClient(matter, setID)
+	na := "/api/sets/" + setID + "/questions/" + qid + "/not-applicable"
+	if r := k.do(coretest.ClientRole, "PUT", na, matter, map[string]any{"not_applicable": true}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("no reason: %d %s", r.Code, r.Body)
+	}
+	k.want(k.do(coretest.ClientRole, "PUT", na, matter, map[string]any{"not_applicable": true, "reason": "I never had one."}), http.StatusOK)
+	if k.moduleCount(`SELECT COUNT(*) FROM questions WHERE id = $1 AND not_applicable_reason = 'I never had one.' AND validation_status = 'pass'`, qid) != 1 {
+		t.Fatal("not applicable did not pass the answer check")
+	}
+	// The kit's JSON autosave shape works too.
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+qid+"/autosave", matter, map[string]any{
+		"answers": map[string]any{"not_applicable_reason": map[string]any{"value": "I never had one, ever."}}}), http.StatusOK)
+	if k.moduleCount(`SELECT COUNT(*) FROM questions WHERE id = $1 AND not_applicable_reason = 'I never had one, ever.'`, qid) != 1 {
+		t.Fatal("the kit autosave shape did not save the reason")
+	}
+	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter, map[string]any{"answer": "Avery Sample, 1 Test Way, Testville MO 65001, 555-0100, owner"}), http.StatusOK)
+	if k.moduleCount(`SELECT COUNT(*) FROM questions WHERE id = $1 AND not_applicable_reason IS NULL`, qid) != 1 {
+		t.Fatal("a typed answer kept the not applicable mark")
+	}
+	var list struct {
+		Data []map[string]any `json:"data"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", "/api/client/sets", matter, nil), http.StatusOK), &list)
+	if len(list.Data) != 1 || str(list.Data[0]["id"]) != setID {
+		t.Fatalf("client sets: %#v", list.Data)
+	}
+	sets := k.want(k.do(coretest.ClientRole, "GET", "/client/sets", matter, nil), http.StatusOK).Body
+	if !strings.Contains(sets, "/client/sets/"+setID) || !strings.Contains(sets, "data-text-size-control") {
+		t.Fatal("the client's list doesn't link the shared set")
+	}
+	// Staff and attorneys reach the same endpoints (MOD-DSC-34).
+	k.want(k.do(coretest.Staff, "GET", "/api/sets/"+setID+"/receipt", matter, nil), http.StatusOK)
+}

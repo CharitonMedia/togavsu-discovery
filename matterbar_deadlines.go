@@ -477,7 +477,7 @@ type deadlinesView struct {
 	Rules         map[string]int   `json:"rules"`
 }
 
-func stamp(t sql.NullTime) string {
+func nullStamp(t sql.NullTime) string {
 	if !t.Valid {
 		return ""
 	}
@@ -489,7 +489,7 @@ func (s *Server) deadlinesView(ctx context.Context, d setDeadlineRow) deadlinesV
 	in := d.input()
 	res := calcDeadlines(in, r)
 	v := deadlinesView{SetID: d.SetID, Received: dateText(in.Received), Served: dateText(in.Served), ServiceMethod: d.Method,
-		Basis: res.Basis, NeedsPick: d.NeedsPick, PickedBy: d.PickedBy.String, PickedAt: stamp(d.PickedAt),
+		Basis: res.Basis, NeedsPick: d.NeedsPick, PickedBy: d.PickedBy.String, PickedAt: nullStamp(d.PickedAt),
 		Rules: map[string]int{"response_days": r.ResponseDays, "mail_service_days": r.MailDays, "client_lead_days": r.LeadDays}}
 	if res.Basis == "" || res.BasisDate.IsZero() {
 		v.Basis = d.Basis
@@ -506,9 +506,9 @@ func (s *Server) deadlinesView(ctx context.Context, d setDeadlineRow) deadlinesV
 			FirmDue: dateText(firm), Client: dateText(clientDueFrom(firm, r)), Current: o.basis == res.Basis})
 	}
 	v.Firm = deadlineSide{Due: dateText(nullDate(d.Due)), Calculated: dateText(nullDate(d.FirmCalculated)), Overridden: d.FirmOverride.Valid,
-		OverrideBy: d.FirmOverrideBy.String, OverrideAt: stamp(d.FirmOverrideAt), CoreDeadline: d.DeadlineID.String}
+		OverrideBy: d.FirmOverrideBy.String, OverrideAt: nullStamp(d.FirmOverrideAt), CoreDeadline: d.DeadlineID.String}
 	v.Client = deadlineSide{Due: dateText(nullDate(d.ClientDue)), Calculated: dateText(nullDate(d.ClientCalculated)), Overridden: d.ClientOverride.Valid,
-		OverrideBy: d.ClientOverrideBy.String, OverrideAt: stamp(d.ClientOverrideAt), CoreDeadline: d.ClientDeadlineID.String}
+		OverrideBy: d.ClientOverrideBy.String, OverrideAt: nullStamp(d.ClientOverrideAt), CoreDeadline: d.ClientDeadlineID.String}
 	return v
 }
 
