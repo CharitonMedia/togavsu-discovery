@@ -1,0 +1,64 @@
+{{/* setup-caption-preview: caption. The caption as a page shows it, in its layout. */}}
+{{define "setup-caption-preview"}}<div class="setup-caption setup-caption-{{.Layout}}">
+{{if .Heading}}<div class="setup-caption-heading">{{range .Heading}}<p>{{.}}</p>{{end}}</div>{{end}}
+<div class="setup-caption-body">
+<div class="setup-caption-parties">{{range .Left}}<p>{{if .}}{{.}}{{else}}<span class="sr">blank line</span>{{end}}</p>{{end}}</div>
+<div class="setup-caption-case"><p>{{.CaseLine}}</p></div>
+</div>
+</div>{{end}}
+
+{{define "setup-caption"}}{{template "head" .}}
+{{with .Data}}{{$d := .}}
+<p class="back-link"><a href="{{.Back}}">Back to the setup checklist</a></p>
+{{template "setup-readonly" .}}
+{{if not .Settings.Saved}}{{template "notice" (dict "Tone" "attention" "Text" "No layout saved yet. Captions use the box layout until an admin saves one.")}}{{end}}
+<section class="card" aria-labelledby="setup-caption-preview-title">
+<header class="card-head">
+<h2 id="setup-caption-preview-title" class="card-title">Preview</h2>
+<p class="card-sub">{{if .MatterName}}{{.MatterName}}. Layout: {{.ShownName}}.{{else}}Open a matter you can see to preview its caption.{{end}}</p>
+</header>
+<form method="get" action="{{prefix}}/admin/setup/caption" class="setup-pick">
+{{template "ctx" $.Context}}
+<div class="field">
+<label for="caption-matter">Matter</label>
+<select id="caption-matter" name="matter_id">
+{{range .Matters}}<option value="{{.ID}}"{{if .Current}} selected{{end}}>{{.Label}}</option>
+{{end}}</select>
+</div>
+<div class="field">
+<label for="caption-layout-view">Layout to preview</label>
+<select id="caption-layout-view" name="layout">
+{{range .Layouts}}<option value="{{.Key}}"{{if eq .Key $d.Shown.Layout}} selected{{end}}>{{.Name}}</option>
+{{end}}</select>
+</div>
+<button type="submit" class="btn btn-secondary">Show the preview</button>
+</form>
+{{with .Preview}}{{template "setup-caption-preview" .}}{{else}}{{template "empty" (dict "Title" "No matter to preview" "Body" "Once the firm has a matter with a court, case number and parties, its caption shows here.")}}{{end}}
+</section>
+{{if .CanEdit}}<section class="card form-card" aria-labelledby="setup-caption-save-title">
+<h2 id="setup-caption-save-title" class="card-title">The firm's caption</h2>
+<form method="post" action="{{prefix}}/api/setup/caption">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/caption?message=Caption+layout+saved">
+<fieldset class="choice-list">
+<legend>Layout</legend>
+{{range .Layouts}}<label class="choice"><input type="radio" name="layout" value="{{.Key}}"{{if eq .Key $d.Settings.Layout}} checked{{end}} required>
+<span class="choice-text"><span class="choice-name">{{.Name}}</span><span class="choice-meta">{{.About}}</span></span></label>
+{{end}}</fieldset>
+{{template "field" (dict "ID" "caption-heading" "Name" "heading" "Label" "Court heading" "Help" "The line above the parties. Use {{court}} and {{county}} for the matter's court and county. Leave it empty for the court alone." "Value" .Settings.Heading "Optional" true)}}
+{{template "field" (dict "ID" "caption-case-label" "Name" "case_label" "Label" "Case number label" "Help" "The words before the case number." "Value" .Settings.CaseLabel "Optional" true)}}
+<fieldset class="choice-list">
+<legend>Party names</legend>
+<label class="choice"><input type="radio" name="upper_names" value="true"{{if .Settings.UpperNames}} checked{{end}}><span class="choice-text"><span class="choice-name">In capitals</span></span></label>
+<label class="choice"><input type="radio" name="upper_names" value="false"{{if not .Settings.UpperNames}} checked{{end}}><span class="choice-text"><span class="choice-name">As entered on the contact</span></span></label>
+</fieldset>
+<button type="submit" class="btn btn-primary">Save the caption</button>
+</form>
+</section>{{end}}
+<section class="card" aria-labelledby="setup-caption-field-title">
+<h2 id="setup-caption-field-title" class="card-title">Using it in a template</h2>
+<p>Put {{"{{caption}}"}} on a line by itself in a DOCX template, and Discovery puts the caption there in this layout.</p>
+</section>
+{{end}}
+{{template "foot" .}}{{end}}

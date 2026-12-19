@@ -415,7 +415,7 @@ var navPlan = []struct {
 	{Key: "productions", Label: "Productions", Path: "/productions"},
 	{Key: "exhibits", Label: "Exhibits", Path: "/exhibits"},
 	{Key: "privilege", Label: "Privilege log", Path: "/privilege-log"},
-	{Key: "setup", Label: "Setup", Path: "/admin/library", Firmwide: true},
+	{Key: "setup", Label: "Setup", Path: "/admin/setup", Firmwide: true},
 }
 
 // pageRoute finds the registered GET page route at p.

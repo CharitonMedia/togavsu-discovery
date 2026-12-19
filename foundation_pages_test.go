@@ -184,13 +184,23 @@ func TestShells(t *testing.T) {
 		t.Error("an admin doesn't see Setup")
 	}
 	staff := (&Server{}).nav(viewer{Roles: []string{"staff"}}, "x", "", "sets")
+	staffSetup := false
 	for _, it := range staff {
-		if it.Key == "setup" {
-			t.Error("staff see Setup, an admin-only page")
+		staffSetup = staffSetup || it.Key == "setup"
+		// Staff see the setup checklist read-only (PRD-2 MOD-DSC-34: only settings refuse
+		// staff); the admin-only pages never show in their navigation.
+		if it.Key == "setup" && !strings.Contains(it.Href, "/admin/setup?") {
+			t.Errorf("staff Setup goes to %q, not the read-only checklist", it.Href)
+		}
+		if strings.Contains(it.Href, "/admin/library") {
+			t.Error("staff see the admin-only objection library page")
 		}
 		if it.Href == "" || !strings.Contains(it.Href, "context=x") {
 			t.Errorf("nav %s has no context link: %q", it.Key, it.Href)
 		}
+	}
+	if !staffSetup {
+		t.Error("staff don't see the setup checklist")
 	}
 	inMatter := (&Server{}).nav(viewer{Roles: []string{"staff"}}, "x", "m1", "sets")
 	if len(inMatter) == zero || !strings.Contains(inMatter[zero].Href, "/matter?") || !strings.Contains(inMatter[zero].Href, "matter_id=m1") {

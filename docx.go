@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"html"
+	"regexp"
 	"strings"
 )
 
@@ -79,11 +81,12 @@ func docxPlainText(docx []byte) string {
 		raw := buf.String()
 		var out strings.Builder
 		for {
-			i := strings.Index(raw, "<w:t")
-			if i < zero {
+			// A text run is <w:t> or <w:t ...>, never <w:tbl>, <w:tc> or <w:tr>.
+			i := textOpenRE.FindStringIndex(raw)
+			if i == nil {
 				break
 			}
-			raw = raw[i:]
+			raw = raw[i[zero]:]
 			gt := strings.Index(raw, ">")
 			if gt < zero {
 				break
@@ -102,11 +105,8 @@ func docxPlainText(docx []byte) string {
 	return ""
 }
 
-func xmlUnescape(s string) string {
-	s = strings.ReplaceAll(s, "&lt;", "<")
-	s = strings.ReplaceAll(s, "&gt;", ">")
-	s = strings.ReplaceAll(s, "&quot;", `"`)
-	s = strings.ReplaceAll(s, "&apos;", "'")
-	s = strings.ReplaceAll(s, "&amp;", "&")
-	return s
-}
+var textOpenRE = regexp.MustCompile(`<w:t[ >]`)
+
+// xmlUnescape reads XML text: the named entities and numeric references (&#39;, &#xA;)
+// that xml.EscapeText writes.
+func xmlUnescape(s string) string { return html.UnescapeString(s) }
