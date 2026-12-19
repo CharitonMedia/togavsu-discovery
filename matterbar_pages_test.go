@@ -81,7 +81,16 @@ func TestMatterbarPagesDraw(t *testing.T) {
 // Overdue in red when past, the flags show, and the ROGs / RFP menu lists every type and
 // Open discovery.
 func TestInfoBarDraws(t *testing.T) {
+	// Draw the bar as it is before slice K2's /checklists page is registered.
+	saved := routeGroups
+	routeGroups = nil
+	for _, g := range saved {
+		if g.Name != "checklists" {
+			routeGroups = append(routeGroups, g)
+		}
+	}
 	sp := matterbarPages(t)
+	routeGroups = saved
 	page := drawPage(t, "matterbar-bar", sp["matterbar-bar"])
 	for _, want := range []string{
 		`<progress max="3" value="1"`, "1 of 3",
@@ -102,11 +111,10 @@ func TestInfoBarDraws(t *testing.T) {
 	if !strings.Contains(empty, "No open sets") || !strings.Contains(empty, "ROGs / RFP") {
 		t.Error("an empty info bar should say so and still offer the menu")
 	}
-	// The menu shows Firm checklists once a group registers /checklists.
-	registerRoutes("matterbar-test-checklists", func(*Server) []route {
-		return []route{{Method: "GET", Path: "/checklists", Summary: "test", Page: true}}
-	})
-	defer func() { routeGroups = routeGroups[:len(routeGroups)-1] }()
+	// The menu shows Firm checklists once slice K2 registers /checklists.
+	if _, ok := (&Server{}).pageRoute("/checklists"); !ok {
+		t.Fatal("slice K2 should register /checklists")
+	}
 	menu := (&Server{}).barMenu(viewer{Roles: []string{"staff"}}, "x", "m1")
 	if menu[len(menu)-2].Label != "Firm checklists" || !strings.Contains(menu[len(menu)-2].Href, "/checklists?") || !strings.Contains(menu[len(menu)-2].Href, "matter_id=m1") {
 		t.Errorf("menu with checklists: %+v", menu)

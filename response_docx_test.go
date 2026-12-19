@@ -30,7 +30,9 @@ func responseTestServer(t *testing.T, extra string) (*Server, *sql.DB) {
 	if _, err := db.Exec(`
 CREATE TABLE privilege_entries (id TEXT PRIMARY KEY, set_id TEXT, question_id TEXT, description TEXT, basis TEXT, created_at TIMESTAMPTZ);
 CREATE TABLE questions (id TEXT PRIMARY KEY, set_id TEXT, number TEXT, sort_order INT, client_answer_files JSONB NOT NULL DEFAULT '[]'` + extra + `);
-CREATE TABLE firm_answers (id TEXT PRIMARY KEY, question_id TEXT, version_number INT, answer_text TEXT, authored_by TEXT, created_at TIMESTAMPTZ)`); err != nil {
+CREATE TABLE firm_answers (id TEXT PRIMARY KEY, question_id TEXT, version_number INT, answer_text TEXT, authored_by TEXT, created_at TIMESTAMPTZ);
+CREATE TABLE sets (id TEXT PRIMARY KEY, no_objections BOOLEAN NOT NULL DEFAULT false);
+INSERT INTO sets VALUES ('s1', false)`); err != nil {
 		t.Fatal(err)
 	}
 	return s, db
@@ -160,18 +162,17 @@ INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q9','s1','9',9)`
 	}
 }
 
-// When another slice's columns exist, the export honors them: no objection text on a set
-// answered without objections, and "Not applicable:" with the client's reason.
-func TestResponseHonorsOptionalColumns(t *testing.T) {
-	s, db := responseTestServer(t, ", not_applicable BOOLEAN NOT NULL DEFAULT false, not_applicable_reason TEXT NOT NULL DEFAULT ''")
-	if _, err := db.Exec(`CREATE TABLE sets (id TEXT PRIMARY KEY, no_objections BOOLEAN NOT NULL DEFAULT false);
-INSERT INTO sets VALUES ('s1', true);
-INSERT INTO questions (id, set_id, number, sort_order, not_applicable, not_applicable_reason) VALUES ('q3','s1','3 to 5',3,true,'Nothing happened then.')`); err != nil {
+// The response honors slice B's No objections needed switch and prints slice D's Not
+// applicable reason; with the switch off and no reason the export is as before.
+func TestResponseHonorsNoObjectionsAndNotApplicable(t *testing.T) {
+	s, db := responseTestServer(t, "")
+	if _, err := db.Exec(`UPDATE sets SET no_objections = true WHERE id = 's1'`); err != nil {
 		t.Fatal(err)
 	}
 	set := sampleSet
 	set.Questions = append([]questionRow(nil), sampleSet.Questions...)
 	set.Questions[2].ClientAnswer = ""
+	set.Questions[2].NotApplicableReason = "Nothing happened then."
 	body, err := s.buildResponseDOCX(context.Background(), "", set, sampleMatter, "Petitioner", false)
 	if err != nil {
 		t.Fatal(err)
@@ -184,14 +185,14 @@ INSERT INTO questions (id, set_id, number, sort_order, not_applicable, not_appli
 		t.Fatalf("no Not applicable line:\n%s", text)
 	}
 
-	// Without the columns the export is the same as before.
+	// With the switch off and no reason the export is the same as before.
 	plain, _ := responseTestServer(t, "")
 	body, err = plain.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if text := docxPlainText(body); !strings.Contains(text, "overly broad") || strings.Contains(text, "Not applicable") {
-		t.Fatalf("export changed without the columns:\n%s", text)
+		t.Fatalf("export changed with the switch off:\n%s", text)
 	}
 }
 

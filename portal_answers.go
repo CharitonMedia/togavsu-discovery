@@ -192,25 +192,25 @@ func objectionReason(text string) string {
 	return strings.Join(out, " ")
 }
 
-// Due dates. The client's due date is a separate deadline (slice A). Until slice A stores
-// it, portalClientDue is empty and the client pages use the set's firm due date.
+// Due dates. The client's due date is slice A's second deadline, "Client answers due".
+// A set without one (answers received, a checklist) counts from the firm due date.
 
-// portalClientDue is the set's client due date (YYYY-MM-DD), or "" until slice A adds it.
-func portalClientDue(set setRow) string {
-	_ = set
-	return ""
+// portalClientDue is the set's client due date (YYYY-MM-DD), or "" when it has none.
+func (s *Server) portalClientDue(ctx context.Context, set setRow) (string, error) {
+	return s.clientDueDate(ctx, set.ID)
 }
 
 // portalDue is the date the client pages count from: the client due date, else the
 // set's firm due date.
-func portalDue(set setRow) string {
-	if d := portalClientDue(set); d != "" {
-		return d
+func (s *Server) portalDue(ctx context.Context, set setRow) (string, error) {
+	d, err := s.portalClientDue(ctx, set)
+	if err != nil || d != "" {
+		return d, err
 	}
 	if set.ResponseDeadline.Valid {
-		return set.ResponseDeadline.Time.Format(time.DateOnly)
+		return set.ResponseDeadline.Time.Format(time.DateOnly), nil
 	}
-	return ""
+	return "", nil
 }
 
 // Autosave.

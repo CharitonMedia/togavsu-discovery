@@ -8,14 +8,6 @@ import (
 	"time"
 )
 
-// Columns other slices add. Discovery reads each only once it exists, so this slice
-// builds before them: slice D marks a request not applicable, slice A gives a set the
-// client's due date.
-const (
-	notApplicableColumn = "not_applicable_reason"
-	clientDueColumn     = "client_due_date"
-)
-
 // itemAnswer is what the open-items check reads for one request.
 type itemAnswer struct {
 	Q             questionRow
@@ -57,28 +49,13 @@ func shortLine(text string) string {
 	return text
 }
 
-// hasColumn reports whether a column exists in the module's schema.
-func (s *Server) hasColumn(ctx context.Context, table, column string) (bool, error) {
-	var ok bool
-	err := s.c.DB.QueryRowContext(ctx, `
-SELECT EXISTS (SELECT 1 FROM information_schema.columns
-                WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2)`, table, column).Scan(&ok)
-	return ok, err
-}
-
 // openItemsFor reads a set's requests and returns the open ones.
 func (s *Server) openItemsFor(ctx context.Context, setID string) ([]openItem, error) {
-	na, err := s.hasColumn(ctx, "questions", notApplicableColumn)
-	if err != nil {
-		return nil, err
-	}
-	naExpr := "false"
-	if na {
-		naExpr = "btrim(COALESCE(" + notApplicableColumn + ", '')) <> ''"
-	}
+	// A request the client marked Not applicable (slice D) has its reason set.
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT id, number, item_type, exact_text, plain_text, client_answer,
-       jsonb_array_length(COALESCE(client_answer_files, '[]'::jsonb)), `+naExpr+`
+       jsonb_array_length(COALESCE(client_answer_files, '[]'::jsonb)),
+       btrim(COALESCE(not_applicable_reason, '')) <> ''
   FROM questions WHERE set_id = $1 ORDER BY sort_order, number`, setID)
 	if err != nil {
 		return nil, err
@@ -98,15 +75,16 @@ SELECT id, number, item_type, exact_text, plain_text, client_answer,
 	return openItems(items), nil
 }
 
-// clientDueDate is the set's client due date (YYYY-MM-DD) once slice A stores it, and
-// "" until then or when the set has none.
+// clientDueDate is the set's client due date (YYYY-MM-DD) from slice A's deadlines: the
+// staff override when there is one, else the calculated date. It is "" for a set with no
+// client deadline, such as answers received or a checklist set.
 func (s *Server) clientDueDate(ctx context.Context, setID string) (string, error) {
-	ok, err := s.hasColumn(ctx, "set_deadlines", clientDueColumn)
-	if err != nil || !ok {
-		return "", err
-	}
 	var d sql.NullTime
-	if err := s.c.DB.QueryRowContext(ctx, `SELECT `+clientDueColumn+` FROM set_deadlines WHERE set_id = $1`, setID).Scan(&d); err != nil {
+	err := s.c.DB.QueryRowContext(ctx, `SELECT client_due_date FROM set_deadlines WHERE set_id = $1`, setID).Scan(&d)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
 		return "", err
 	}
 	if !d.Valid {

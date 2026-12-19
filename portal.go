@@ -280,7 +280,11 @@ func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, s
 	if set.SubmittedAt.Valid {
 		pv.SubmittedAt = stamp(set.SubmittedAt.Time, loc)
 	}
-	pv.Due = newDeadline(portalDue(set), now)
+	due, err := s.portalDue(ctx, set)
+	if err != nil {
+		return portalView{}, err
+	}
+	pv.Due = newDeadline(due, now)
 	if pv.Submitted {
 		pv.Due.Overdue = false
 	}

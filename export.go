@@ -269,8 +269,15 @@ func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum str
 	for _, c := range claims {
 		claimed[c.QuestionID] = true
 	}
-	noObjections := s.responseNoObjections(ctx, set.ID)
-	notApplicable := s.notApplicable(ctx, set.ID)
+	// No objections needed (slice B's switch): no objection text goes into the response.
+	noObjections := false
+	if set.ID != "" {
+		on, err := s.noObjections(ctx, set.ID)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, err
+		}
+		noObjections = on
+	}
 	if role == "" {
 		role = "the responding party"
 	}
@@ -283,8 +290,9 @@ func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum str
 		}
 		it.Answer, it.Source = s.latestFirmAnswer(ctx, q.ID), "firm"
 		if strings.TrimSpace(it.Answer) == "" {
-			if reason, ok := notApplicable[q.ID]; ok {
-				it.Answer, it.Source = strings.TrimSpace("Not applicable: "+strings.TrimSpace(reason)), "not_applicable"
+			// A request the client marked Not applicable (slice D) prints its reason.
+			if reason := strings.TrimSpace(q.NotApplicableReason); reason != "" {
+				it.Answer, it.Source = "Not applicable: "+reason, "not_applicable"
 			} else {
 				it.Answer, it.Source = q.ClientAnswer, "client"
 			}
