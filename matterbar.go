@@ -338,11 +338,16 @@ func (s *Server) barMenu(v viewer, ctxTok, matterID string) []barItem {
 	return append(out, barItem{Label: "Open discovery", Href: pageLink(ctxTok, "/matter", "matter_id", matterID)})
 }
 
+type barDateState struct {
+	HasDeadlines bool
+	NeedsPick    bool
+}
+
 // openSetsForBar is the matter's sets still being worked on (not served, not checked),
 // soonest deadline first, with whether each asks staff to pick a service date.
-func (s *Server) openSetsForBar(ctx context.Context, matterID string) ([]setListItem, map[string]bool, error) {
+func (s *Server) openSetsForBar(ctx context.Context, matterID string) ([]setListItem, map[string]barDateState, error) {
 	rows, err := s.c.DB.QueryContext(ctx, `
-SELECT s.id, s.title, s.status, COALESCE(to_char(s.response_deadline, 'YYYY-MM-DD'), ''), s.matter_id, COALESCE(d.basis_needs_pick, false)
+SELECT s.id, s.title, s.status, COALESCE(to_char(s.response_deadline, 'YYYY-MM-DD'), ''), s.matter_id, s.direction = 'requests_received', COALESCE(d.basis_needs_pick, false)
   FROM sets s LEFT JOIN set_deadlines d ON d.set_id = s.id
  WHERE s.matter_id = $1 AND s.status NOT IN ('served', 'analyzed')
  ORDER BY s.response_deadline NULLS LAST, s.created_at`, matterID)
@@ -351,24 +356,24 @@ SELECT s.id, s.title, s.status, COALESCE(to_char(s.response_deadline, 'YYYY-MM-D
 	}
 	defer rows.Close()
 	var out []setListItem
-	picks := map[string]bool{}
+	dates := map[string]barDateState{}
 	for rows.Next() {
 		var it setListItem
-		var pick bool
-		if err := rows.Scan(&it.ID, &it.Title, &it.Status, &it.Deadline, &it.MatterID, &pick); err != nil {
+		var date barDateState
+		if err := rows.Scan(&it.ID, &it.Title, &it.Status, &it.Deadline, &it.MatterID, &date.HasDeadlines, &date.NeedsPick); err != nil {
 			return nil, nil, err
 		}
 		out = append(out, it)
-		picks[it.ID] = pick
+		dates[it.ID] = date
 	}
-	return out, picks, rows.Err()
+	return out, dates, rows.Err()
 }
 
 // buildInfoBar gathers the info bar for a matter: each open set with its progress, the
 // next deadline, the matter's flags, sets that ask staff to pick a service date, and the
 // ROGs / RFP menu.
 func (s *Server) buildInfoBar(ctx context.Context, v viewer, ctxTok, matterID string) (infoBar, error) {
-	sets, picks, err := s.openSetsForBar(ctx, matterID)
+	sets, dates, err := s.openSetsForBar(ctx, matterID)
 	if err != nil {
 		return infoBar{}, err
 	}
@@ -384,7 +389,10 @@ func (s *Server) buildInfoBar(ctx context.Context, v viewer, ctxTok, matterID st
 		Open: pageLink(ctxTok, "/matter", "matter_id", matterID)}
 	for _, row := range rows {
 		bs := barSet{ID: row.ID, Title: row.Title, Href: pageLink(ctxTok, "/sets/"+row.ID), Status: row.Status, Word: row.Word,
-			Due: row.Due, Strip: row.Strip, NeedsPick: picks[row.ID], DatesHref: pageLink(ctxTok, "/sets/"+row.ID+"/deadlines")}
+			Due: row.Due, Strip: row.Strip, NeedsPick: dates[row.ID].NeedsPick}
+		if dates[row.ID].HasDeadlines {
+			bs.DatesHref = pageLink(ctxTok, "/sets/"+row.ID+"/deadlines")
+		}
 		bar.Sets = append(bar.Sets, bs)
 		if bs.NeedsPick {
 			bar.Picks = append(bar.Picks, bs)
