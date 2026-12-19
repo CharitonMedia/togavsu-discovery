@@ -133,6 +133,12 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
+    - id: client-sharing
+      title: Sharing a set with the client
+      keywords: [client, share, outstanding]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        Open a set and choose the **Client** tab. Select **Send to client** to share the set. **What's still open** lists requests that still need an answer.
     - id: info-bar-deadlines
       title: The info bar, starting a set and deadlines
       keywords: [info bar, ROGs, RFP, deadline, received, certificate of service, mail, override]

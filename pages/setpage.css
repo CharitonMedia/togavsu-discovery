@@ -1,0 +1,20 @@
+/* Slice B (setpage): the set page and its Client tab. Every rule is scoped under a
+   .setpage- class. */
+.setpage-facts .progress { margin-top: var(--space-4); }
+.setpage-counts { list-style: none; margin: 0; padding: 0; }
+.setpage-counts li { font-weight: 600; }
+.setpage-filters, .setpage-jump { margin-bottom: var(--space-4); }
+.setpage-filter[aria-current="true"] { background: var(--ink); color: #ffffff; border-left-color: var(--ink); }
+.setpage-filter-count { font-weight: 400; }
+.setpage-request-status { margin-left: auto; padding-bottom: var(--space-1); }
+.setpage-request-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.setpage-request-tools .btn { font-size: var(--text-small); }
+.setpage-switch, .setpage-open { margin-top: var(--space-5); }
+.setpage-open-list { padding-left: var(--space-5); }
+.setpage-open-list li { margin-bottom: var(--space-2); overflow-wrap: anywhere; }
+.setpage-open-num { font-weight: 650; }
+.setpage-waiting { font-style: italic; }
+@media (max-width: 720px) {
+  .setpage-request-status { margin-left: 0; }
+  .request-head { flex-wrap: wrap; }
+}
