@@ -67,40 +67,11 @@
 {{end}}
 {{template "foot" .}}{{end}}
 
-{{/* setpage-client: dict P (clientPanel), Ctx, CSRF. The Client tab: the client link and
-     the outstanding items notice. */}}
 {{define "setpage-client"}}{{with .P}}
-<section class="card setpage-link" aria-labelledby="client-link-title">
-<div class="card-head">
-<h2 class="card-title" id="client-link-title">Client link</h2>
-<p class="card-sub">The client signs in to the client portal and opens this link to answer the requests.</p>
-</div>
-{{if not .Shared}}
-{{template "notice" (dict "Tone" "info" "Text" "This set hasn't gone to the client yet. Send it to make the client link.")}}
+<section class="card" aria-labelledby="client-share-title">
+<h2 class="card-title" id="client-share-title">Share with the client</h2>
+{{if .Shared}}<p>This set is shared with the client.</p>{{else}}
 <div class="card-actions">{{template "action" (dict "A" .Send "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>
-{{else}}
-{{with .Link}}{{if eq .State "active"}}
-<div class="field setpage-copy">
-<label for="client-link">Link for the client</label>
-<p class="field-help" id="client-link-help">Copy it into an email or a message to the client. It works for a client signed in to the portal.</p>
-<input id="client-link" class="setpage-link-field" type="text" readonly value="{{.LinkPath}}" aria-describedby="client-link-help client-link-copied" data-setpage-link>
-<button type="button" class="btn btn-secondary" data-setpage-copy="client-link" hidden>Copy link</button>
-<p class="setpage-copied" id="client-link-copied" role="status" data-setpage-copied></p>
-</div>
-{{else if eq .State "expired"}}{{template "notice" (dict "Tone" "attention" "Title" "The link has expired" "Text" "The client can't open the set. Make a new link and send it.")}}
-{{else if eq .State "revoked"}}{{template "notice" (dict "Tone" "attention" "Title" "The link is off" "Text" "The firm revoked the link, so the client can't open the set. Make a new link to let them back in.")}}
-{{else}}{{template "notice" (dict "Tone" "info" "Text" "This set went to the client before client links. Make a link to send them one.")}}{{end}}{{end}}
-<dl class="facts setpage-link-facts">
-{{if .Times.Expires}}<div><dt>{{if eq .Link.State "active"}}Expires{{else}}Expired or ended{{end}}</dt><dd>{{.Times.Expires}}</dd></div>{{end}}
-{{if .Times.Created}}<div><dt>Made</dt><dd>{{.Times.Created}}</dd></div>{{end}}
-{{if .Times.Revoked}}<div><dt>Revoked</dt><dd>{{.Times.Revoked}}</dd></div>{{end}}
-<div><dt>Client last opened it</dt><dd>{{or .Times.Opened "Not opened yet"}}</dd></div>
-</dl>
-<div class="card-actions setpage-link-actions">
-{{template "action" (dict "A" .Regenerate "Ctx" $.Ctx "CSRF" $.CSRF)}}
-{{if eq .Link.State "active"}}{{template "action" (dict "A" .Revoke "Ctx" $.Ctx "CSRF" $.CSRF)}}{{end}}
-</div>
-<p class="muted setpage-note">Regenerate makes a new link and the old one stops working. Revoke turns the link off until you make a new one.</p>
 {{end}}
 {{with .Access}}{{if not .HasAccess}}{{template "notice" (dict "Tone" "attention" "Title" "Client portal" "Text" .Message)}}{{end}}{{end}}
 </section>
@@ -113,13 +84,5 @@
 {{if .Open}}<ol class="setpage-open-list">
 {{range .Open}}<li><span class="setpage-open-num">Request {{.Number}}</span> {{.Text}}</li>
 {{end}}</ol>{{end}}
-{{if .Texting}}{{template "notice" (dict "Tone" "attention" "Title" "Texting" "Text" .Texting)}}{{end}}
-{{if and .Shared .Open}}<div class="card-actions">{{template "action" (dict "A" .Notice "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>
-<p class="muted setpage-note">Sends the client this list and the link by email, and by text when texting is set up.</p>{{end}}
-{{with .Last}}<dl class="facts setpage-last">
-<div><dt>Last notice</dt><dd>{{.SentAt}}, {{.Count}} open</dd></div>
-<div><dt>Email</dt><dd>{{.Email}}</dd></div>
-<div><dt>Text</dt><dd>{{.Text}}</dd></div>
-</dl>{{end}}
 </section>
 {{end}}{{end}}

@@ -48,12 +48,6 @@ permissions:
   - scope: client_access:read
     required: false
     reason: Know whether client-portal is available when sharing a set with the client.
-  - scope: mail:send
-    required: false
-    reason: Email the client the list of requests still open on a set, with the client link.
-  - scope: contracts:call
-    required: false
-    reason: Text the client the list of requests still open through the texting module (sms.send.v1).
 widgets:
   - id: due
     title: Discovery due
@@ -128,18 +122,12 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
-    - id: client-link
-      title: Sending a set to the client
-      keywords: [client link, regenerate, revoke, outstanding, reminder, text]
+    - id: client-sharing
+      title: Sharing a set with the client
+      keywords: [client, share, outstanding]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Open a set and choose the **Client** tab. **Send to client** makes the client link. Copy it into an email or a message; the client opens it after signing in to the client portal. The panel shows when the link expires and when the client last opened it.
-
-        **Regenerate link** makes a new link and the old one stops working. **Revoke link** turns the link off, so the client can't open the set until you make a new one. Links last the number of days in the client_link_days setting.
-
-        **Send what's still open** sends the client the list of requests with no answer, no file and no not-applicable mark, by email and, when the texting module is installed and linked, by text.
-consumes:
-  - contract: sms.send.v1
+        Open a set and choose the **Client** tab. Select **Send to client** to share the set. **What's still open** lists requests that still need an answer.
 events: [file.updated, file.trashed, doc_tender.category_updated]
 notifications:
   - kind: client_submitted
@@ -267,10 +255,6 @@ settings:
   # Slice A (matterbar) settings:
 
   # Slice B (setpage) settings:
-  - key: client_link_days
-    label: Days a client link works before it expires
-    type: int
-    default: "30"
 
   # Slice D (portal) settings:
 

@@ -33,62 +33,27 @@ func sampleSetPage(qs []questionRow, st strip, today time.Time) setPageData {
 	}
 }
 
-// The Client tab draws in every link state, with and without open items and texting.
 func TestSetPageClientTabDraws(t *testing.T) {
-	sp := samplePages(t)
-	base := sp["set"]
-	today := time.Date(2026, time.December, 19, 9, 0, 0, 0, time.UTC)
-	exp := today.AddDate(zero, zero, fallbackClientLinkDays)
-	open := []openItem{{QuestionID: "q3", Number: "5a", Text: "Admit the contract was signed."}}
-	panels := map[string]clientPanel{
-		"active": {Shared: true, Link: clientLink{State: linkActive, ShareID: "sh1", LinkPath: clientLinkPath("s1", "sh1"), ExpiresAt: &exp, CreatedAt: &today},
-			Times:  linkTimes{Expires: "Jan 18, 2027 at 9:00 AM", Created: "Dec 19, 2026 at 9:00 AM", Opened: "Dec 19, 2026 at 10:00 AM"},
-			Access: portalAccess{Checked: true, HasAccess: true}, Open: open, Texting: textingMissing,
-			Last: &lastNotice{SentAt: "Dec 19, 2026 at 11:00 AM", Count: 1, Email: "Sent", Text: "Texting isn't set up"}},
-		"revoked": {Shared: true, Link: clientLink{State: linkRevoked}, Times: linkTimes{Revoked: "Dec 19, 2026 at 9:00 AM"},
-			Access: portalAccess{Checked: true, Message: "The client has no client portal sign-in yet."}},
-		"expired": {Shared: true, Link: clientLink{State: linkExpired}, Open: open},
-		"legacy":  {Shared: true, Link: clientLink{State: linkNone, Shared: true, Legacy: true}},
-		"unsent":  {Link: clientLink{State: linkNone}, Open: open},
-	}
-	for name, p := range panels {
-		p := p
-		p.Send = action{Label: "Send to client", Kind: "primary", API: "sets/s1/share", Return: "/sets/s1?tab=client"}
-		p.Regenerate = action{Label: "Regenerate link", API: "sets/s1/client-link/regenerate", Return: "/sets/s1?tab=client"}
-		p.Revoke = action{Label: "Revoke link", Kind: "danger", API: "sets/s1/client-link/revoke", Return: "/sets/s1?tab=client"}
-		p.Notice = action{Label: "Send what's still open", Kind: "primary", API: "sets/s1/open-items/notice", Return: "/sets/s1?tab=client"}
-		d := base.Data.(setPageData)
-		d.Client = &p
-		d.Cards, d.Jump, d.Filters = nil, nil, nil
-		d.Strip = questionStrip("Client answers", nil, nil, false, true)
+	base := samplePages(t)["set"]
+	for _, shared := range []bool{false, true} {
 		pd := base
+		d := base.Data.(setPageData)
+		d.Client = &clientPanel{
+			Shared: shared,
+			Send:   action{Label: "Send to client", API: "sets/s1/share", Return: "/sets/s1?tab=client"},
+			Open:   []openItem{{QuestionID: "q3", Number: "5a", Text: "Admit the contract was signed."}},
+		}
 		pd.Data = d
 		page := drawPage(t, "set", pd)
-		checkMarkup(t, "set/client/"+name, page)
+		checkMarkup(t, "set/client", page)
 		for _, m := range textRE.FindAllStringSubmatch(page, -1) {
-			checkCopy(t, "set/client/"+name, m[one])
+			checkCopy(t, "set/client", m[one])
 		}
-		if strings.Contains(page, "<no value>") || strings.Contains(page, " style=") {
-			t.Errorf("%s: <no value> or an inline style", name)
+		if !strings.Contains(page, "Admit the contract was signed.") || strings.Contains(page, `<article class="request"`) {
+			t.Errorf("wrong client tab content (shared = %t)", shared)
 		}
-		if strings.Contains(page, `<article class="request"`) {
-			t.Errorf("%s: the Client tab shows request cards", name)
-		}
-		switch name {
-		case "active":
-			for _, want := range []string{`id="client-link"`, "data-setpage-copy", "Revoke link", "Regenerate link", "Client last opened it", "Send what&#39;s still open", "Texting isn&#39;t set up"} {
-				if !strings.Contains(page, want) {
-					t.Errorf("active: lacks %q", want)
-				}
-			}
-		case "revoked":
-			if strings.Contains(page, `id="client-link"`) || !strings.Contains(page, "The link is off") || strings.Contains(page, ">Revoke link<") {
-				t.Error("revoked: shows the link or Revoke")
-			}
-		case "unsent":
-			if !strings.Contains(page, "Send to client") || strings.Contains(page, "Send what&#39;s still open") {
-				t.Error("unsent: should offer Send to client and no notice")
-			}
+		if strings.Contains(page, ">Send to client<") == shared || strings.Contains(page, "Regenerate link") {
+			t.Errorf("wrong client tab actions (shared = %t)", shared)
 		}
 	}
 	reqs := drawPage(t, "set", base)
@@ -176,65 +141,8 @@ func TestOpenItems(t *testing.T) {
 	if it := openItems([]itemAnswer{{Q: q("q9", "9", "", long, "")}}); len([]rune(it[zero].Text)) != plainTextMax {
 		t.Errorf("a long request is cut to %d characters: %d", plainTextMax, len([]rune(it[zero].Text)))
 	}
-	w := buildNotice("First interrogatories", got, "Jan 4, 2027")
-	if !strings.Contains(w.Email, "Question 2: Your addresses?") || !strings.Contains(w.Email, "Question 5a") || strings.Contains(w.Email, "Question 1:") {
-		t.Errorf("email lists the wrong requests:\n%s", w.Email)
-	}
-	if !strings.Contains(w.Text, "(2, 3, 5a)") || !strings.Contains(w.Text, "Jan 4, 2027") {
-		t.Errorf("text: %s", w.Text)
-	}
-	checkCopy(t, "notice email", w.Email)
-	checkCopy(t, "notice text", w.Text)
-	if one := buildNotice("Set", got[:one], ""); !strings.Contains(one.Text, "1 question in") {
-		t.Errorf("one open request reads as one: %s", one.Text)
-	}
 }
 
-// A client may open a set only through its newest link while it's on and unexpired.
-func TestLinkVerdict(t *testing.T) {
-	now := time.Date(2026, time.December, 19, 9, 0, 0, 0, time.UTC)
-	later := now.AddDate(zero, zero, fallbackClientLinkDays)
-	at := sql.NullTime{Time: now.Add(-time.Hour), Valid: true}
-	active := shareRow{ID: "new", Active: true, ExpiresAt: later}
-	old := shareRow{ID: "old", ExpiresAt: later, SupersededAt: at}
-	revoked := shareRow{ID: "off", ExpiresAt: later, RevokedAt: at}
-	expired := shareRow{ID: "late", Active: true, ExpiresAt: now.Add(-time.Minute)}
-	cases := []struct {
-		name   string
-		shares []shareRow
-		id     string
-		opened string
-		err    error
-	}{
-		{"shared before links", nil, "", "", nil},
-		{"newest link", []shareRow{active, old}, "new", "new", nil},
-		{"no link id, active link", []shareRow{active, old}, "", "new", nil},
-		{"old link", []shareRow{active, old}, "old", "", errLinkReplaced},
-		{"revoked link", []shareRow{revoked, old}, "off", "", errLinkRevoked},
-		{"revoked, no link id", []shareRow{revoked, old}, "", "", errLinkRevoked},
-		{"expired link", []shareRow{expired}, "late", "", errLinkExpired},
-		{"expired, no link id", []shareRow{expired}, "", "", errLinkExpired},
-	}
-	for _, c := range cases {
-		opened, err := linkVerdict(c.shares, c.id, now)
-		if opened != c.opened || err != c.err {
-			t.Errorf("%s: %q %v, want %q %v", c.name, opened, err, c.opened, c.err)
-		}
-	}
-	if _, err := linkVerdict([]shareRow{active}, "someone-else", now); !isNotFound(err) {
-		t.Errorf("an unknown link id: %v", err)
-	}
-	if p := clientLinkPath("s1", "sh1"); p != "/portal/discovery/answers?set_id=s1&share=sh1" {
-		t.Errorf("link path %q", p)
-	}
-}
-
-func isNotFound(err error) bool {
-	ie, ok := err.(*inputError)
-	return ok && ie.Code == "not_found"
-}
-
-// The sticky header keeps the matter, type and due dates in view.
 func TestSetSubtitle(t *testing.T) {
 	today := time.Date(2026, time.December, 19, 9, 0, 0, 0, time.UTC)
 	m := coreMatter{Number: "2026-0001", Name: "Sample v. Placeholder"}

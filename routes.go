@@ -212,6 +212,6 @@ func (s *Server) guardClient(h func(http.ResponseWriter, *http.Request, viewer))
 			s.fail(w, r, notFound())
 			return
 		}
-		h(w, withClientShare(r), v)
+		h(w, r, v)
 	}
 }

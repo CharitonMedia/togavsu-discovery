@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -11,7 +12,7 @@ import (
 // The set page (slice B owns this file). One page per set: a sticky header with the
 // set's facts, its request strip and the one next step, then tabs across the set. The
 // Requests tab lists every request as a card, exactly as served; the Client tab is the
-// send panel (client link and the outstanding items notice).
+// send panel (sharing status and open requests).
 
 // Pages other slices add to a set. A tab shows once the slice registers its path.
 const (
@@ -35,6 +36,7 @@ type setFlow struct {
 	Set          setRow
 	ReviewPage   bool
 	ResponsePage bool
+	CanApprove   bool
 	// ResponseMade is true once the response working copy exists. Slice G records it;
 	// until then it stays false and Make the response is the step after approval.
 	ResponseMade bool
@@ -83,7 +85,7 @@ func setSteps(f setFlow) []action {
 			out = append(out, action{Label: "Mark firm review done", API: "sets/" + set.ID + "/review-done", Return: ret})
 		}
 	case "firm_reviewed":
-		if !f.ReviewPage {
+		if !f.ReviewPage && f.CanApprove {
 			out = append(out, action{Label: "Approve as attorney", API: "sets/" + set.ID + "/attorney-approve", Return: ret})
 		}
 	case "attorney_approved":
@@ -176,20 +178,12 @@ type setPageData struct {
 	Client                                                *clientPanel
 }
 
-// clientPanel is the Client tab: the link, the client's portal access, what's open and
-// the notice.
+// clientPanel is the sharing status, portal access and open requests.
 type clientPanel struct {
-	Shared     bool
-	Send       action
-	Link       clientLink
-	Times      linkTimes
-	Access     portalAccess
-	Regenerate action
-	Revoke     action
-	Open       []openItem
-	Notice     action
-	Texting    string // a line when texting can't be used; empty when it can
-	Last       *lastNotice
+	Shared bool
+	Send   action
+	Access portalAccess
+	Open   []openItem
 }
 
 func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -237,6 +231,7 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	if a, ok := nextSetAction(flow, ctxTok); ok {
 		actions = append(actions, a)
 	}
+	flow.CanApprove = v.canApproveSet()
 	actions = append(actions, setSteps(flow)...)
 
 	tabName := r.URL.Query().Get("tab")
@@ -261,7 +256,7 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		d.NoObjectionsToggle.Label = "Turn off No objections needed"
 	}
 	if tabName == "client" {
-		cp, err := s.clientPanelFor(ctx, v, set, now.Location())
+		cp, err := s.clientPanelFor(ctx, v, set)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -384,42 +379,17 @@ func (s *Server) fillRequests(ctx context.Context, d *setPageData, set setRow, c
 }
 
 // clientPanelFor builds the Client tab.
-func (s *Server) clientPanelFor(ctx context.Context, v viewer, set setRow, loc *time.Location) (clientPanel, error) {
-	ret := "/sets/" + set.ID + "?tab=client"
-	link, err := s.linkStatus(ctx, set)
-	if err != nil {
-		return clientPanel{}, err
-	}
+func (s *Server) clientPanelFor(ctx context.Context, v viewer, set setRow) (clientPanel, error) {
 	open, err := s.openItemsFor(ctx, set.ID)
 	if err != nil {
 		return clientPanel{}, err
 	}
-	last, err := s.lastNoticeFor(ctx, set.ID, loc)
-	if err != nil {
-		return clientPanel{}, err
-	}
-	cp := clientPanel{
-		Shared: set.SharedAt.Valid, Link: link, Times: link.times(loc), Open: open, Last: last,
-		Access:     s.portalAccess(ctx, v.Token, set.MatterID),
-		Send:       action{Label: "Send to client", Kind: "primary", API: "sets/" + set.ID + "/share", Return: ret},
-		Regenerate: action{Label: "Regenerate link", API: "sets/" + set.ID + "/client-link/regenerate", Return: ret},
-		Revoke:     action{Label: "Revoke link", Kind: "danger", API: "sets/" + set.ID + "/client-link/revoke", Return: ret},
-		Notice:     action{Label: "Send what's still open", Kind: "primary", API: "sets/" + set.ID + "/open-items/notice", Return: ret},
-	}
-	if link.State == linkNone || link.State == linkRevoked {
-		cp.Regenerate.Label = "Make a new link"
-	}
-	linked, err := s.textingLinked(ctx)
-	switch {
-	case isStatus(err, http.StatusForbidden):
-		cp.Texting = "Discovery isn't allowed to use texting yet. An admin can approve its contracts:call permission on the Modules page."
-	case err != nil:
-		s.logf("discovery: texting providers: %v", err)
-		cp.Texting = "Discovery couldn't check texting just now. The notice still goes by email."
-	case !linked:
-		cp.Texting = textingMissing + " The notice goes by email until then."
-	}
-	return cp, nil
+	return clientPanel{
+		Shared: set.SharedAt.Valid,
+		Access: s.portalAccess(ctx, v.Token, set.MatterID),
+		Open:   open,
+		Send:   action{Label: "Send to client", Kind: "primary", API: "sets/" + set.ID + "/share", Return: "/sets/" + set.ID + "?tab=client"},
+	}, nil
 }
 
 // noObjections reads the set's No objections needed switch.
@@ -475,7 +445,15 @@ func (s *Server) getSetNextAction(w http.ResponseWriter, r *http.Request, v view
 		if a.API != "" {
 			next["method"], next["path"] = http.MethodPost, Prefix+"/api/"+a.API
 		} else {
-			next["method"], next["page"] = http.MethodGet, strings.Split(a.Href, "?")[zero]
+			target, err := url.Parse(a.Href)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			query := target.Query()
+			query.Del("context")
+			target.RawQuery = query.Encode()
+			next["method"], next["page"] = http.MethodGet, target.String()
 		}
 		out["next"] = next
 	}
