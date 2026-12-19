@@ -75,6 +75,18 @@ func TestMODDSC20StartWithoutTypingAnID(t *testing.T) {
 	// Staff pick the document and Interrogatories, and the set starts: no id typed.
 	form := url.Values{"matter_id": {w.Matter}, "file_id": {served}, "type": {"interrogatories"},
 		"_return": {"/matter?matter_id=" + w.Matter}}
+	db := k.ModuleDB("discovery")
+	if _, err := db.Exec(`ALTER TABLE set_deadlines ADD CONSTRAINT test_refuse_insert CHECK (false) NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets", w.Matter,
+		map[string]any{"matter_id": w.Matter, "file_id": served, "type": "interrogatories"}), http.StatusInternalServerError)
+	if n := k.modQuery(`SELECT COUNT(*) FROM sets WHERE source_file_id = $1`, served); n != 0 {
+		t.Fatalf("failed start left %d sets for the file", n)
+	}
+	if _, err := db.Exec(`ALTER TABLE set_deadlines DROP CONSTRAINT test_refuse_insert`); err != nil {
+		t.Fatal(err)
+	}
 	r := k.do(coretest.Staff, "POST", "/api/sets", w.Matter, form)
 	if r.Code != http.StatusSeeOther || !strings.Contains(r.Loc, "/matter") {
 		t.Fatalf("start by form: %d %s %s", r.Code, r.Loc, r.Body)

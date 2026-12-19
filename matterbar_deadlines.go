@@ -210,7 +210,7 @@ var (
 		method string
 		re     *regexp.Regexp
 	}{
-		{methodElectronic, regexp.MustCompile(`(?i)\b(electronic(ally)?|e-?mail|e-?fil(ed|ing)|e-?serv(ed|ice))\b`)},
+		{methodElectronic, regexp.MustCompile(`(?i)\b((by|via)\s+(e-?mail|electronic mail|electronic service)|(?:served|sent|delivered)\s+electronically|e-?serv(ed|ice)|electronic service)\b`)},
 		{methodFax, regexp.MustCompile(`(?i)\b(fax|facsimile|telecop(y|ier))\b`)},
 		{methodHand, regexp.MustCompile(`(?i)\b(hand[- ]deliver(ed|y)?|by hand|personal(ly)? (service|served|deliver(ed|y)))\b`)},
 		{methodMail, regexp.MustCompile(`(?i)\b(u\.?\s?s\.? mail|first[- ]class mail|regular mail|certified mail|postage (pre-?)?paid|by mail|mailed|mail(ing)? (to|upon))\b`)},
@@ -238,7 +238,7 @@ func normalMethod(s string) string {
 	switch s {
 	case "us_mail", "u.s. mail", "postal", "post", "first_class_mail", "certified_mail":
 		return methodMail
-	case "email", "e-mail", "efile", "e-filing", "electronic_mail", "electronic service":
+	case "email", "e-mail", "electronic_mail", "electronic service":
 		return methodElectronic
 	case "hand_delivery", "personal", "in_person":
 		return methodHand

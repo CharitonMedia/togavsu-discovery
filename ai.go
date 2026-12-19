@@ -22,7 +22,7 @@ Fields:
 - "type": one of "interrogatories", "requests_for_production", "requests_for_admission" or "mixed" (more than one kind of item).
 - "serving_party": the party who served the document ("Plaintiff", "Respondent", or the party's name when the document gives it).
 - "date_served": the date the document was served, as YYYY-MM-DD. Look at the certificate of service, "served on" or "dated" lines.
-- "service_method": how the certificate of service says it was served: "mail" (postal mail, such as U.S. mail or first class mail), "electronic" (email, electronic filing or electronic service), "hand", "fax" or "other".
+- "service_method": how the certificate of service says it was served: "mail" (postal mail, such as U.S. mail or first class mail), "electronic" (service by email or another electronic service method), "hand", "fax" or "other". Filing electronically and listing an email address do not establish electronic service.
 
 Respond with ONLY a JSON object, no markdown fences and no prose:
 {"title": "string or null", "type": "interrogatories|requests_for_production|requests_for_admission|mixed|null", "serving_party": "string or null", "date_served": "YYYY-MM-DD or null", "service_method": "mail|electronic|hand|fax|other|null"}

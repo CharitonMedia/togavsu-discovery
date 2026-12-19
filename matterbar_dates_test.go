@@ -129,6 +129,10 @@ func TestLocalServiceMethod(t *testing.T) {
 		"CERTIFICATE OF SERVICE\nSent by facsimile.":                                                                                    methodFax,
 		"CERTIFICATE OF SERVICE\nThe undersigned certifies that on October 1, 2026, a copy was served on counsel.":                      "",
 		"No certificate here, sent by U.S. Mail.":                                                                                       "",
+		"CERTIFICATE OF SERVICE\nFiled electronically and served by U.S. Mail.":                                                         methodMail,
+		"CERTIFICATE OF SERVICE\nServed by first class mail.\nEmail: attorney@example.invalid":                                          methodMail,
+		"CERTIFICATE OF SERVICE\nThis document was e-filed.\nEmail: attorney@example.invalid":                                           "",
+		"CERTIFICATE OF SERVICE\nThe copy was served electronically on counsel.":                                                        methodElectronic,
 	}
 	for md, want := range cases {
 		if got := localServiceMethod(md); got != want {
