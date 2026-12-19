@@ -1,6 +1,8 @@
 {{define "home"}}{{template "head" .}}
-<p>Open sets across matters you can see, by response deadline.</p>
-{{with .Data}}{{if .Sets}}
+{{template "panels" .}}
+{{template "foot" .}}{{end}}
+
+{{define "home-sets"}}{{with .Data}}{{if .Sets}}
 <table>
 <thead><tr><th>Matter</th><th>Title</th><th>Status</th><th>Deadline</th></tr></thead>
 <tbody>
@@ -9,5 +11,7 @@
 {{end}}
 </tbody>
 </table>
-{{else}}<p>No open discovery sets.</p>{{end}}{{end}}
-{{template "foot" .}}{{end}}
+{{else}}<p>No open discovery sets.</p>{{end}}{{end}}{{end}}
+
+{{define "home-about"}}<p>Open sets across matters you can see, by response deadline.</p>
+<p>To start a set, open a matter's Discovery tab and pick Start discovery from file.</p>{{end}}

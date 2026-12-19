@@ -3,7 +3,7 @@
 # production sets. Starts from a document already on the matter.
 id: discovery
 name: Discovery
-version: "1.0.3"
+version: "1.0.4"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-discovery
 license: Same as Togavsu
@@ -78,6 +78,52 @@ matter_items:
     kind: action
     title: Start discovery from file
     path: /matter/start
+# Screens each firm user can arrange: move, hide, and save panels as setups. Panels are
+# listed in the order the screen draws them before anyone changes it.
+layout_pages:
+  - id: home
+    title: Discovery home
+    panels:
+      - id: sets
+        title: Open sets
+      - id: about
+        title: About this list
+        side: true
+  - id: matter
+    title: Matter Discovery tab
+    panels:
+      - id: flags
+        title: Discovery flags
+      - id: start
+        title: Start a set
+      - id: sets
+        title: Sets on this matter
+  - id: start
+    title: Start discovery from file
+    panels:
+      - id: form
+        title: Start from a file
+      - id: help
+        title: How to start
+        side: true
+  - id: set
+    title: Discovery set
+    panels:
+      - id: summary
+        title: Status
+      - id: instructions
+        title: Instructions
+      - id: definitions
+        title: Definitions
+      - id: questions
+        title: Questions
+  - id: library
+    title: Discovery library
+    panels:
+      - id: about
+        title: About the library
+      - id: objections
+        title: Objections
 sidebar:
   - id: discovery
     title: Discovery
@@ -96,6 +142,8 @@ help:
         Handle written discovery on a matter: requests served on the firm's client, the client's answers, firm review, objections, privilege, the served response, and answers received from the other side.
 
         **Where it is:** on a matter, the **Discovery** tab; on Home, **Discovery** (open sets by deadline). Start from a PDF, DOC or DOCX already on the matter with **Start discovery from file**.
+
+        Each person can arrange these screens. Click **Customize** to move or hide panels, and **Save as** to keep a setup.
 
         Every screen action is also a JSON endpoint under `/m/discovery/api/`, described at `/m/discovery/api/openapi.json`, for agents with a context token.
     - id: client-answers

@@ -1,5 +1,8 @@
 {{define "start"}}{{template "head" .}}
-{{with .Data}}
+{{template "panels" .}}
+{{template "foot" .}}{{end}}
+
+{{define "start-form"}}{{with .Data}}
 <form method="post" action="{{prefix}}/api/sets">
 {{template "ctx" $.Context}}
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -14,5 +17,7 @@
 </label>
 <button type="submit">Start</button>
 </form>
-{{end}}
-{{template "foot" .}}{{end}}
+{{end}}{{end}}
+
+{{define "start-help"}}<p>Use a PDF, DOC, or DOCX file that is already on this matter.</p>
+<p>Pick Requests received for questions served on your client. Pick Answers received for answers from the other side.</p>{{end}}

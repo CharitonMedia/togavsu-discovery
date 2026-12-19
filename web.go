@@ -363,4 +363,6 @@ type pageData struct {
 	Grants  grants
 	Data    any
 	Message string
+	// Screen is the page's panels in the viewer's order, on pages with a layout.
+	Screen *drawnScreen
 }

@@ -7,8 +7,26 @@ import (
 )
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request, v viewer, name, title string, m *coreMatter, data any) {
-	s.render(w, http.StatusOK, name, pageData{Title: title, Context: contextToken(r), CSRF: r.Header.Get(modulekit.FrameSessionCSRFHeader), Viewer: v, Matter: m,
-		Grants: s.grants(r.Context(), v.Token), Data: data, Message: r.URL.Query().Get("message")})
+	s.render(w, http.StatusOK, name, s.pageData(r, v, title, m, data))
+}
+
+func (s *Server) pageData(r *http.Request, v viewer, title string, m *coreMatter, data any) pageData {
+	return pageData{Title: title, Context: contextToken(r), CSRF: r.Header.Get(modulekit.FrameSessionCSRFHeader), Viewer: v, Matter: m,
+		Grants: s.grants(r.Context(), v.Token), Data: data, Message: r.URL.Query().Get("message")}
+}
+
+// screen draws a page whose panels the viewer arranges: layoutPage is its layout_pages
+// id, and each panel's body is the template <name>-<panel id>.
+func (s *Server) screen(w http.ResponseWriter, r *http.Request, v viewer, name, layoutPage, title string, m *coreMatter, data any) {
+	pd := s.pageData(r, v, title, m, data)
+	sc, err := drawScreen(s.layout(r, layoutPage), name, pd)
+	if err != nil {
+		s.c.Log.Printf("discovery: page %s: %v", name, err)
+		http.Error(w, "the page could not be drawn", http.StatusInternalServerError)
+		return
+	}
+	pd.Screen = sc
+	s.render(w, http.StatusOK, name, pd)
 }
 
 func (s *Server) pageMatter(r *http.Request, v viewer) (coreMatter, error) {
@@ -29,7 +47,7 @@ func (s *Server) homePage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	s.page(w, r, v, "home", "Discovery", nil, map[string]any{"Sets": sets})
+	s.screen(w, r, v, "home", "home", "Discovery", nil, map[string]any{"Sets": sets})
 }
 
 func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -49,7 +67,7 @@ func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	s.page(w, r, v, "matter", "Discovery", &m, map[string]any{"MatterID": m.ID, "Sets": sets, "Flags": flags})
+	s.screen(w, r, v, "matter", "matter", "Discovery", &m, map[string]any{"MatterID": m.ID, "Sets": sets, "Flags": flags})
 }
 
 func (s *Server) startPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -58,7 +76,7 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	s.page(w, r, v, "start", "Start discovery from file", &m, map[string]any{"MatterID": m.ID})
+	s.screen(w, r, v, "start", "start", "Start discovery from file", &m, map[string]any{"MatterID": m.ID})
 }
 
 func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -77,7 +95,7 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	s.page(w, r, v, "set", set.Title, &m, map[string]any{
+	s.screen(w, r, v, "set", "set", set.Title, &m, map[string]any{
 		"Title": set.Title, "Status": set.Status, "Type": set.EffectiveType(),
 		"Instructions": set.Instructions, "Definitions": set.Definitions,
 		"Questions": set.Questions, "Flags": flags,
@@ -109,7 +127,7 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	s.page(w, r, v, "admin", "Discovery library", nil, map[string]any{"Objections": objs})
+	s.screen(w, r, v, "admin", "library", "Discovery library", nil, map[string]any{"Objections": objs})
 }
 
 func (s *Server) clientPage(w http.ResponseWriter, r *http.Request, v viewer) {
