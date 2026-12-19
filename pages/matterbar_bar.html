@@ -16,7 +16,8 @@
 <a class="matterbar-set-title" href="{{.Href}}">{{.Title}}</a>
 {{template "badge" (dict "Status" .Status "Word" .Word)}}
 {{template "progress" .Strip.Progress}}
-{{if .NeedsPick}}<a class="matterbar-pick" href="{{.DatesHref}}">Pick the service date</a>{{end}}
+{{with .DatesHref}}<a href="{{.}}">Deadlines</a>{{end}}
+{{if .NeedsPick}}<span class="matterbar-pick">Pick the service date</span>{{end}}
 </li>
 {{end}}</ul>{{else}}<p class="matterbar-none">No open sets</p>{{end}}
 <p class="matterbar-next"><span class="matterbar-label">Next deadline</span> {{if .Next}}{{template "deadline" .Next.Due}} <a href="{{.Next.Href}}">{{.Next.Title}}</a>{{else}}<span class="muted">None</span>{{end}}</p>

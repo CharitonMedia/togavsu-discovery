@@ -259,6 +259,8 @@ type setDeadlineRow struct {
 	MatterID         string
 	Direction        string
 	Title            string
+	CreatedBy        string
+	ClientDue        sql.NullTime
 	DeadlineID       sql.NullString
 	Served           sql.NullTime
 	Received         sql.NullTime
@@ -308,15 +310,15 @@ func (s *Server) loadSetDeadlines(ctx context.Context, setID string) (setDeadlin
 	var basis, method sql.NullString
 	var needs sql.NullBool
 	err := s.c.DB.QueryRowContext(ctx, `
-SELECT s.id, s.matter_id, s.direction, s.title, s.deadline_id, s.date_served, s.response_deadline,
+SELECT s.id, s.matter_id, s.direction, s.title, s.created_by, s.deadline_id, s.date_served, s.response_deadline,
        d.set_id, d.received_on, d.service_method, d.basis, d.basis_needs_pick, d.basis_picked_by, d.basis_picked_at,
        d.firm_calculated, d.firm_override, d.firm_override_by, d.firm_override_at,
-       d.client_calculated, d.client_override, d.client_override_by, d.client_override_at, d.client_deadline_id
+       d.client_calculated, d.client_override, d.client_override_by, d.client_override_at, d.client_deadline_id, d.client_due_date
   FROM sets s LEFT JOIN set_deadlines d ON d.set_id = s.id WHERE s.id = $1`, setID).Scan(
-		&d.SetID, &d.MatterID, &d.Direction, &d.Title, &d.DeadlineID, &d.Served, &d.Due,
+		&d.SetID, &d.MatterID, &d.Direction, &d.Title, &d.CreatedBy, &d.DeadlineID, &d.Served, &d.Due,
 		&rowID, &d.Received, &method, &basis, &needs, &d.PickedBy, &d.PickedAt,
 		&d.FirmCalculated, &d.FirmOverride, &d.FirmOverrideBy, &d.FirmOverrideAt,
-		&d.ClientCalculated, &d.ClientOverride, &d.ClientOverrideBy, &d.ClientOverrideAt, &d.ClientDeadlineID)
+		&d.ClientCalculated, &d.ClientOverride, &d.ClientOverrideBy, &d.ClientOverrideAt, &d.ClientDeadlineID, &d.ClientDue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, notFound()
 	}
@@ -400,20 +402,37 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 			return d, err
 		}
 	}
-	if d.ClientDeadlineID.Valid && d.ClientDeadlineID.String != "" && !res.Client.IsZero() {
-		if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(d.ClientDeadlineID.String), tok,
-			map[string]any{"due_on": dateText(res.Client)}, nil); err != nil {
-			return d, err
+	if !res.Client.IsZero() {
+		if !d.ClientDeadlineID.Valid {
+			id, err := s.createDeadline(ctx, tok, d.MatterID, "Client answers due: "+d.Title, dateText(res.Client), d.CreatedBy)
+			if err != nil {
+				return d, err
+			}
+			d.ClientDeadlineID = sql.NullString{String: id, Valid: true}
+		} else if dateText(nullDate(d.ClientDue)) != dateText(res.Client) {
+			if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(d.ClientDeadlineID.String), tok,
+				map[string]any{"due_on": dateText(res.Client)}, nil); err != nil {
+				return d, err
+			}
 		}
 	}
-	now := s.now()
-	if _, err := s.c.DB.ExecContext(ctx, `
-UPDATE set_deadlines SET basis = $2, firm_calculated = $3::date, client_calculated = $4::date, updated_at = $5 WHERE set_id = $1`,
-		setID, res.Basis, dateArg(res.FirmCalculated), dateArg(res.ClientCalculated), now); err != nil {
+	tx, err := s.c.DB.BeginTx(ctx, nil)
+	if err != nil {
 		return d, err
 	}
-	if _, err := s.c.DB.ExecContext(ctx, `UPDATE sets SET response_deadline = $2::date, updated_at = $3 WHERE id = $1`,
+	defer tx.Rollback()
+	now := s.now()
+	if _, err := tx.ExecContext(ctx, `
+UPDATE set_deadlines SET basis = $2, firm_calculated = $3::date, client_calculated = $4::date,
+    client_due_date = $5::date, client_deadline_id = $6, updated_at = $7 WHERE set_id = $1`,
+		setID, res.Basis, dateArg(res.FirmCalculated), dateArg(res.ClientCalculated), dateArg(res.Client), d.ClientDeadlineID, now); err != nil {
+		return d, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sets SET response_deadline = $2::date, updated_at = $3 WHERE id = $1`,
 		setID, dateArg(res.Firm), now); err != nil {
+		return d, err
+	}
+	if err := tx.Commit(); err != nil {
 		return d, err
 	}
 	return s.loadSetDeadlines(ctx, setID)
@@ -486,14 +505,10 @@ func (s *Server) deadlinesView(ctx context.Context, d setDeadlineRow) deadlinesV
 		v.Options = append(v.Options, deadlineOption{Basis: o.basis, Label: o.label, Date: dateText(o.date),
 			FirmDue: dateText(firm), Client: dateText(clientDueFrom(firm, r)), Current: o.basis == res.Basis})
 	}
-	v.Firm = deadlineSide{Due: dateText(res.Firm), Calculated: dateText(res.FirmCalculated), Overridden: d.FirmOverride.Valid,
+	v.Firm = deadlineSide{Due: dateText(nullDate(d.Due)), Calculated: dateText(nullDate(d.FirmCalculated)), Overridden: d.FirmOverride.Valid,
 		OverrideBy: d.FirmOverrideBy.String, OverrideAt: stamp(d.FirmOverrideAt), CoreDeadline: d.DeadlineID.String}
-	v.Client = deadlineSide{Due: dateText(res.Client), Calculated: dateText(res.ClientCalculated), Overridden: d.ClientOverride.Valid,
+	v.Client = deadlineSide{Due: dateText(nullDate(d.ClientDue)), Calculated: dateText(nullDate(d.ClientCalculated)), Overridden: d.ClientOverride.Valid,
 		OverrideBy: d.ClientOverrideBy.String, OverrideAt: stamp(d.ClientOverrideAt), CoreDeadline: d.ClientDeadlineID.String}
-	if res.Firm.IsZero() {
-		// Nothing to count from yet: show what the set holds.
-		v.Firm.Due = dateText(nullDate(d.Due))
-	}
 	return v
 }
 
@@ -551,17 +566,18 @@ func (s *Server) pickDeadlineBasis(w http.ResponseWriter, r *http.Request, v vie
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.ensureDeadlineRow(ctx, d.SetID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if _, err := s.c.DB.ExecContext(ctx, `
+	err = s.withSetProcLock(ctx, d.SetID, func(ctx context.Context) error {
+		if err := s.ensureDeadlineRow(ctx, d.SetID); err != nil {
+			return err
+		}
+		if _, err := s.c.DB.ExecContext(ctx, `
 UPDATE set_deadlines SET basis = $2, basis_needs_pick = false, basis_picked_by = $3, basis_picked_at = $4, updated_at = $4 WHERE set_id = $1`,
-		d.SetID, in.Basis, v.UserID, s.now()); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	d, err = s.recomputeDeadlines(ctx, v.Token, d.SetID)
+			d.SetID, in.Basis, v.UserID, s.now()); err != nil {
+			return err
+		}
+		d, err = s.recomputeDeadlines(ctx, v.Token, d.SetID)
+		return err
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -601,23 +617,24 @@ func (s *Server) overrideSetDeadline(w http.ResponseWriter, r *http.Request, v v
 		}
 		due = t.Format(time.DateOnly)
 	}
-	if err := s.ensureDeadlineRow(ctx, d.SetID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	var by, at any
-	if due != nil {
-		by, at = v.UserID, s.now()
-	}
-	q := `UPDATE set_deadlines SET firm_override = $2::date, firm_override_by = $3, firm_override_at = $4, updated_at = $5 WHERE set_id = $1`
-	if in.Which == "client" {
-		q = `UPDATE set_deadlines SET client_override = $2::date, client_override_by = $3, client_override_at = $4, updated_at = $5 WHERE set_id = $1`
-	}
-	if _, err := s.c.DB.ExecContext(ctx, q, d.SetID, due, by, at, s.now()); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	d, err = s.recomputeDeadlines(ctx, v.Token, d.SetID)
+	err = s.withSetProcLock(ctx, d.SetID, func(ctx context.Context) error {
+		if err := s.ensureDeadlineRow(ctx, d.SetID); err != nil {
+			return err
+		}
+		var by, at any
+		if due != nil {
+			by, at = v.UserID, s.now()
+		}
+		q := `UPDATE set_deadlines SET firm_override = $2::date, firm_override_by = $3, firm_override_at = $4, updated_at = $5 WHERE set_id = $1`
+		if in.Which == "client" {
+			q = `UPDATE set_deadlines SET client_override = $2::date, client_override_by = $3, client_override_at = $4, updated_at = $5 WHERE set_id = $1`
+		}
+		if _, err := s.c.DB.ExecContext(ctx, q, d.SetID, due, by, at, s.now()); err != nil {
+			return err
+		}
+		d, err = s.recomputeDeadlines(ctx, v.Token, d.SetID)
+		return err
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return

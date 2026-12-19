@@ -38,12 +38,17 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	if a, ok := nextSetAction(set); ok && (set.Status != "firm_reviewed" || v.canApproveSet()) {
 		actions = append(actions, a)
 	}
+	datesHref := ""
+	if set.Direction == "requests_received" {
+		datesHref = pageLink(contextToken(r), "/sets/"+set.ID+"/deadlines")
+	}
 	s.page(w, r, v, "set", pageHead{Title: set.Title, Subtitle: matterLine(m), Nav: "sets", Actions: actions}, &m, map[string]any{
 		"ID": set.ID, "Title": set.Title, "Status": key, "Word": word, "Type": typeWord(set.EffectiveType()),
 		"ServingParty": set.ServingParty, "Received": received, "Due": due, "Strip": st,
 		"Panel":     []panelSection{{Heading: "Instructions", Text: set.Instructions}, {Heading: "Definitions", Text: set.Definitions}},
 		"Questions": set.Questions, "Flags": flags,
-		"Back": pageLink(contextToken(r), "/matter", "matter_id", set.MatterID),
+		"DatesHref": datesHref,
+		"Back":      pageLink(contextToken(r), "/matter", "matter_id", set.MatterID),
 	})
 }
 

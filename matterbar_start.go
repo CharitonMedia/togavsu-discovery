@@ -174,8 +174,8 @@ VALUES ($1,$2,$3,$4,'unknown',$5,'processing',$6,$7::date,$8,$9,$10,$10)`,
 	}
 	if in.Direction == "requests_received" {
 		if _, err := s.c.DB.ExecContext(ctx, `
-INSERT INTO set_deadlines (set_id, received_on, basis, firm_calculated, client_calculated, client_deadline_id, updated_at)
-VALUES ($1, $2::date, 'received', $3::date, $4::date, $5, $6)`,
+INSERT INTO set_deadlines (set_id, received_on, basis, firm_calculated, client_calculated, client_due_date, client_deadline_id, updated_at)
+VALUES ($1, $2::date, 'received', $3::date, $4::date, $4::date, $5, $6)`,
 			id, dateText(dl.Received), dateArg(dl.Firm), dateArg(dl.Client), dl.ClientID, now); err != nil {
 			return err
 		}

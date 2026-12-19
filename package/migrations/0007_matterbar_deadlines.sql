@@ -21,6 +21,7 @@ CREATE TABLE set_deadlines (
   firm_override_by TEXT NULL REFERENCES core.users (id) ON DELETE RESTRICT,
   firm_override_at TIMESTAMPTZ NULL,
   client_calculated DATE NULL,
+  client_due_date DATE NULL,
   client_override DATE NULL,
   client_override_by TEXT NULL REFERENCES core.users (id) ON DELETE RESTRICT,
   client_override_at TIMESTAMPTZ NULL,
