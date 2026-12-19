@@ -270,6 +270,7 @@ type setDeadlineRow struct {
 	PickedBy         sql.NullString
 	PickedAt         sql.NullTime
 	FirmCalculated   sql.NullTime
+	LegacyFirmDue    sql.NullTime
 	FirmOverride     sql.NullTime
 	FirmOverrideBy   sql.NullString
 	FirmOverrideAt   sql.NullTime
@@ -312,12 +313,12 @@ func (s *Server) loadSetDeadlines(ctx context.Context, setID string) (setDeadlin
 	err := s.c.DB.QueryRowContext(ctx, `
 SELECT s.id, s.matter_id, s.direction, s.title, s.created_by, s.deadline_id, s.date_served, s.response_deadline,
        d.set_id, d.received_on, d.service_method, d.basis, d.basis_needs_pick, d.basis_picked_by, d.basis_picked_at,
-       d.firm_calculated, d.firm_override, d.firm_override_by, d.firm_override_at,
+       d.firm_calculated, d.legacy_firm_due, d.firm_override, d.firm_override_by, d.firm_override_at,
        d.client_calculated, d.client_override, d.client_override_by, d.client_override_at, d.client_deadline_id, d.client_due_date
   FROM sets s LEFT JOIN set_deadlines d ON d.set_id = s.id WHERE s.id = $1`, setID).Scan(
 		&d.SetID, &d.MatterID, &d.Direction, &d.Title, &d.CreatedBy, &d.DeadlineID, &d.Served, &d.Due,
 		&rowID, &d.Received, &method, &basis, &needs, &d.PickedBy, &d.PickedAt,
-		&d.FirmCalculated, &d.FirmOverride, &d.FirmOverrideBy, &d.FirmOverrideAt,
+		&d.FirmCalculated, &d.LegacyFirmDue, &d.FirmOverride, &d.FirmOverrideBy, &d.FirmOverrideAt,
 		&d.ClientCalculated, &d.ClientOverride, &d.ClientOverrideBy, &d.ClientOverrideAt, &d.ClientDeadlineID, &d.ClientDue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, notFound()
@@ -341,7 +342,10 @@ func (d setDeadlineRow) input() deadlineInput {
 // ensureDeadlineRow makes the set's set_deadlines row if it has none (a set started
 // before this table).
 func (s *Server) ensureDeadlineRow(ctx context.Context, setID string) error {
-	_, err := s.c.DB.ExecContext(ctx, `INSERT INTO set_deadlines (set_id, updated_at) VALUES ($1, $2) ON CONFLICT (set_id) DO NOTHING`, setID, s.now())
+	_, err := s.c.DB.ExecContext(ctx, `
+INSERT INTO set_deadlines (set_id, legacy_firm_due, updated_at)
+SELECT id, CASE WHEN date_served IS NULL THEN response_deadline END, $2 FROM sets WHERE id = $1
+ON CONFLICT (set_id) DO NOTHING`, setID, s.now())
 	return err
 }
 
@@ -391,7 +395,10 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 	if res.Firm.IsZero() {
 		// Older sets can have a firm response deadline without a service or received
 		// date. Keep that date and derive the client default from it.
-		res.Firm = nullDate(d.Due)
+		res.Firm = nullDate(d.LegacyFirmDue)
+		if res.Firm.IsZero() {
+			res.Firm = nullDate(d.Due)
+		}
 		if !res.Firm.IsZero() {
 			res.ClientCalculated = clientDueFrom(res.Firm, rules)
 			if res.Client.IsZero() {
