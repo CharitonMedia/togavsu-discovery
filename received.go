@@ -272,14 +272,8 @@ func (s *Server) templateLoaded(ctx context.Context, kind string) (bool, error) 
 	return s.templateReady(ctx, kind)
 }
 
-// setupPath is the setup screen's path: the setup checklist once it is registered, the
-// library page until then.
-func (s *Server) setupPath() string {
-	if _, ok := s.pageRoute("/admin/setup"); ok {
-		return "/admin/setup"
-	}
-	return "/admin/library"
-}
+// setupPath is slice K's Setup checklist, where the firm loads its templates.
+func (s *Server) setupPath() string { return "/admin/setup" }
 
 // People found.
 
@@ -638,7 +632,8 @@ func (s *Server) outputButton(ctx context.Context, v viewer, ctxTok, kind, name,
 		return b, err
 	}
 	if !loaded {
-		b.Missing = "Add your " + name + " template on the Setup screen"
+		// The same line the motion and letter endpoints refuse with (slice K).
+		b.Missing = strings.TrimSuffix(missingTemplate(kind).Error(), ".")
 		if v.admin() {
 			b.SetupHref = pageLink(ctxTok, s.setupPath())
 		}

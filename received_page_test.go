@@ -53,7 +53,7 @@ func sampleReceived(cur string) pageData {
 		Filters: []tab{{Label: "All", Href: "/m/discovery/sets/s1/received?tab=deficiencies", Current: true, Count: 4}, {Label: "Blank", Href: "/m/discovery/sets/s1/received?tab=deficiencies&kind=blank", Count: 1}},
 		Report:  action{Label: "File the report to the matter", Kind: "primary", API: "sets/s1/report", Return: "/sets/s1/received?tab=" + cur},
 		Letter:  outputButton{Name: "Golden Rule letter", Action: &action{Label: "Draft the Golden Rule letter", API: "sets/s1/letter", Return: "/sets/s1/received"}},
-		Motion:  outputButton{Name: "motion to compel", Missing: "Add your motion to compel template on the Setup screen", SetupHref: "/m/discovery/admin/library?context=x"},
+		Motion:  outputButton{Name: "motion to compel", Missing: "Add your motion to compel template on the Setup screen", SetupHref: "/m/discovery/admin/setup?context=x"},
 		Return:  "/sets/s1/received?tab=" + cur, Back: "/m/discovery/sets/s1?context=x",
 		Export: action{Label: "Export to Word", Kind: "primary", API: "sets/s1/deficiencies/export", Return: "/sets/s1/received?tab=deficiencies"},
 	}
