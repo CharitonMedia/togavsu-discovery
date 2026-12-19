@@ -1,0 +1,145 @@
+/* Answers received (slice I): pass list, outputs, pass tabs and the deficiency list. */
+
+.received-pass-list,
+.received-output-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.received-pass-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  min-width: 0;
+}
+
+.received-output-list {
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.received-missing {
+  margin: 0;
+  color: var(--ink);
+}
+
+.received-internal-tag,
+.received-kind {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--st-attention-edge);
+  border-radius: var(--radius);
+  background: var(--st-attention-tint);
+  color: var(--st-attention-ink);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.received-tab {
+  margin-top: 1rem;
+}
+
+.received-pass-facts {
+  margin: 0.75rem 0;
+}
+
+.received-scroll {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.received-table th[scope="row"] {
+  white-space: nowrap;
+}
+
+.received-contact-note {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.received-cards,
+.received-admissions {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.received-answer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.received-answer .kept-text {
+  margin-bottom: 0.75rem;
+}
+
+.received-quote {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  border-left: 3px solid var(--edge);
+  color: var(--ink);
+}
+
+.received-admissions li {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.received-admissions p {
+  margin: 0;
+}
+
+.received-reasons {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.received-def-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.received-def-objected {
+  border-left: 4px solid var(--st-attention-edge);
+}
+
+.received-def-blank {
+  border-left: 4px solid var(--st-overdue-edge);
+}
+
+.received-def-deficient {
+  border-left: 4px solid var(--st-progress-edge);
+}
+
+@media print {
+  .received-noprint,
+  .tabs,
+  .received-def-actions {
+    display: none !important;
+  }
+  .received-deficiencies .lede {
+    margin-bottom: 12pt;
+  }
+  .received-def {
+    border-left-width: 1px;
+    break-inside: avoid;
+  }
+  .received-kind {
+    border-color: #000000;
+    background: #ffffff;
+    color: #000000;
+  }
+}
