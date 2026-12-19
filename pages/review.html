@@ -1,6 +1,6 @@
 {{define "review"}}{{template "head" .}}
 {{with .Data}}{{$d := .}}
-<div class="review" data-review data-set="{{.SetID}}">
+<div class="review" data-review data-set="{{.SetID}}" data-review-user="{{$.Viewer.UserID}}">
 <p class="back-link"><a href="{{.SetHref}}">Back to the set</a></p>
 <section class="card review-status" aria-labelledby="review-status-title">
 <h2 id="review-status-title" class="review-status-title">Where review stands</h2>

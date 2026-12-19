@@ -67,10 +67,21 @@
       }
     });
 
-    // Try to keep what the person typed if they leave with the browser controls.
+    // Browsers can cancel foreground requests on navigation. Keep the current text
+    // in this tab before attempting any network save.
+    window.addEventListener('beforeunload', function (ev) {
+      for (var i = 0; i < forms.length; i++) {
+        if ((dirty(forms[i]) || forms[i].reviewSave) && !storeDraft(forms[i])) {
+          ev.preventDefault();
+          ev.returnValue = '';
+          break;
+        }
+      }
+    });
     window.addEventListener('pagehide', function () {
       for (var i = 0; i < forms.length; i++) {
         if (dirty(forms[i]) || forms[i].reviewSave) {
+          storeDraft(forms[i]);
           saveCurrent(forms[i], true);
         }
       }
@@ -124,6 +135,49 @@
       }
     }
     return false;
+  }
+
+  function draftKey(form) {
+    var user = form.closest('[data-review]').getAttribute('data-review-user');
+    var names = Array.from(fields(form), function (field) { return field.name; });
+    return user && names.length ? JSON.stringify(['discovery-review', user, new URL(form.action).pathname, names]) : '';
+  }
+
+  function storeDraft(form) {
+    var key = draftKey(form);
+    if (!key) {
+      return !dirty(form);
+    }
+    try {
+      var values = Array.from(fields(form), function (field) { return field.value; });
+      window.sessionStorage.setItem(key, JSON.stringify(values));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function restoreDraft(form) {
+    var key = draftKey(form);
+    if (!key) {
+      return;
+    }
+    try {
+      var saved = JSON.parse(window.sessionStorage.getItem(key));
+      var fs = fields(form);
+      if (Array.isArray(saved) && saved.length === fs.length) {
+        for (var i = 0; i < fs.length; i++) {
+          fs[i].value = saved[i];
+        }
+        if (dirty(form)) {
+          say(form, 'Unsaved changes restored in this tab.');
+        } else {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+    } catch (err) {
+      // Some frames do not allow browser storage.
+    }
   }
 
   // The form's fields without _return, so the endpoint answers with JSON.
@@ -200,6 +254,14 @@
       });
     }).then(function (out) {
       markSaved(form, submitted);
+      var key = draftKey(form);
+      if (key && !dirty(form)) {
+        try {
+          window.sessionStorage.removeItem(key);
+        } catch (err) {
+          // The server already saved the text.
+        }
+      }
       var now = new Date();
       var time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
       say(form, dirty(form) ? 'Unsaved changes' : 'Saved ' + time);
@@ -212,6 +274,7 @@
 
   function setupForm(form) {
     markSaved(form);
+    restoreDraft(form);
     var auto = form.querySelectorAll('[data-autosave]');
     for (var i = 0; i < auto.length; i++) {
       auto[i].addEventListener('blur', function () {
