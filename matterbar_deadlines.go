@@ -399,7 +399,7 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 			}
 		}
 	}
-	if res.Firm.IsZero() && res.Client.IsZero() {
+	if res.Firm.IsZero() {
 		return d, nil
 	}
 	if err := s.ensureDeadlineRow(ctx, setID); err != nil {
@@ -407,7 +407,7 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 	}
 	// Reapply both dates on every recompute. A previous partial update may have
 	// changed the core calendar without updating the set's saved dates.
-	if !res.Firm.IsZero() && d.DeadlineID.Valid && d.DeadlineID.String != "" {
+	if d.DeadlineID.Valid && d.DeadlineID.String != "" {
 		if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(d.DeadlineID.String), tok,
 			map[string]any{"due_on": dateText(res.Firm)}, nil); err != nil {
 			return d, err
@@ -629,6 +629,15 @@ func (s *Server) overrideSetDeadline(w http.ResponseWriter, r *http.Request, v v
 		due = t.Format(time.DateOnly)
 	}
 	err = s.withSetProcLock(ctx, d.SetID, func(ctx context.Context) error {
+		if in.Which == "client" && due != nil {
+			current, err := s.loadSetDeadlines(ctx, d.SetID)
+			if err != nil {
+				return err
+			}
+			if !current.Due.Valid && !current.FirmOverride.Valid && !current.Received.Valid && !current.Served.Valid {
+				return unprocessable("set a firm response deadline before setting a client deadline", nil)
+			}
+		}
 		if err := s.ensureDeadlineRow(ctx, d.SetID); err != nil {
 			return err
 		}
