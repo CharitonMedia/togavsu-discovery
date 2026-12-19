@@ -1,5 +1,9 @@
 {{define "start"}}{{template "head" .}}
-{{with .Data}}
+{{template "screen" .}}
+{{template "foot" .}}{{end}}
+
+{{/* Panels of the start page (layout page start). Each gets the pageData. */}}
+{{define "start-form"}}{{with .Data}}
 {{if and .Listed (not .Files)}}
 {{template "empty" (dict "Title" "This matter has no documents yet" "Body" "Upload the served requests or the answers you received to the matter's Documents, then come back here to start the set.")}}
 {{else}}
@@ -32,5 +36,9 @@
 </div>
 </form>
 {{end}}
-{{end}}
-{{template "foot" .}}{{end}}
+{{end}}{{end}}
+
+{{define "start-help"}}<section class="card lay-note">
+<p>Pick the document from this matter's Documents: a PDF, DOC, or DOCX.</p>
+<p>Pick Requests served on our client for questions your client has to answer. Pick Answers from the other side to check their responses to requests you served.</p>
+</section>{{end}}

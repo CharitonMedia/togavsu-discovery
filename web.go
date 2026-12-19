@@ -378,4 +378,6 @@ type pageData struct {
 	Message string
 	Head    pageHead
 	Nav     []navItem
+	// Screen is the page's panels in the viewer's order, on pages with a layout.
+	Screen *drawnScreen
 }

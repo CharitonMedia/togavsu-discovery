@@ -1,0 +1,99 @@
+/* Screen layouts: the setup bar, the Customize buttons, the hidden panels list and the
+   two columns a layout draws (layouts.go, pages/layouts.html). The bar's markup comes
+   from the Togavsu kit with the core's class names; these rules give it this module's
+   look, scoped under the bar's own classes so nothing else on a page changes. */
+
+.lay-screen > * + * { margin-top: var(--space-4); }
+.lay-main > * + *, .lay-side > * + * { margin-top: var(--space-4); }
+.lay-grid { align-items: stretch; }
+.lay-main, .lay-side { min-width: 0; }
+.lay-panel { min-width: 0; }
+.lay-panel > * + * { margin-top: var(--space-4); }
+.lay-note p:last-child { margin-bottom: 0; }
+
+/* Customize: each panel gets a dashed edge and a head with its name and buttons. */
+.lay-editing { border: 2px dashed var(--edge); border-radius: var(--radius); padding: var(--space-3); }
+.lay-panel-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.lay-panel-name { font-size: 1rem; margin: 0; }
+.lay-empty { margin: 0; }
+
+/* The setup bar. */
+.page-setups {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4); background: var(--paper);
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  font-size: var(--text-small);
+}
+.page-setups form.inline, .panel-ops form.inline, .hidden-panels form.inline { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; }
+.page-setups label { font-weight: 600; }
+.page-setups select, .page-setups input:not([type]), .page-setups input[type="text"] {
+  display: inline-block; width: auto; min-height: 2.25rem; padding: var(--space-1) var(--space-2);
+}
+.page-setups button, .page-setups .button, .panel-ops button, .hidden-panels button {
+  display: inline-flex; align-items: center; min-height: 2.25rem; padding: var(--space-1) var(--space-3);
+  font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+  color: var(--accent); background: var(--paper); border: 2px solid var(--accent); border-radius: var(--radius);
+}
+.page-setups button:hover, .page-setups .button:hover, .panel-ops button:hover, .hidden-panels button:hover {
+  background: var(--accent-tint); color: var(--accent-strong);
+}
+.page-setups .button.primary { background: var(--accent); color: #ffffff; }
+.page-setups .button.primary:hover { background: var(--accent-strong); color: #ffffff; }
+.page-setups button.link, .panel-ops button.link, .hidden-panels button.link {
+  border-color: transparent; background: transparent; padding: var(--space-1) var(--space-2); text-decoration: underline;
+}
+.page-setups button.danger { color: var(--st-overdue-ink); border-color: var(--st-overdue-ink); }
+.page-setups .visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.page-setups details.menu { position: relative; }
+.page-setups details.menu > summary { list-style: none; }
+.page-setups details.menu > summary::-webkit-details-marker { display: none; }
+.page-setups details.menu > .panel {
+  position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; min-width: 16rem;
+  padding: var(--space-3); background: var(--paper); border: 1px solid var(--rule);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.page-setups details.menu > .panel.wide { min-width: min(36rem, 90vw); }
+.page-setups details.menu > .panel form { display: grid; gap: var(--space-2); }
+.page-setups details.menu > .panel form.inline { display: inline-flex; }
+.page-setups .menu-list { list-style: none; margin: 0; padding: 0; }
+.page-setups .saved-layouts { padding: var(--space-3); box-shadow: none; }
+.page-setups .saved-layouts h2 { font-size: 1rem; }
+.page-setups .saved-layouts td { padding: var(--space-1) var(--space-2); vertical-align: middle; }
+.page-setups .saved-layouts td.actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.page-setups .tag { font-size: var(--text-small); font-weight: 600; color: var(--accent); }
+.page-setups .check { display: flex; align-items: center; gap: var(--space-2); font-weight: 400; }
+#layout-notice { margin: 0; }
+.customize-hint { margin: 0; color: var(--ink-2); font-size: var(--text-small); }
+.panel-ops { display: flex; flex-wrap: wrap; gap: var(--space-1); font-size: var(--text-small); }
+.hidden-panels ul { margin: 0; padding-left: var(--space-5); }
+.hidden-panels h2 { font-size: 1rem; }
+
+/* The review page: while the request list comes first, it is the rail beside the other
+   main panels, and the side column is the review forms. */
+.lay-screen-review .lay-grid { grid-template-columns: minmax(0, 1fr) 22rem; }
+.lay-rail { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.lay-rail > * + * { margin-top: 0; }
+.lay-rail > .lay-panel { grid-column: 2; }
+.lay-rail > .lay-panel:first-child { grid-column: 1; grid-row: 1 / span 20; align-self: stretch; }
+
+@media (max-width: 1199px) {
+  .lay-rail { display: block; }
+  .lay-rail > * + * { margin-top: var(--space-4); }
+  .lay-screen-review .lay-grid { grid-template-columns: minmax(0, 1fr) 20rem; }
+}
+@media (max-width: 959px) {
+  .lay-grid, .lay-screen-review .lay-grid { grid-template-columns: minmax(0, 1fr); }
+  .lay-screen-set .lay-side { order: -1; }
+  .page-setups details.menu > .panel { position: static; min-width: 0; margin-top: var(--space-2); }
+}
+@media print {
+  .page-setups, #layout-notice, .customize-hint, .panel-ops, .hidden-panels, .lay-panel-head { display: none !important; }
+  .lay-editing { border: 0; padding: 0; }
+  .lay-screen-review .lay-side form { display: none; }
+}

@@ -1,0 +1,33 @@
+{{/*
+Screen layouts (layouts.go). A page in layoutScreens calls {{template "screen" .}}
+between its head and foot. The setup bar comes first, then the shown panels in the
+viewer's order: the main column, and the side column beside it when it has panels. In
+Customize each panel gets a head with its name and its buttons, and the hidden panels
+are listed with Show buttons. Outside Customize a panel adds no markup beyond its body, so
+the standard setup looks like the page did before layouts.
+*/}}
+
+{{define "screen"}}{{with .Screen}}<div class="lay-screen lay-screen-{{.Page}}">
+{{.Bar}}
+{{if .Side}}<div class="with-panel lay-grid">
+<div class="with-panel-main lay-main{{if .Rail}} lay-rail{{end}}">
+{{range .Main}}{{template "screen-panel" .}}{{end}}
+</div>
+<div class="lay-side">
+{{range .Side}}{{template "screen-panel" .}}{{end}}
+</div>
+</div>{{else}}<div class="lay-main{{if .Rail}} lay-rail{{end}}">
+{{range .Main}}{{template "screen-panel" .}}{{end}}
+</div>{{end}}
+{{.Hidden}}
+</div>{{end}}{{end}}
+
+{{/* screen-panel: drawnPanel. One shown panel. */}}
+{{define "screen-panel"}}{{if .Editing}}<section class="lay-panel lay-editing" id="panel-{{.ID}}" aria-labelledby="panel-{{.ID}}-name">
+<div class="lay-panel-head"><h2 class="lay-panel-name" id="panel-{{.ID}}-name">{{.Title}}</h2>{{.Buttons}}</div>
+{{.Body}}
+</section>
+{{else}}<div class="lay-panel" id="panel-{{.ID}}">
+{{.Body}}
+</div>
+{{end}}{{end}}

@@ -1,10 +1,13 @@
 {{define "matter"}}{{template "head" .}}
-{{with .Data}}
-{{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
-{{end}}{{if .Sets}}
+{{template "screen" .}}
+{{template "foot" .}}{{end}}
+
+{{/* Panels of the matter Discovery tab (layout page matter). Each gets the pageData. */}}
+{{define "matter-flags"}}{{with .Data}}{{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
+{{end}}{{end}}{{end}}
+
+{{define "matter-sets"}}{{with .Data}}{{if .Sets}}
 <ol class="set-list">
 {{range .Sets}}{{template "set-row" (dict "S" . "Ctx" $.Context "ShowMatter" false)}}
 {{end}}</ol>
-{{else}}{{template "empty" (dict "Title" "No discovery on this matter yet" "Body" "Pick the served requests or the answers you received from this matter's documents, and Discovery reads them into a set." "Action" .Start)}}{{end}}
-{{end}}
-{{template "foot" .}}{{end}}
+{{else}}{{template "empty" (dict "Title" "No discovery on this matter yet" "Body" "Pick the served requests or the answers you received from this matter's documents, and Discovery reads them into a set." "Action" .Start)}}{{end}}{{end}}{{end}}
