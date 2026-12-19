@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -35,11 +36,13 @@ func (s *Server) listSets(w http.ResponseWriter, r *http.Request, v viewer) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": sets})
 }
 
-// createSetInput is the body createSet reads.
+// createSetInput is the body createSet reads. Type is what staff picked on the ROGs /
+// RFP menu: a request type, or answers_received. With a type, direction may be left out.
 type createSetInput struct {
 	MatterID  string `json:"matter_id"`
 	FileID    string `json:"file_id"`
 	Direction string `json:"direction" enum:"requests_received,answers_received"`
+	Type      string `json:"type" enum:"interrogatories,requests_for_production,requests_for_admission,mixed,answers_received"`
 }
 
 func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -52,8 +55,9 @@ func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, unprocessable("matter_id and file_id are required", nil))
 		return
 	}
-	if in.Direction != "requests_received" && in.Direction != "answers_received" {
-		s.fail(w, r, unprocessable("direction must be requests_received or answers_received", nil))
+	override, err := startType(&in)
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	ctx := r.Context()
@@ -66,46 +70,36 @@ func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	_ = f
+	if existing, err := s.setForFile(ctx, in.FileID, in.Direction); err != nil || existing != "" {
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.refuseSecondSet(w, r, existing)
+		return
+	}
 	md, err := s.markdownRendition(ctx, v.Token, in.FileID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	id := s.id()
-	now := s.now()
-	title := "Discovery set"
-	var due, deadlineID any
-	if in.Direction == "answers_received" {
-		title = "Answers received"
-	} else {
-		// Requests received owe a response: a core deadline on the matter, linked to the
-		// set. Until processing reads the served date it counts from today; the metadata
-		// pass then moves it to the served date plus response_days.
-		days, err := s.intSetting(ctx, "response_days")
-		if err != nil || days < one {
-			days = fallbackResponseDays
+	// A file never starts two sets of the same direction. The check and the insert hold
+	// one lock per file and direction, so two starts at once can't both get through.
+	var existing string
+	err = s.withFileStartLock(ctx, in.FileID, in.Direction, func(ctx context.Context) error {
+		var err error
+		if existing, err = s.setForFile(ctx, in.FileID, in.Direction); err != nil || existing != "" {
+			return err
 		}
-		d := s.firmNow(ctx, v.Token).AddDate(zero, zero, days).Format(time.DateOnly)
-		dl, err := s.createDeadline(ctx, v.Token, in.MatterID, "Discovery response: "+title, d, v.UserID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		due, deadlineID = d, dl
-	}
-	_, err = s.c.DB.ExecContext(ctx, `
-INSERT INTO sets (id, matter_id, source_file_id, direction, set_type, status, title, response_deadline, deadline_id, created_by, created_at, updated_at)
-VALUES ($1,$2,$3,$4,'unknown','processing',$5,$6::date,$7,$8,$9,$9)`,
-		id, in.MatterID, in.FileID, in.Direction, title, due, deadlineID, v.UserID, now)
+		return s.insertStartedSet(ctx, v, id, in, override, f, md)
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	_, err = s.c.DB.ExecContext(ctx, `INSERT INTO set_texts (set_id, definitions, instructions, markdown_body, updated_at) VALUES ($1,'','',$2,$3)`,
-		id, md, now)
-	if err != nil {
-		s.fail(w, r, err)
+	if existing != "" {
+		s.refuseSecondSet(w, r, existing)
 		return
 	}
 	if err := s.writeEvent(ctx, v.Token, "discovery.set_started", in.MatterID, "Started discovery set from file"); err != nil {
@@ -130,12 +124,22 @@ VALUES ($1,$2,$3,$4,'unknown','processing',$5,$6::date,$7,$8,$9,$9)`,
 	s.done(w, r, http.StatusCreated, setJSON(set))
 }
 
-func (s *Server) createDeadline(ctx context.Context, tok, matterID, title, due, responsible string) (string, error) {
+func (s *Server) createDeadline(ctx context.Context, tok, matterID, title, due, responsible, key string) (string, error) {
 	var out struct {
 		ID string `json:"id"`
 	}
-	body := map[string]any{"matter_id": matterID, "title": title, "due_on": due, "responsible_user_id": responsible}
-	if err := s.call(ctx, http.MethodPost, "/api/v1/deadlines", tok, body, &out); err != nil {
+	body, err := json.Marshal(map[string]string{"matter_id": matterID, "title": title, "due_on": due, "responsible_user_id": responsible})
+	if err != nil {
+		return "", err
+	}
+	resp, err := s.request(ctx, http.MethodPost, "/api/v1/deadlines", tok, map[string]string{
+		"Content-Type": "application/json", "Idempotency-Key": key,
+	}, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", err
 	}
 	return out.ID, nil

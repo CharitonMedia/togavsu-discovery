@@ -17,3 +17,9 @@ pending:
   - runtime: discovery.open_items_notice_delivery
     core: CORE-42
     reason: MOD-DSC-24 needs a core-issued set link for outstanding-items email and text notices.
+  # Slice A (matterbar): the ROGs / RFP file action in the core Documents view. It waits on
+  # core change C1, manifest file_items (CharitonMedia/togavsu PR 308, lane d2-core-hooks).
+  # Until it lands, the info bar's ROGs / RFP menu opens the document picker.
+  - field: file_items
+    core: C1
+    reason: Start a discovery set from a file in the Documents view.

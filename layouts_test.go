@@ -212,11 +212,7 @@ func declaredIDs(key string) []string {
 // The layout pages the module serves are exactly the manifest's, each declared panel
 // has a body template, and the manifest declares both layout scopes.
 func TestLayoutScreensMatchManifest(t *testing.T) {
-	raw, err := packageFS.ReadFile("package/" + modulekit.ManifestFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := modulekit.ParseManifest(raw)
+	m, err := installedManifest()
 	if err != nil {
 		t.Fatal(err)
 	}

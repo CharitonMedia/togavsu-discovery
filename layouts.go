@@ -164,15 +164,26 @@ var (
 	declaredPages map[string]modulekit.LayoutPage
 )
 
+// installedManifest is the manifest as the core installs it: the package with the
+// parts package/pending.yaml holds back taken out, so a part the pinned core doesn't
+// know yet (file_items) doesn't hide the layout pages.
+func installedManifest() (modulekit.Manifest, error) {
+	files, err := Files()
+	if err != nil {
+		return modulekit.Manifest{}, err
+	}
+	ip, err := modulekit.Installable(files)
+	if err != nil {
+		return modulekit.Manifest{}, err
+	}
+	return modulekit.ParseManifest(ip.Files[modulekit.ManifestFile])
+}
+
 // declaredLayout is page as the manifest declares it: the standard layout.
 func declaredLayout(page string) modulekit.LayoutArrangement {
 	declaredOnce.Do(func() {
 		declaredPages = map[string]modulekit.LayoutPage{}
-		raw, err := packageFS.ReadFile("package/" + modulekit.ManifestFile)
-		if err != nil {
-			return
-		}
-		m, err := modulekit.ParseManifest(raw)
+		m, err := installedManifest()
 		if err != nil {
 			return
 		}

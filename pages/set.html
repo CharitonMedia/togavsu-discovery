@@ -16,7 +16,7 @@
 <div><dt>Type</dt><dd>{{.Type}}</dd></div>
 <div><dt>Served by</dt><dd>{{or .ServingParty "Not read yet"}}</dd></div>
 <div><dt>Received</dt><dd>{{or .Received "Not read yet"}}</dd></div>
-<div><dt>Firm response due</dt><dd>{{template "deadline" .Due}}</dd></div>
+<div><dt>Firm response due</dt><dd>{{template "deadline" .Due}}{{with .DatesHref}} <a href="{{.}}">Deadlines</a>{{end}}</dd></div>
 {{with .ClientDue}}{{if .Set}}<div><dt>Client answers due</dt><dd>{{template "deadline" .}}</dd></div>{{end}}{{end}}
 {{if .Counts}}<div><dt>Requests</dt><dd><ul class="setpage-counts">{{range .Counts}}<li>{{.Text}}</li>{{end}}</ul></dd></div>{{end}}
 </dl>

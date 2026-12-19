@@ -176,6 +176,7 @@ type setPageData struct {
 	NoObjections                                          bool
 	NoObjectionsToggle                                    action
 	Client                                                *clientPanel
+	DatesHref                                             string
 }
 
 // clientPanel is the sharing status, portal access and open requests.
@@ -251,6 +252,9 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		Tabs: s.setTabs(set, ctxTok, tabName), NoObjections: noObj, Total: len(set.Questions),
 		NoObjectionsToggle: action{Label: "Turn on No objections needed", API: "sets/" + set.ID + "/no-objections", Return: ret,
 			Fields: map[string]string{"no_objections": fmt.Sprint(!noObj)}},
+	}
+	if set.Direction == "requests_received" {
+		d.DatesHref = pageLink(ctxTok, ret+"/deadlines")
 	}
 	if noObj {
 		d.NoObjectionsToggle.Label = "Turn off No objections needed"
