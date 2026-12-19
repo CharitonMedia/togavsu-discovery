@@ -1,18 +1,36 @@
 {{define "start"}}{{template "head" .}}
 {{with .Data}}
-<form method="post" action="{{prefix}}/api/sets">
+{{if and .Listed (not .Files)}}
+{{template "empty" (dict "Title" "This matter has no documents yet" "Body" "Upload the served requests or the answers you received to the matter's Documents, then come back here to start the set.")}}
+{{else}}
+<form method="post" action="{{prefix}}/api/sets" class="card form-card">
 {{template "ctx" $.Context}}
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="_return" value="/matter">
 <input type="hidden" name="matter_id" value="{{.MatterID}}">
-<label>File id <input name="file_id" required></label>
-<label>Direction
-<select name="direction">
-<option value="requests_received">Requests received</option>
-<option value="answers_received">Answers received</option>
-</select>
+{{if .Listed}}
+<fieldset class="choice-list">
+<legend>Which document was served?</legend>
+<p class="field-help">The matter's documents, newest first.</p>
+{{range $i, $f := .Files}}<label class="choice">
+<input type="radio" name="file_id" value="{{$f.ID}}"{{if $f.Checked}} checked{{end}} required>
+<span class="choice-text"><span class="choice-name">{{$f.Name}}</span>{{if $f.Added}} <span class="choice-meta">added <time datetime="{{$f.Added}}">{{$f.Added}}</time></span>{{end}}</span>
 </label>
-<button type="submit">Start</button>
+{{end}}</fieldset>
+{{else}}
+{{template "notice" (dict "Tone" "attention" "Text" "The matter's document list could not be read just now, so type the document's id instead.")}}
+{{template "field" (dict "ID" "file-id" "Name" "file_id" "Label" "Document id" "Help" "Copy it from the document's details in the matter's Documents." "Required" true)}}
+{{end}}
+<fieldset class="choice-list">
+<legend>What is it?</legend>
+<label class="choice"><input type="radio" name="direction" value="requests_received" checked> <span class="choice-text"><span class="choice-name">Requests served on our client</span> <span class="choice-meta">Interrogatories, requests for production or admission to answer</span></span></label>
+<label class="choice"><input type="radio" name="direction" value="answers_received"> <span class="choice-text"><span class="choice-name">Answers from the other side</span> <span class="choice-meta">Their responses to requests we served, to check</span></span></label>
+</fieldset>
+<div class="card-actions">
+<button type="submit" class="btn btn-primary">Start the set</button>
+<a class="btn btn-secondary" href="{{.Back}}">Cancel</a>
+</div>
 </form>
+{{end}}
 {{end}}
 {{template "foot" .}}{{end}}

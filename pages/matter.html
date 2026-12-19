@@ -1,13 +1,10 @@
 {{define "matter"}}{{template "head" .}}
 {{with .Data}}
-{{if .Flags}}<p class="flags">{{range .Flags}}<span class="flag">{{.}}</span> {{end}}</p>{{end}}
-<p><a href="{{link $.Context "/matter/start" "matter_id" .MatterID}}">Start discovery from file</a></p>
-{{if .Sets}}
-<ul>
-{{range .Sets}}
-<li><a href="{{link $.Context (printf "/sets/%s" .ID)}}">{{.Title}}</a> — {{.Status}}</li>
-{{end}}
-</ul>
-{{else}}<p>No sets on this matter yet.</p>{{end}}
+{{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
+{{end}}{{if .Sets}}
+<ol class="set-list">
+{{range .Sets}}{{template "set-row" (dict "S" . "Ctx" $.Context "ShowMatter" false)}}
+{{end}}</ol>
+{{else}}{{template "empty" (dict "Title" "No discovery on this matter yet" "Body" "Pick the served requests or the answers you received from this matter's documents, and Discovery reads them into a set." "Action" .Start)}}{{end}}
 {{end}}
 {{template "foot" .}}{{end}}
