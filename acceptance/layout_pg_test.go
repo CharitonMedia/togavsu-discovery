@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"encoding/json"
 	"html"
 	"net/http"
 	"net/url"
@@ -38,7 +39,7 @@ func TestStaffArrangesMatterTab(t *testing.T) {
 
 	list := k.want(staff.Do("GET", "/api/v1/layout-pages", nil), http.StatusOK)
 	if !strings.Contains(list.Body, `"`+page+`"`) {
-		t.Fatalf("layout-pages lacks %s: %s", page, list.Body)
+		t.Fatalf("layout-pages lacks %s: %d", page, list.Code)
 	}
 
 	tok := k.ctx(coretest.Staff, w.Matter)
@@ -58,7 +59,7 @@ func TestStaffArrangesMatterTab(t *testing.T) {
 		"panel": {"sets"}, "op": {"up"}, "past": {"flags"}, "edit": {"1"}}
 	res := k.want(staff.Do("POST", "/m/"+discovery.ID+"/layout/panel", form, "X-CSRF-Token", ""), http.StatusSeeOther)
 	if loc := res.Loc; !strings.Contains(loc, "/m/discovery/matter?") || !strings.Contains(loc, "layout_notice=") {
-		t.Fatalf("back to %q", loc)
+		t.Fatalf("back to %s", pathOnly(loc))
 	}
 
 	r = k.want(staff.Do("GET", at("/matter?edit=1", tok), nil), http.StatusOK)
@@ -180,7 +181,7 @@ func TestAgentSetupDefaultAndLimit(t *testing.T) {
 	}
 	r := k.doTok(staff, tok, "POST", "/api/layouts/home/setups", map[string]any{"name": "No list"})
 	if r.Code != http.StatusConflict || !strings.Contains(r.Body, `"conflict"`) {
-		t.Fatalf("a second setup named No list: %d %s", r.Code, r.Body)
+		t.Fatalf("a second setup named No list: %d %s", r.Code, bodyCode(r.Body))
 	}
 	if a.SetupLimit < 1 {
 		t.Fatalf("no setup limit: %+v", a)
@@ -190,6 +191,24 @@ func TestAgentSetupDefaultAndLimit(t *testing.T) {
 	}
 	r = k.doTok(staff, tok, "POST", "/api/layouts/home/setups", map[string]any{"name": "One too many"})
 	if r.Code != http.StatusConflict || !strings.Contains(r.Body, `"layout_limit"`) {
-		t.Fatalf("past the setup limit: %d %s", r.Code, r.Body)
+		t.Fatalf("past the setup limit: %d %s", r.Code, bodyCode(r.Body))
 	}
+}
+
+// bodyCode is the error code a JSON answer names, for failure messages, which must not
+// print whole answers or pages.
+func bodyCode(body string) string {
+	var p struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal([]byte(body), &p) != nil || p.Code == "" {
+		return "(no code)"
+	}
+	return p.Code
+}
+
+// pathOnly is an address without its query, which can carry a context token.
+func pathOnly(loc string) string {
+	path, _, _ := strings.Cut(loc, "?")
+	return path
 }

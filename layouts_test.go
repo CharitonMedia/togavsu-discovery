@@ -159,6 +159,7 @@ func screens(t *testing.T) []screenPage {
 		{"set/client", "/sets/s1?tab=client", client},
 		{"review", "/sets/s1/review?q=q2&filter=attention", sampleReviewPages()["review"]},
 		{"admin", "/admin/library", sp["admin"]},
+		{"matterbar-deadlines", "/sets/s1/deadlines", matterbarPages(t)["matterbar-deadlines"]},
 	}
 }
 
@@ -180,7 +181,7 @@ func drawn(t *testing.T, s *Server, sc screenPage, ctxTok string, edit bool) ([]
 	w := httptest.NewRecorder()
 	s.page(w, r, sc.pd.Viewer, name, sc.pd.Head, sc.pd.Matter, sc.pd.Data)
 	if w.Code != http.StatusOK {
-		t.Fatalf("%s: %d %s", sc.key, w.Code, w.Body.String())
+		t.Fatalf("%s: %d %s", sc.key, w.Code, bodyCode(w.Body.String()))
 	}
 	body := w.Body.String()
 	var ids []string
@@ -310,11 +311,11 @@ func TestLayoutBackKeepsState(t *testing.T) {
 		}
 		want, _ := url.Parse(sc.path)
 		if u.Path != Prefix+want.Path || u.Query().Get("context") != ctxTok || u.Query().Has("edit") {
-			t.Errorf("%s: back to %s", sc.key, m[one])
+			t.Errorf("%s: back to %s", sc.key, pathOnly(m[one]))
 		}
 		for k := range want.Query() {
 			if u.Query().Get(k) != want.Query().Get(k) {
-				t.Errorf("%s: back to %s loses %s", sc.key, m[one], k)
+				t.Errorf("%s: back to %s loses %s", sc.key, pathOnly(m[one]), k)
 			}
 		}
 	}
@@ -344,10 +345,10 @@ func TestLayoutFormRoundTrip(t *testing.T) {
 	back := "/m/discovery/sets/s1?context=" + ctxTok + "&filter=attention"
 	w := post("panel", url.Values{"context": {ctxTok}, "page": {"set"}, "back": {back}, "panel": {"requests"}, "op": {"up"}, "past": {"filters"}, "edit": {"1"}})
 	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/m/discovery/sets/s1?") || !strings.Contains(loc, "edit=1") || !strings.Contains(loc, "filter=attention") {
-		t.Fatalf("panel post: %d %s", w.Code, loc)
+		t.Fatalf("panel post: %d %s", w.Code, pathOnly(loc))
 	}
 	if last := c.last(); last.Method != http.MethodPost || last.Path != "/api/v1/modules/discovery/layout-pages/set/panels/requests/up" || last.Auth != "Bearer "+modTok || last.Context != ctxTok {
-		t.Fatalf("core call: %+v", last)
+		t.Fatalf("core call: %s %s", last.Method, last.Path)
 	}
 	if got := screen(); !slices.Equal(got, []string{"facts", "notices", "requests", "filters", "no-objections", "instructions"}) {
 		t.Fatalf("after move: %v", got)
@@ -433,16 +434,16 @@ func TestLayoutAgentEndpoints(t *testing.T) {
 	for _, tc := range cases {
 		w := agentCall(t, h, tc.method, tc.path, ctxTok, tc.body)
 		if w.Code != http.StatusOK {
-			t.Errorf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body.String())
+			t.Errorf("%s %s: %d %s", tc.method, tc.path, w.Code, bodyCode(w.Body.String()))
 			continue
 		}
 		var a modulekit.LayoutArrangement
 		if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || a.Page != modulekit.LayoutPageID(ID, "review") || len(a.Panels) == zero {
-			t.Errorf("%s %s: answered %s", tc.method, tc.path, w.Body.String())
+			t.Errorf("%s %s: answered %s", tc.method, tc.path, bodyCode(w.Body.String()))
 		}
 		last := c.last()
 		if last.Method != tc.coreMethod || last.Path != tc.corePath || last.Auth != "Bearer "+modTok || last.Context != ctxTok {
-			t.Errorf("%s %s: core call %+v", tc.method, tc.path, last)
+			t.Errorf("%s %s: core call %s %s", tc.method, tc.path, last.Method, last.Path)
 			continue
 		}
 		if tc.coreBody == nil {
@@ -467,7 +468,7 @@ func TestLayoutAgentEndpoints(t *testing.T) {
 	var a modulekit.LayoutArrangement
 	_ = json.Unmarshal(w.Body.Bytes(), &a)
 	if hidden := slices.IndexFunc(a.Panels, func(p modulekit.LayoutPanel) bool { return p.ID == "notes" && p.Hidden }); hidden < zero {
-		t.Errorf("the hide doesn't show in the next read: %s", w.Body.String())
+		t.Errorf("the hide doesn't show in the next read: %s", bodyCode(w.Body.String()))
 	}
 }
 
@@ -486,7 +487,7 @@ func TestLayoutAgentErrors(t *testing.T) {
 		{http.MethodGet, "/api/layouts/m.discovery.set"},
 	} {
 		if w := agentCall(t, h, tc.method, tc.path, ctxTok, ""); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":"not_found"`) {
-			t.Errorf("%s: %d %s", tc.path, w.Code, w.Body.String())
+			t.Errorf("%s: %d %s", tc.path, w.Code, bodyCode(w.Body.String()))
 		}
 	}
 	for _, tc := range []struct{ path, body string }{
@@ -496,13 +497,13 @@ func TestLayoutAgentErrors(t *testing.T) {
 		{"/api/layouts/set/setups/x/rename", `{"name":""}`},
 	} {
 		if w := agentCall(t, h, http.MethodPost, tc.path, ctxTok, tc.body); w.Code != http.StatusUnprocessableEntity {
-			t.Errorf("%s: %d %s", tc.path, w.Code, w.Body.String())
+			t.Errorf("%s: %d %s", tc.path, w.Code, bodyCode(w.Body.String()))
 		}
 	}
 	c.mu.Lock()
 	for _, call := range c.calls[n:] {
 		if strings.Contains(call.Path, "/layout-pages/") {
-			t.Errorf("a refused call reached the core: %+v", call)
+			t.Errorf("a refused call reached the core: %s %s", call.Method, call.Path)
 		}
 	}
 	c.mu.Unlock()
@@ -529,12 +530,12 @@ func TestLayoutAgentErrors(t *testing.T) {
 		var body map[string]any
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		if w.Code != tc.want || body["code"] == nil || body["message"] == nil {
-			t.Errorf("core %d %q: answered %d %s", tc.status, tc.code, w.Code, w.Body.String())
+			t.Errorf("core %d %q: answered %d %s", tc.status, tc.code, w.Code, bodyCode(w.Body.String()))
 		}
 		switch tc.code {
 		case "layout_limit", "conflict", "idempotency_conflict", "scope_denied":
 			if body["code"] != tc.code || body["message"] != "Refused for the test." {
-				t.Errorf("%s answered %s", tc.code, w.Body.String())
+				t.Errorf("%s answered %s", tc.code, bodyCode(w.Body.String()))
 			}
 		}
 	}
@@ -543,7 +544,7 @@ func TestLayoutAgentErrors(t *testing.T) {
 	c.ack = true
 	c.mu.Unlock()
 	if w := agentCall(t, h, http.MethodPost, "/api/layouts/home/panels/about/show", ctxTok, ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"acknowledged":true}` {
-		t.Errorf("acknowledged: %d %s", w.Code, w.Body.String())
+		t.Errorf("acknowledged: %d %s", w.Code, bodyCode(w.Body.String()))
 	}
 
 	// No core address or token: the module's usual answer, no panic. The viewer check
@@ -554,7 +555,7 @@ func TestLayoutAgentErrors(t *testing.T) {
 	w := httptest.NewRecorder()
 	bare.getScreenLayout(w, r, viewer{UserID: "u1", Roles: []string{"staff"}})
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "core_unavailable") {
-		t.Errorf("no core: %d %s", w.Code, w.Body.String())
+		t.Errorf("no core: %d %s", w.Code, bodyCode(w.Body.String()))
 	}
 }
 
@@ -577,4 +578,22 @@ func TestLayoutEndpointsInOpenAPI(t *testing.T) {
 			t.Errorf("OpenAPI lacks %s %s", want.method, want.path)
 		}
 	}
+}
+
+// bodyCode is the error code a JSON answer names, for failure messages, which must not
+// print whole answers or pages.
+func bodyCode(body string) string {
+	var p struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal([]byte(body), &p) != nil || p.Code == "" {
+		return "(no code)"
+	}
+	return p.Code
+}
+
+// pathOnly is an address without its query, which can carry a context token.
+func pathOnly(loc string) string {
+	path, _, _ := strings.Cut(loc, "?")
+	return path
 }

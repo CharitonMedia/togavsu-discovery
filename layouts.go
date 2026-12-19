@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,6 +73,8 @@ var layoutScreens = map[string]string{
 	"set":    "set",
 	"review": "review",
 	"admin":  "library",
+
+	"matterbar-deadlines": "deadlines",
 }
 
 // isLayoutPage reports whether page is one of the module's layout_pages ids.
@@ -273,7 +276,29 @@ type drawnScreen struct {
 	// Rail is true when the first shown main panel is the review page's request list,
 	// which then draws as the rail beside the other main panels, as it did before.
 	Rail bool
+	// Pinned is a line drawn above the panels that no layout can hide: on the review
+	// page, the request the forms change, when no shown panel names it.
+	Pinned template.HTML
 }
+
+// drew reports whether any of the panels is on the screen.
+func (d *drawnScreen) drew(ids ...string) bool {
+	for _, col := range [][]drawnPanel{d.Main, d.Side} {
+		for _, p := range col {
+			if slices.Contains(ids, p.ID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// reviewNamers are the review panels that name the request the page is on, and
+// reviewEditors the panels whose forms change that request.
+var (
+	reviewNamers  = []string{"request", "notes"}
+	reviewEditors = []string{"objection", "privilege", "firm-answer"}
+)
 
 // emptyPanel is what Customize shows in a panel with nothing to show right now, so the
 // person can still move or hide it.
@@ -305,6 +330,15 @@ func drawScreen(l screenLayout, name, tab string, pd pageData) (*drawnScreen, er
 		}
 	}
 	out.Rail = name == "review" && len(out.Main) > one && out.Main[zero].ID == "requests"
+	// With The request and Notes both hidden, the objection, privilege and firm answer
+	// forms would change a request the page doesn't name, so name it above the panels.
+	if name == "review" && !out.drew(reviewNamers...) && out.drew(reviewEditors...) {
+		var buf bytes.Buffer
+		if err := pages.ExecuteTemplate(&buf, "review-for", pd); err != nil {
+			return nil, fmt.Errorf("review-for: %w", err)
+		}
+		out.Pinned = template.HTML(buf.String())
+	}
 	return out, nil
 }
 

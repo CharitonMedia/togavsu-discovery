@@ -9,6 +9,7 @@ the standard setup looks like the page did before layouts.
 
 {{define "screen"}}{{with .Screen}}<div class="lay-screen lay-screen-{{.Page}}">
 {{.Bar}}
+{{.Pinned}}
 {{if .Side}}<div class="with-panel lay-grid">
 <div class="with-panel-main lay-main{{if .Rail}} lay-rail{{end}}">
 {{range .Main}}{{template "screen-panel" .}}{{end}}

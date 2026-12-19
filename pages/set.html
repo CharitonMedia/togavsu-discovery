@@ -61,7 +61,7 @@
 </div>{{end}}
 </div>
 </article>
-{{else}}{{if .Total}}{{template "empty" (dict "Title" "No requests match" "Body" "Choose All to see every request in this set.")}}{{else}}{{template "empty" (dict "Title" "No requests read yet" "Body" "Discovery is still reading the document, or it found no numbered requests. Check back in a minute; if the set stays empty, check that the document has its numbered requests in the text.")}}{{end}}{{end}}{{end}}{{end}}
+{{else}}{{if and .Total .Filters}}{{template "empty" (dict "Title" "No requests match" "Body" "No request in this set fits this filter." "Action" (dict "Label" "Show all requests" "Href" (index .Filters 0).Href "Class" "btn btn-secondary"))}}{{else if .Total}}{{template "empty" (dict "Title" "No requests match" "Body" "Choose All to see every request in this set.")}}{{else}}{{template "empty" (dict "Title" "No requests read yet" "Body" "Discovery is still reading the document, or it found no numbered requests. Check back in a minute; if the set stays empty, check that the document has its numbered requests in the text.")}}{{end}}{{end}}{{end}}{{end}}
 
 {{define "set-no-objections"}}{{with .Data}}{{with .NoObjectionsToggle}}{{if .API}}<section class="card setpage-switch" aria-labelledby="no-objections-title">
 <h2 class="card-title" id="no-objections-title">No objections needed</h2>

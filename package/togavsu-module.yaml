@@ -184,6 +184,15 @@ layout_pages:
       - id: firm-answer
         title: Firm answer
         side: true
+  - id: deadlines
+    title: Set deadlines
+    panels:
+      - id: dates
+        title: Counted from
+      - id: firm
+        title: Firm deadline
+      - id: client
+        title: Client deadline
   - id: library
     title: Setup
     panels:
@@ -212,7 +221,7 @@ help:
 
         **Where it is:** on a matter, the **Discovery** tab; on Home, **Discovery** (open sets by deadline). Start from a PDF, DOC or DOCX already on the matter with **Start discovery from file**.
 
-        Each person can arrange the Discovery screens: Home, the matter tab, the start page, a set, firm review, and Setup. Click **Customize** to move panels up or down, move them to the other column, or hide them, and **Save as** to keep a setup under a name. Your arrangement changes only your screen, never what you can see.
+        Each person can arrange the Discovery screens: Home, the matter tab, the start page, a set, a set's deadlines, firm review, and Setup. Click **Customize** to move panels up or down, move them to the other column, or hide them, and **Save as** to keep a setup under a name. Your arrangement changes only your screen, never what you can see.
 
         Every screen action is also a JSON endpoint under `/m/discovery/api/`, described at `/m/discovery/api/openapi.json`, for agents with a context token.
     - id: client-answers

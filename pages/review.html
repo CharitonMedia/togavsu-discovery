@@ -18,6 +18,11 @@
 {{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
 {{end}}</section>{{end}}{{end}}
 
+{{/* review-for: the request the review forms change, drawn above the panels when The
+     request and Notes are both hidden (layouts.go), so a form never edits a request the
+     page doesn't name. */}}
+{{define "review-for"}}{{with .Data}}{{with .Current}}<p class="review-for" id="review-for"><span class="review-for-label">Reviewing request {{.Question.Number}}</span>{{with .Question.PlainText}} <span class="review-for-text">{{.}}</span>{{end}}</p>{{end}}{{end}}{{end}}
+
 {{define "review-requests"}}{{template "review-list" .Data}}{{end}}
 
 {{define "review-request"}}{{with .Data}}{{$d := .}}{{with .Current}}{{template "review-main" (dict "D" $d "C" . "Ctx" $.Context "CSRF" $.CSRF)}}{{else}}<div class="review-main">
