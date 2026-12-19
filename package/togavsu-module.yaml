@@ -37,7 +37,7 @@ permissions:
   - scope: events:read
     reason: Hear file.updated, file.trashed and doc_tender.category_updated.
   - scope: events:write
-    reason: Write discovery.set_started, shared, client_submitted, firm_reviewed, attorney_approved, served, exhibit_assigned and production_served.
+    reason: Write discovery.set_started, shared, client_submitted, firm_reviewed, attorney_approved, served, exhibit_assigned, production_served and set_deleted.
   - scope: settings:read
     reason: Read response days, chunk size, Bates settings, role labels and notify list.
   - scope: ai:use
@@ -53,6 +53,9 @@ permissions:
   - scope: contracts:call
     required: false
     reason: Ask the PDF module (togavsu-pdf) for a redacted copy of a file before it is produced.
+  - scope: mail:send
+    required: false
+    reason: Email the client a reminder of the requests still open before their due date.
 widgets:
   - id: due
     title: Discovery due
@@ -201,9 +204,19 @@ help:
         **Firm checklists:** an admin drops a .txt file (the title on the first line, then one item per line, with an optional " | " and a plain version) or a .ts file (one exported object with a title and items) on **Setup > Firm checklists**. Discovery reads the file as data and never runs it. Staff put a checklist on a matter from the ROGs / RFP menu; it becomes a set of type Checklist that goes to the client like served requests.
 
         **Local rules:** an admin uploads a court's local rules (PDF, DOCX or text) and names the court and county on **Setup > Local rules**. Matters in that court show the rules, discovery topics first, as a reference. Discovery never changes a deadline, template or document because of a local rule.
+    - id: reminders
+      title: Reminders and sets started from filed documents
+      keywords: [reminder, text, email, auto, filed, Doc Tender, type check]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        **Reminders:** once a set is sent to the client, Discovery reminds the client before the client due date, on the days the reminder_days_before setting names (7, 3 and 1 days before, unless the firm changes it), by email, text or both (reminder_channels). Each reminder lists only the requests still open; a request the firm objected to is left out. Texts go through the texting module, which keeps the client's consent, opt-out and quiet hours. Nothing goes once the client submits, when nothing is open, or when staff turn reminders off on the set's **Client** tab, which also shows the next reminder and how the last one went.
+
+        **Sets started from filed documents:** when Doc Tender files a matter document as discovery, Discovery starts a set of requests from it and tells the notify list. The set shows **Parsed, waiting for review**: confirm the type, or delete the set if the document isn't discovery for the client to answer. A document starts a set this way once. Turn this off with the auto_parse_on_tag setting.
 consumes:
   # Slice H (production): redacted copies before production. docs/contracts/pdf.redact.v1.md.
   - contract: pdf.redact.v1
+  # Slice L (reminders): reminder texts to the client. Texting keeps consent, opt-out and quiet hours.
+  - contract: sms.send.v1
 events: [file.updated, file.trashed, doc_tender.category_updated, file.version_created]
 notifications:
   - kind: client_submitted
@@ -211,6 +224,9 @@ notifications:
     default_channels: [in_app, email]
   - kind: client_question
     label: A client asked a question about discovery
+    default_channels: [in_app, email]
+  - kind: set_auto_started
+    label: A document filed as discovery started a set that needs its type checked
     default_channels: [in_app, email]
 emits:
   - discovery.set_started
@@ -222,6 +238,7 @@ emits:
   - discovery.exhibit_assigned
   - discovery.production_served
   - discovery.file_redacted
+  - discovery.set_deleted
 ai_tasks:
   # Underscore slugs map 1:1 to SPEC §8.5 dotted ids (discovery_metadata ↔ discovery.metadata).
   - id: discovery_metadata
@@ -361,3 +378,16 @@ settings:
   # Slice K (setup) settings:
 
   # Slice L (reminders) settings:
+  - key: reminder_days_before
+    label: Days before the client due date that reminders go, separated by commas (leave empty for no reminders)
+    type: string
+    default: "7,3,1"
+  - key: reminder_channels
+    label: How reminders reach the client
+    type: enum
+    options: [both, email, text]
+    default: both
+  - key: auto_parse_on_tag
+    label: Start a set when Doc Tender files a matter document as discovery
+    type: bool
+    default: "true"
