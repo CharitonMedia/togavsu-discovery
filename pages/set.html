@@ -1,7 +1,7 @@
 {{define "set"}}{{template "head" .}}
 {{with .Data}}
 <p class="back-link"><a href="{{.Back}}">All sets on this matter</a></p>
-<section class="card set-facts" aria-labelledby="set-facts-title">
+<section class="card setpage-facts" aria-labelledby="set-facts-title">
 <h2 id="set-facts-title" class="sr">About this set</h2>
 <dl class="facts">
 <div><dt>Status</dt><dd>{{template "badge" (dict "Status" .Status "Word" .Word)}}</dd></div>
@@ -9,19 +9,29 @@
 <div><dt>Served by</dt><dd>{{or .ServingParty "Not read yet"}}</dd></div>
 <div><dt>Received</dt><dd>{{or .Received "Not read yet"}}</dd></div>
 <div><dt>Firm response due</dt><dd>{{template "deadline" .Due}}</dd></div>
+{{with .ClientDue}}{{if .Set}}<div><dt>Client answers due</dt><dd>{{template "deadline" .}}</dd></div>{{end}}{{end}}
+{{if .Counts}}<div><dt>Requests</dt><dd><ul class="setpage-counts">{{range .Counts}}<li>{{.Text}}</li>{{end}}</ul></dd></div>{{end}}
 </dl>
+{{template "progress" .Strip.Progress}}
 {{template "strip" .Strip}}
 </section>
+{{if .NoObjections}}{{template "notice" (dict "Tone" "info" "Title" "No objections needed" "Text" "The firm agreed to answer this set without objections. Firm review hides the objection picker and the response leaves objection text out.")}}{{end}}
 {{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
 {{end}}
+{{with .Tabs}}{{template "tabs" (dict "Label" "Parts of this set" "Tabs" .)}}{{end}}
+{{with .Client}}{{template "setpage-client" (dict "P" . "Ctx" $.Context "CSRF" $.CSRF)}}{{else}}
 <div class="with-panel">
 <div class="with-panel-main">
-<h2 class="section-title">Requests</h2>
-{{if .Questions}}
-{{range .Questions}}<article class="request" id="{{anchor .Number}}">
+<h2 class="section-title" id="requests">Requests</h2>
+{{if .Filters}}<nav class="setpage-filters" aria-label="Show requests"><ul class="chips">
+{{range .Filters}}<li><a class="chip setpage-filter" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}} <span class="setpage-filter-count">{{.Count}}</span></a></li>
+{{end}}</ul></nav>{{end}}
+{{if .Jump}}<nav class="setpage-jump" aria-label="Jump to a request">{{template "chips" .Jump}}</nav>{{end}}
+{{range .Cards}}<article class="request" id="{{anchor .Number}}" aria-labelledby="{{anchor .Number}}-title">
 <header class="request-head">
-<span class="request-tab"><span class="sr">Request </span>{{.Number}}</span>
+<span class="request-tab" id="{{anchor .Number}}-title"><span class="sr">Request </span>{{.Number}}</span>
 <span class="request-type">{{itemTypeWord .ItemType}}</span>
+<span class="setpage-request-status">{{template "badge" (dict "Status" .Status "Word" .Word)}}</span>
 </header>
 <div class="request-body">
 {{if .PlainText}}<p class="request-plain">{{.PlainText}}</p>{{end}}
@@ -34,16 +44,82 @@
 {{if .ClientAnswer}}<div class="request-answer">
 <p class="request-answer-label">Client's answer</p>
 <div class="kept-text">{{.ClientAnswer}}</div>
-</div>{{end}}
+</div>{{else if .Open}}<p class="request-notes setpage-waiting">The client hasn't answered this yet.</p>{{end}}
 {{if .ValidationMessage}}{{template "notice" (dict "Tone" .CheckTone "Title" "Answer check" "Text" .CheckText)}}{{end}}
 {{if .ObjectionText}}<div class="request-objection"><p class="request-answer-label">Objection</p><div class="kept-text">{{.ObjectionText}}</div></div>{{end}}
 {{if .ReviewNotes}}<p class="request-notes"><span class="request-hint-label">Staff notes:</span> {{.ReviewNotes}}</p>{{end}}
+{{if .Split.API}}<div class="setpage-request-tools">
+{{template "action" (dict "A" .Split "Ctx" $.Context "CSRF" $.CSRF)}}
+{{with .Merge}}{{template "action" (dict "A" . "Ctx" $.Context "CSRF" $.CSRF)}}{{end}}
+</div>{{end}}
 </div>
 </article>
-{{end}}
-{{else}}{{template "empty" (dict "Title" "No requests read yet" "Body" "Discovery is still reading the document, or it found no numbered requests. Check back in a minute; if the set stays empty, check that the document has its numbered requests in the text.")}}{{end}}
+{{else}}{{if .Total}}{{template "empty" (dict "Title" "No requests match" "Body" "Choose All to see every request in this set.")}}{{else}}{{template "empty" (dict "Title" "No requests read yet" "Body" "Discovery is still reading the document, or it found no numbered requests. Check back in a minute; if the set stays empty, check that the document has its numbered requests in the text.")}}{{end}}{{end}}
+{{with .NoObjectionsToggle}}{{if .API}}<section class="card setpage-switch" aria-labelledby="no-objections-title">
+<h2 class="card-title" id="no-objections-title">No objections needed</h2>
+<p class="card-sub">Turn this on when the firm already agreed to answer this set without objections.</p>
+<div class="card-actions">{{template "action" (dict "A" . "Ctx" $.Context "CSRF" $.CSRF)}}</div>
+</section>{{end}}{{end}}
 </div>
 {{template "side-panel" (dict "ID" "set-panel" "Title" "Instructions and definitions" "Sections" .Panel)}}
 </div>
 {{end}}
+{{end}}
 {{template "foot" .}}{{end}}
+
+{{/* setpage-client: dict P (clientPanel), Ctx, CSRF. The Client tab: the client link and
+     the outstanding items notice. */}}
+{{define "setpage-client"}}{{with .P}}
+<section class="card setpage-link" aria-labelledby="client-link-title">
+<div class="card-head">
+<h2 class="card-title" id="client-link-title">Client link</h2>
+<p class="card-sub">The client signs in to the client portal and opens this link to answer the requests.</p>
+</div>
+{{if not .Shared}}
+{{template "notice" (dict "Tone" "info" "Text" "This set hasn't gone to the client yet. Send it to make the client link.")}}
+<div class="card-actions">{{template "action" (dict "A" .Send "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>
+{{else}}
+{{with .Link}}{{if eq .State "active"}}
+<div class="field setpage-copy">
+<label for="client-link">Link for the client</label>
+<p class="field-help" id="client-link-help">Copy it into an email or a message to the client. It works for a client signed in to the portal.</p>
+<input id="client-link" class="setpage-link-field" type="text" readonly value="{{.LinkPath}}" aria-describedby="client-link-help client-link-copied" data-setpage-link>
+<button type="button" class="btn btn-secondary" data-setpage-copy="client-link" hidden>Copy link</button>
+<p class="setpage-copied" id="client-link-copied" role="status" data-setpage-copied></p>
+</div>
+{{else if eq .State "expired"}}{{template "notice" (dict "Tone" "attention" "Title" "The link has expired" "Text" "The client can't open the set. Make a new link and send it.")}}
+{{else if eq .State "revoked"}}{{template "notice" (dict "Tone" "attention" "Title" "The link is off" "Text" "The firm revoked the link, so the client can't open the set. Make a new link to let them back in.")}}
+{{else}}{{template "notice" (dict "Tone" "info" "Text" "This set went to the client before client links. Make a link to send them one.")}}{{end}}{{end}}
+<dl class="facts setpage-link-facts">
+{{if .Times.Expires}}<div><dt>{{if eq .Link.State "active"}}Expires{{else}}Expired or ended{{end}}</dt><dd>{{.Times.Expires}}</dd></div>{{end}}
+{{if .Times.Created}}<div><dt>Made</dt><dd>{{.Times.Created}}</dd></div>{{end}}
+{{if .Times.Revoked}}<div><dt>Revoked</dt><dd>{{.Times.Revoked}}</dd></div>{{end}}
+<div><dt>Client last opened it</dt><dd>{{or .Times.Opened "Not opened yet"}}</dd></div>
+</dl>
+<div class="card-actions setpage-link-actions">
+{{template "action" (dict "A" .Regenerate "Ctx" $.Ctx "CSRF" $.CSRF)}}
+{{if eq .Link.State "active"}}{{template "action" (dict "A" .Revoke "Ctx" $.Ctx "CSRF" $.CSRF)}}{{end}}
+</div>
+<p class="muted setpage-note">Regenerate makes a new link and the old one stops working. Revoke turns the link off until you make a new one.</p>
+{{end}}
+{{with .Access}}{{if not .HasAccess}}{{template "notice" (dict "Tone" "attention" "Title" "Client portal" "Text" .Message)}}{{end}}{{end}}
+</section>
+
+<section class="card setpage-open" aria-labelledby="open-items-title">
+<div class="card-head">
+<h2 class="card-title" id="open-items-title">What's still open</h2>
+<p class="card-sub">{{if .Open}}{{len .Open}} {{if eq (len .Open) 1}}request has{{else}}requests have{{end}} no answer, no file and aren't marked not applicable.{{else}}Every request has an answer.{{end}}</p>
+</div>
+{{if .Open}}<ol class="setpage-open-list">
+{{range .Open}}<li><span class="setpage-open-num">Request {{.Number}}</span> {{.Text}}</li>
+{{end}}</ol>{{end}}
+{{if .Texting}}{{template "notice" (dict "Tone" "attention" "Title" "Texting" "Text" .Texting)}}{{end}}
+{{if and .Shared .Open}}<div class="card-actions">{{template "action" (dict "A" .Notice "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>
+<p class="muted setpage-note">Sends the client this list and the link by email, and by text when texting is set up.</p>{{end}}
+{{with .Last}}<dl class="facts setpage-last">
+<div><dt>Last notice</dt><dd>{{.SentAt}}, {{.Count}} open</dd></div>
+<div><dt>Email</dt><dd>{{.Email}}</dd></div>
+<div><dt>Text</dt><dd>{{.Text}}</dd></div>
+</dl>{{end}}
+</section>
+{{end}}{{end}}

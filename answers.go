@@ -26,7 +26,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, v viewer) {
 	qid := r.PathValue("qid")
 	set, _, err := s.requireQuestion(ctx, v.Token, setID, qid)
 	if err == nil {
-		err = clientMay(v, set)
+		err = s.clientMayOpen(ctx, v, set)
 	}
 	if err != nil {
 		s.fail(w, r, err)

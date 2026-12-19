@@ -24,13 +24,13 @@ func clientMay(v viewer, set setRow) error {
 	return nil
 }
 
-// requireClientSet is requireSet plus clientMay.
+// requireClientSet is requireSet plus clientMay and the set's client link (clientMayOpen).
 func (s *Server) requireClientSet(ctx context.Context, v viewer, setID string) (setRow, error) {
 	set, err := s.requireSet(ctx, v.Token, setID)
 	if err != nil {
 		return setRow{}, err
 	}
-	if err := clientMay(v, set); err != nil {
+	if err := s.clientMayOpen(ctx, v, set); err != nil {
 		return setRow{}, err
 	}
 	return set, nil
@@ -110,7 +110,7 @@ func (s *Server) uploadAnswerFile(w http.ResponseWriter, r *http.Request, v view
 	ctx := r.Context()
 	set, q, err := s.requireQuestion(ctx, v.Token, r.PathValue("id"), r.PathValue("qid"))
 	if err == nil {
-		err = clientMay(v, set)
+		err = s.clientMayOpen(ctx, v, set)
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -326,7 +326,7 @@ func (s *Server) addSupplement(w http.ResponseWriter, r *http.Request, v viewer)
 	ctx := r.Context()
 	set, q, err := s.requireQuestion(ctx, v.Token, r.PathValue("id"), in.QuestionID)
 	if err == nil {
-		err = clientMay(v, set)
+		err = s.clientMayOpen(ctx, v, set)
 	}
 	if err != nil {
 		s.fail(w, r, err)
