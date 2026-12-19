@@ -1,0 +1,108 @@
+/* Firm review (slice E). Every rule is scoped under .review or a .review-... class.
+   The page is three columns on a wide screen: the request list, the current request and
+   the review panel. Narrower screens drop the list above the request, then put the
+   panel under it. */
+
+.page-body:has(.review) { max-width: 92rem; }
+.review > * + * { margin-top: var(--space-4); }
+.review-status { padding: var(--space-4) var(--space-5); }
+.review-status-title { font-size: var(--text-small); color: var(--muted); font-weight: 600; margin: 0 0 var(--space-1); }
+.review-stage { margin: 0; font-weight: 600; max-width: var(--measure); }
+.review-status .notice { margin-top: var(--space-3); }
+
+.review-grid {
+  display: grid; gap: var(--space-5); align-items: start;
+  grid-template-columns: 15rem minmax(0, 1fr) 22rem;
+}
+.review-main { min-width: 0; }
+.review-main > * + * { margin-top: var(--space-4); }
+
+/* The request list: one row per request, a colored edge for its status, its word and
+   its flags in words. */
+.review-list { position: sticky; top: 6.5rem; max-height: calc(100vh - 7.5rem); overflow-y: auto; }
+.review-list-box { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); }
+.review-list-box > summary { padding: var(--space-3) var(--space-4); font-weight: 650; cursor: pointer; border-bottom: 1px solid var(--rule); }
+.review-list-count { font-weight: 500; color: var(--ink-2); font-size: var(--text-small); }
+.review-list-empty { padding: var(--space-3) var(--space-4); margin: 0; }
+.review-items { list-style: none; margin: 0; padding: var(--space-1) 0; }
+.review-item a {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--space-2); align-items: baseline;
+  padding: var(--space-2) var(--space-3); color: var(--ink); text-decoration: none;
+  border-left: 5px solid var(--st-edge);
+}
+.review-item.st-none a { border-left-color: var(--st-none-edge); }
+.review-item a:hover { background: var(--accent-tint); }
+.review-item.is-current a { background: var(--accent-tint); box-shadow: inset 0 0 0 2px var(--accent); font-weight: 650; }
+.review-item-num { font-weight: 700; min-width: 2.5ch; }
+.review-item-word { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-small); color: var(--ink-2); }
+.review-item .badge-mark { width: 0.65em; height: 0.65em; border-radius: 2px; background: var(--st-fill); border: 1px solid var(--st-edge); flex: none; }
+.review-item-flags { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: 2px; }
+
+/* Flags read as small words with a border, never color alone. */
+.review-flags { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.review-flag {
+  display: inline-block; padding: 0 var(--space-2); border: 1px solid var(--edge); border-radius: 999px;
+  font-size: 0.75rem; font-weight: 600; color: var(--ink-2); background: var(--paper); line-height: 1.6;
+}
+
+/* Previous and Next, with the request's place between them. */
+.review-steps { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.review-position { margin: 0; font-weight: 600; color: var(--ink-2); text-align: center; flex: 1 1 8rem; }
+.review-keys { font-size: var(--text-small); margin: 0; }
+.review-key { display: none; }
+.review-js .review-key {
+  display: inline-block; margin-left: var(--space-1); padding: 0 0.35em; border: 1px solid currentColor; border-radius: 3px;
+  font: 600 0.75rem/1.4 var(--font-sans);
+}
+.review-request { margin-top: var(--space-2); scroll-margin-top: 6.5rem; }
+.review-request .request-head { flex-wrap: wrap; }
+.review-request-status { padding-bottom: var(--space-1); margin-left: auto; }
+.review-request-title { font-size: 1.0625rem; margin: 0 0 var(--space-3); }
+.review-files-label { margin-top: var(--space-3); }
+.review-files { margin: 0; padding-left: var(--space-5); overflow-wrap: anywhere; }
+
+/* Versions and the word diff: added words underlined on green, removed words struck
+   through on red, each with a hidden word for screen readers. */
+.review-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.review-version { border: 1px solid var(--rule); border-radius: var(--radius); }
+.review-version > summary { padding: var(--space-2) var(--space-3); cursor: pointer; font-weight: 600; font-size: 0.9375rem; }
+.review-diff { padding: var(--space-2) var(--space-3) var(--space-3); border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.review-diff ins { background: var(--st-done-tint); color: var(--st-done-edge); text-decoration: underline; text-decoration-thickness: 2px; }
+.review-diff del { background: var(--st-overdue-tint); color: var(--st-overdue-edge); text-decoration: line-through; text-decoration-thickness: 2px; }
+
+/* The review panel. */
+.review-panel { min-width: 0; display: grid; gap: var(--space-4); }
+.review-panel-title { font-size: var(--text-large); margin: 0; }
+.review-box { padding: var(--space-4); }
+.review-box-title { font-size: 1.0625rem; margin: 0 0 var(--space-3); }
+.review-box .field { margin-bottom: var(--space-3); }
+.review-form + .review-form { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--rule); }
+.review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.review-saved { font-size: var(--text-small); color: var(--st-done-ink); font-weight: 600; }
+.review-saved.is-error { color: var(--st-overdue-ink); }
+.review-comeback-state { margin: 0 0 var(--space-2); font-size: var(--text-small); color: var(--ink-2); }
+.review-claims { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; gap: var(--space-2); }
+.review-claim { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--rule); }
+.review-claim-text { margin: 0; overflow-wrap: anywhere; }
+.review-claim-what { font-weight: 600; }
+.review-claim-log { font-size: var(--text-small); color: var(--ink-2); }
+.review-firm-versions { margin-top: var(--space-3); }
+.review-firm-versions > summary { cursor: pointer; font-weight: 600; margin-bottom: var(--space-2); }
+
+@media (max-width: 1199px) {
+  .review-grid { grid-template-columns: minmax(0, 1fr) 20rem; }
+  .review-list { grid-column: 1 / -1; position: static; max-height: none; }
+  .review-items { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2); }
+  .review-item a { border: 1px solid var(--rule); border-left-width: 5px; border-radius: var(--radius); }
+  .review-item-flags { display: none; }
+}
+@media (max-width: 959px) {
+  .review-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 599px) {
+  .review-status, .review-box { padding: var(--space-3); }
+  .review-position { order: -1; flex-basis: 100%; text-align: left; }
+}
+@media print {
+  .review-list, .review-panel form, .review-steps, .review-keys { display: none; }
+}
