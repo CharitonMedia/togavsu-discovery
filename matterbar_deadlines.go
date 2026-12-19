@@ -394,9 +394,9 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 	if err := s.ensureDeadlineRow(ctx, setID); err != nil {
 		return d, err
 	}
-	// The core deadlines move first, so a core that refuses leaves the set as it was and
-	// the next pass tries again.
-	if d.DeadlineID.Valid && d.DeadlineID.String != "" && dateText(nullDate(d.Due)) != dateText(res.Firm) {
+	// Reapply both dates on every recompute. A previous partial update may have
+	// changed the core calendar without updating the set's saved dates.
+	if d.DeadlineID.Valid && d.DeadlineID.String != "" {
 		if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(d.DeadlineID.String), tok,
 			map[string]any{"due_on": dateText(res.Firm)}, nil); err != nil {
 			return d, err
@@ -409,7 +409,7 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 				return d, err
 			}
 			d.ClientDeadlineID = sql.NullString{String: id, Valid: true}
-		} else if dateText(nullDate(d.ClientDue)) != dateText(res.Client) {
+		} else {
 			if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(d.ClientDeadlineID.String), tok,
 				map[string]any{"due_on": dateText(res.Client)}, nil); err != nil {
 				return d, err
