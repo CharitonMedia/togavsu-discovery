@@ -22,9 +22,10 @@ Fields:
 - "type": one of "interrogatories", "requests_for_production", "requests_for_admission" or "mixed" (more than one kind of item).
 - "serving_party": the party who served the document ("Plaintiff", "Respondent", or the party's name when the document gives it).
 - "date_served": the date the document was served, as YYYY-MM-DD. Look at the certificate of service, "served on" or "dated" lines.
+- "service_method": how the certificate of service says it was served: "mail" (postal mail, such as U.S. mail or first class mail), "electronic" (email, electronic filing or electronic service), "hand", "fax" or "other".
 
 Respond with ONLY a JSON object, no markdown fences and no prose:
-{"title": "string or null", "type": "interrogatories|requests_for_production|requests_for_admission|mixed|null", "serving_party": "string or null", "date_served": "YYYY-MM-DD or null"}
+{"title": "string or null", "type": "interrogatories|requests_for_production|requests_for_admission|mixed|null", "serving_party": "string or null", "date_served": "YYYY-MM-DD or null", "service_method": "mail|electronic|hand|fax|other|null"}
 
 Use null for any field the document does not state. Never guess.`
 
@@ -243,6 +244,9 @@ type metadataAnswer struct {
 	Type         flexString `json:"type"`
 	ServingParty flexString `json:"serving_party"`
 	DateServed   flexString `json:"date_served"`
+	// ServiceMethod is how the certificate of service says it was served. Answers from
+	// before it was asked have none, and read as unknown.
+	ServiceMethod flexString `json:"service_method"`
 }
 
 var setTypes = map[string]string{
