@@ -150,7 +150,8 @@
     }
     try {
       var values = Array.from(fields(form), function (field) { return field.value; });
-      window.sessionStorage.setItem(key, JSON.stringify(values));
+      var baseline = Array.from(fields(form), function (field) { return field.getAttribute('data-saved-value'); });
+      window.sessionStorage.setItem(key, JSON.stringify({ values: values, baseline: baseline }));
       return true;
     } catch (err) {
       return false;
@@ -164,17 +165,31 @@
     }
     try {
       var saved = JSON.parse(window.sessionStorage.getItem(key));
-      var fs = fields(form);
-      if (Array.isArray(saved) && saved.length === fs.length) {
-        for (var i = 0; i < fs.length; i++) {
-          fs[i].value = saved[i];
-        }
-        if (dirty(form)) {
-          say(form, 'Unsaved changes restored in this tab.');
-        } else {
-          window.sessionStorage.removeItem(key);
-        }
+      if (!saved) {
+        return;
       }
+      var fs = fields(form);
+      if (!Array.isArray(saved.values) || !Array.isArray(saved.baseline) ||
+          saved.values.length !== fs.length || saved.baseline.length !== fs.length) {
+        window.sessionStorage.removeItem(key);
+        return;
+      }
+      var matches = function (values) {
+        return Array.from(fs).every(function (field, i) { return field.value === values[i]; });
+      };
+      if (matches(saved.values)) {
+        window.sessionStorage.removeItem(key);
+        return;
+      }
+      if (!matches(saved.baseline)) {
+        window.sessionStorage.removeItem(key);
+        say(form, 'The answer changed after this tab’s draft. The saved version is shown.', true);
+        return;
+      }
+      for (var i = 0; i < fs.length; i++) {
+        fs[i].value = saved.values[i];
+      }
+      say(form, 'Unsaved changes restored in this tab.');
     } catch (err) {
       // Some frames do not allow browser storage.
     }
