@@ -105,7 +105,7 @@
   var pendingSaves = new WeakMap();
   var inFlightAnswers = new WeakMap();
   var pendingUploads = new Map();
-  var failedUploads = new Set();
+  var failedUploads = new Map();
 
   function formBody(form) {
     var data = new FormData(form);
@@ -398,12 +398,15 @@
           if (!results.every(Boolean)) {
             return false;
           }
+          if (pendingUploads.size) {
+            return confirmAnswers();
+          }
           if (failedUploads.size) {
             return false;
           }
-          return (!pendingUploads.size && Array.prototype.every.call(forms, function (form) {
+          return Array.prototype.every.call(forms, function (form) {
             return lastSaved.get(form) === formBody(form) && !pendingSaves.has(form);
-          })) || confirmAnswers();
+          }) || confirmAnswers();
         });
       }
       send.addEventListener('submit', function (ev) {
@@ -511,33 +514,35 @@
     if (!list.length) {
       return;
     }
-    var sent = 0;
-    function next(i) {
-      if (i >= list.length) {
-        status.textContent = sent === 1 ? 'Sent 1 file.' : 'Sent ' + sent + ' files.';
-        return true;
-      }
-      status.textContent = 'Sending ' + list[i].name + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : '') + '\u2026';
-      return sendFile(box, list[i]).then(function (j) {
-        sent++;
-        listFile(box, j);
-        return next(i + 1);
-      }, function (err) {
-        status.textContent = list[i].name + ': ' + err.message;
-        return false;
-      });
-    }
-    var prior = pendingUploads.get(box) || Promise.resolve(true);
-    var batch = prior.then(function () { return next(0); }).then(function (ok) {
-      if (pendingUploads.get(box) === batch) {
-        pendingUploads.delete(box);
-        if (ok) {
-          failedUploads.delete(box);
-        } else {
-          failedUploads.add(box);
+    var prior = pendingUploads.get(box) || Promise.resolve();
+    var batch = prior.then(async function () {
+      var failed = failedUploads.get(box) || new Map();
+      var sent = 0;
+      for (var i = 0; i < list.length; i++) {
+        var file = list[i];
+        // The picker creates a new File object when the client selects a failed file again.
+        var key = JSON.stringify([file.name, file.size, file.lastModified, file.type]);
+        status.textContent = 'Sending ' + file.name + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : '') + '\u2026';
+        try {
+          var result = await sendFile(box, file);
+          failed.delete(key);
+          sent++;
+          listFile(box, result);
+        } catch (err) {
+          failed.set(key, file.name + ': ' + err.message);
         }
       }
-      return ok;
+      if (failed.size) {
+        failedUploads.set(box, failed);
+        status.textContent = Array.from(failed.values()).join(' ') + ' Choose the files that failed to try again.';
+      } else {
+        failedUploads.delete(box);
+        status.textContent = sent === 1 ? 'Sent 1 file.' : 'Sent ' + sent + ' files.';
+      }
+    }).finally(function () {
+      if (pendingUploads.get(box) === batch) {
+        pendingUploads.delete(box);
+      }
     });
     pendingUploads.set(box, batch);
   }
