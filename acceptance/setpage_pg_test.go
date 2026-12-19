@@ -47,12 +47,22 @@ func TestSetPageRequestsTab(t *testing.T) {
 	}
 
 	// No objections needed: staff turn it on; the page says so; off again.
+	k.want(k.do(coretest.Staff, "PATCH", "/api/sets/"+setID+"/questions/"+qid+"/review", matter,
+		map[string]any{"objection_text": "Previously saved objection."}), http.StatusOK)
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/no-objections", matter, map[string]any{"no_objections": true}), http.StatusOK)
 	if k.moduleCount(`SELECT count(*) FROM sets WHERE id = $1 AND no_objections AND no_objections_by IS NOT NULL`, setID) != 1 {
 		t.Fatal("the switch didn't turn on")
 	}
 	if page := k.do(coretest.Staff, "GET", "/sets/"+setID, matter, nil).Body; !strings.Contains(page, "The firm agreed to answer this set without objections") {
 		t.Error("the set page doesn't say No objections needed is on")
+	}
+	var result map[string]any
+	export := k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/export", matter, nil), http.StatusCreated)
+	k.decode(export, &result)
+	text := docxText(k.downloadFile(coretest.Attorney, str(result["file_id"])))
+	if strings.Contains(text, "Previously saved objection.") || strings.Contains(text, "Subject to and without waiving") ||
+		!strings.Contains(text, "Avery Sample, 1 Test Lane, Testcounty") {
+		t.Errorf("the export should include the answer and omit both objection lines: %s", text)
 	}
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/no-objections", matter, map[string]any{"no_objections": false}), http.StatusOK)
 	if k.moduleCount(`SELECT count(*) FROM sets WHERE id = $1 AND NOT no_objections AND no_objections_by IS NULL`, setID) != 1 {
