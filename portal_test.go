@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -11,6 +12,19 @@ import (
 	"testing"
 	"time"
 )
+
+func TestPortalPageAllowsSameOriginConnections(t *testing.T) {
+	page := portalSamplePages(t)["client"]
+	rec := httptest.NewRecorder()
+	(&Server{}).render(rec, http.StatusOK, "client", page)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("render returned status %d", rec.Code)
+	}
+	policy := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(policy, "default-src 'none';") || !strings.Contains(policy, "connect-src 'self';") {
+		t.Fatalf("unexpected portal content security policy: %q", policy)
+	}
+}
 
 // portalSamplePages is every slice D page with data shaped like its handler's. The
 // foundation's samplePages adds them, so TestPagesDraw checks their markup and words.
