@@ -80,7 +80,7 @@ func TestMODDSC20StartWithoutTypingAnID(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.want(k.do(coretest.Staff, "POST", "/api/sets", w.Matter,
-		map[string]any{"matter_id": w.Matter, "file_id": served, "type": "interrogatories"}), http.StatusInternalServerError)
+		map[string]any{"matter_id": w.Matter, "file_id": served, "type": "interrogatories"}), http.StatusBadGateway)
 	if n := k.modQuery(`SELECT COUNT(*) FROM sets WHERE source_file_id = $1`, served); n != 0 {
 		t.Fatalf("failed start left %d sets for the file", n)
 	}
