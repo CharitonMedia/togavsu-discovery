@@ -122,10 +122,19 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
+    - id: client-questions
+      title: Questions from clients
+      keywords: [client, question, ask, reply, portal]
+      covers: [/modules/discovery/tabs/matter, /modules/discovery/tabs/home]
+      body: |
+        A client answering in the client portal can press **Ask your attorney** on any request. The question goes to **Questions from clients** in the Discovery navigation, grouped by matter and set, and the set's notify list hears about it. **Send reply** puts the reply under the request on the client's page; **Mark done** takes the question off the open list. **Print this list** prints the questions and replies.
 events: [file.updated, file.trashed, doc_tender.category_updated]
 notifications:
   - kind: client_submitted
     label: Client submitted discovery answers
+    default_channels: [in_app, email]
+  - kind: client_question
+    label: A client asked a question about discovery
     default_channels: [in_app, email]
 emits:
   - discovery.set_started

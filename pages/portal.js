@@ -1,0 +1,454 @@
+/* Slice D (portal): the client pages' helpers. Every page works without this file;
+   it adds autosave (blur, Next, Back and leaving the page) with the kit's offline
+   queue, uploads by drag and drop or the phone camera, local times, the instructions
+   panel and print buttons. */
+(function () {
+  'use strict';
+
+  var scriptSrc = document.currentScript ? document.currentScript.src : '';
+
+  function onReady(fn) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', fn);
+    } else {
+      fn();
+    }
+  }
+
+  function csrfToken() {
+    var el = document.querySelector('input[name="csrf"]');
+    return el ? el.value : '';
+  }
+
+  // Times: show each stored time in the phone's time zone.
+  function localTime(iso, kind) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) {
+      return '';
+    }
+    var clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (kind === 'clock') {
+      return clock;
+    }
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) + ' at ' + clock;
+  }
+
+  function timeElement(iso, kind) {
+    var t = document.createElement('time');
+    t.setAttribute('datetime', iso);
+    t.setAttribute('data-portal-time', kind);
+    t.textContent = localTime(iso, kind);
+    return t;
+  }
+
+  function localizeTimes(root) {
+    var list = root.querySelectorAll('time[data-portal-time]');
+    for (var i = 0; i < list.length; i++) {
+      var text = localTime(list[i].getAttribute('datetime'), list[i].getAttribute('data-portal-time'));
+      if (text) {
+        list[i].textContent = text;
+      }
+    }
+  }
+
+  // The kit's offline queue keeps a save made with no signal and sends it when the
+  // phone is back online. It is served beside this file.
+  function loadOfflineQueue() {
+    if (!scriptSrc || window.TogavsuFormsOffline) {
+      return;
+    }
+    var s = document.createElement('script');
+    s.src = scriptSrc.replace(/portal\.js(\?.*)?$/, 'forms-offline.js');
+    s.async = true;
+    s.onload = function () {
+      if (window.TogavsuFormsOffline) {
+        window.TogavsuFormsOffline.flush();
+      }
+    };
+    document.head.appendChild(s);
+  }
+
+  function setupPrint() {
+    document.addEventListener('click', function (ev) {
+      if (ev.target.closest('[data-portal-print]')) {
+        window.print();
+      }
+    });
+  }
+
+  function openPanel(id) {
+    var el = document.getElementById(id);
+    if (el && el.tagName === 'DETAILS') {
+      el.open = true;
+    }
+  }
+
+  function setupInstructions() {
+    document.addEventListener('click', function (ev) {
+      var a = ev.target.closest('[data-portal-open]');
+      if (a) {
+        openPanel(a.getAttribute('data-portal-open'));
+      }
+    });
+    if (window.location.hash === '#instructions') {
+      openPanel('instructions');
+    }
+  }
+
+  // Status marks drawn the same way as the page's badge block.
+  var words = { none: 'Not started', progress: 'In progress', attention: 'Needs attention', done: 'Done', overdue: 'Overdue' };
+
+  function badge(status, word) {
+    var b = document.createElement('span');
+    b.className = 'badge st-' + status;
+    var mark = document.createElement('span');
+    mark.className = 'badge-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    b.appendChild(mark);
+    b.appendChild(document.createTextNode(word || words[status] || words.none));
+    return b;
+  }
+
+  function para(text, cls) {
+    var p = document.createElement('p');
+    if (cls) {
+      p.className = cls;
+    }
+    p.textContent = text;
+    return p;
+  }
+
+  // Autosave.
+
+  var lastSaved = new WeakMap();
+
+  function formBody(form) {
+    var data = new FormData(form);
+    var out = new URLSearchParams();
+    data.forEach(function (v, k) {
+      if (k !== '_return') {
+        out.append(k, v);
+      }
+    });
+    return out.toString();
+  }
+
+  function say(form, text, isError) {
+    var line = form.querySelector('[data-portal-saved]');
+    if (!line) {
+      return;
+    }
+    line.classList.toggle('portal-saved-error', !!isError);
+    line.textContent = text;
+  }
+
+  function showSaved(form, out) {
+    var line = form.querySelector('[data-portal-saved]');
+    if (line) {
+      line.classList.remove('portal-saved-error');
+      line.textContent = 'Saved at ';
+      line.appendChild(timeElement(out.saved_at || new Date().toISOString(), 'clock'));
+    }
+    var card = form.closest('.portal-request');
+    if (!card) {
+      return;
+    }
+    var holder = card.querySelector('[data-portal-badge]');
+    if (holder && out.status) {
+      holder.textContent = '';
+      holder.appendChild(badge(out.status, out.status_word));
+    }
+    var check = card.querySelector('[data-portal-check]');
+    if (check) {
+      check.textContent = '';
+      var msg = out.not_applicable ? 'You said this one does not apply to you.' : out.validation_message;
+      if (msg) {
+        var tone = out.validation_status === 'pass' || out.not_applicable ? 'done' : 'attention';
+        if (out.validation_status === 'unchecked') {
+          tone = 'info';
+          msg = 'We could not check this answer just now. Your lawyer\u2019s office will look at it.';
+        }
+        var box = document.createElement('div');
+        box.className = 'notice notice-' + tone;
+        box.appendChild(para(msg));
+        if (out.validation_missing && !out.not_applicable) {
+          var miss = para(' ' + out.validation_missing, 'portal-missing');
+          var label = document.createElement('strong');
+          label.textContent = 'Missing:';
+          miss.insertBefore(label, miss.firstChild);
+          box.appendChild(miss);
+        }
+        check.appendChild(box);
+      }
+    }
+    updateOverview(card.id, out.status);
+  }
+
+  // Keep the overview strip and the "still needs an answer" chips in step.
+  function updateOverview(anchor, status) {
+    if (!anchor || !status) {
+      return;
+    }
+    var cells = document.querySelectorAll('.strip-cells a[href="#' + anchor + '"]');
+    for (var i = 0; i < cells.length; i++) {
+      var li = cells[i].closest('li');
+      var number = cells[i].querySelector('.cell-num');
+      var label = 'Question ' + (number ? number.textContent : '') + ': ' + (words[status] || words.none);
+      if (li) {
+        li.className = 'cell st-' + status;
+      }
+      cells[i].setAttribute('title', label);
+      var sr = cells[i].querySelector('.sr');
+      if (sr) {
+        sr.textContent = label;
+      }
+    }
+    var chips = document.querySelectorAll('.portal-overview .chips a[href="#' + anchor + '"]');
+    for (var j = 0; j < chips.length; j++) {
+      var item = chips[j].closest('li');
+      if (status === 'done' && item) {
+        item.parentNode.removeChild(item);
+      } else {
+        chips[j].className = 'chip st-' + status;
+      }
+    }
+    var left = document.querySelectorAll('.portal-overview .chips li').length;
+    var intro = document.querySelector('.portal-overview .todo-intro');
+    if (intro) {
+      intro.textContent = left === 0 ? 'Every question has an answer. Look them over, then send them at the end of the page.' :
+        left + (left === 1 ? ' question still needs an answer:' : ' questions still need an answer:');
+    }
+  }
+
+  // save sends one answer form and answers with a promise that settles once the save
+  // is done, queued or refused.
+  function save(form, opts) {
+    opts = opts || {};
+    var body = formBody(form);
+    if (!opts.force && lastSaved.get(form) === body) {
+      return Promise.resolve();
+    }
+    var na = form.querySelector('[data-portal-na]');
+    var reason = form.querySelector('[name="not_applicable_reason"]');
+    if (na && na.checked && reason && !reason.value.trim()) {
+      say(form, 'Add a short reason why it does not apply, then it saves.', true);
+      return Promise.resolve();
+    }
+    var url = form.getAttribute('action');
+    var headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() };
+    say(form, 'Saving\u2026', false);
+    return fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'same-origin', keepalive: !!opts.keepalive })
+      .then(function (res) {
+        return res.json().then(function (j) { return { ok: res.ok, j: j }; }, function () { return { ok: res.ok, j: {} }; });
+      })
+      .then(function (r) {
+        if (!r.ok) {
+          say(form, (r.j && r.j.message) || 'This did not save. Try again.', true);
+          return;
+        }
+        lastSaved.set(form, body);
+        showSaved(form, r.j);
+      })
+      .catch(function () {
+        if (window.TogavsuFormsOffline) {
+          window.TogavsuFormsOffline.enqueue(url, body, headers);
+          lastSaved.set(form, body);
+          say(form, 'Saved on this device. It goes to your lawyer\u2019s office when you are back online.', false);
+        } else {
+          say(form, 'This did not save. Check your connection and try again.', true);
+        }
+      });
+  }
+
+  function saveAll(opts) {
+    var forms = document.querySelectorAll('form[data-autosave]');
+    var pending = [];
+    for (var i = 0; i < forms.length; i++) {
+      pending.push(save(forms[i], opts));
+    }
+    return Promise.all(pending);
+  }
+
+  function setupAutosave() {
+    var forms = document.querySelectorAll('form[data-autosave]');
+    if (!forms.length) {
+      return;
+    }
+    for (var i = 0; i < forms.length; i++) {
+      lastSaved.set(forms[i], formBody(forms[i]));
+      forms[i].addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        save(ev.currentTarget, { force: true });
+      });
+    }
+    document.addEventListener('focusout', function (ev) {
+      var form = ev.target.closest && ev.target.closest('form[data-autosave]');
+      if (form && (ev.target.tagName === 'TEXTAREA' || ev.target.tagName === 'INPUT')) {
+        save(form);
+      }
+    });
+    document.addEventListener('change', function (ev) {
+      if (!ev.target.matches || !ev.target.matches('[data-portal-na]')) {
+        return;
+      }
+      var form = ev.target.closest('form[data-autosave]');
+      var reason = form && form.querySelector('[name="not_applicable_reason"]');
+      if (ev.target.checked && reason && !reason.value.trim()) {
+        reason.focus();
+        return;
+      }
+      save(form);
+    });
+    document.addEventListener('click', function (ev) {
+      var nav = ev.target.closest('[data-portal-nav]');
+      if (!nav) {
+        return;
+      }
+      var card = nav.closest('.portal-request');
+      var form = card && card.querySelector('form[data-autosave]');
+      if (form) {
+        save(form);
+      }
+    });
+    // Send my answers waits for every answer to save first, so nothing typed is lost.
+    var send = document.querySelector('form[data-portal-send]');
+    if (send) {
+      send.addEventListener('submit', function (ev) {
+        if (send.getAttribute('data-portal-saved-all') === '1') {
+          return;
+        }
+        ev.preventDefault();
+        saveAll({}).then(function () {
+          send.setAttribute('data-portal-saved-all', '1');
+          send.submit();
+        });
+      });
+    }
+    window.addEventListener('pagehide', function () { saveAll({ keepalive: true }); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') {
+        saveAll({ keepalive: true });
+      }
+    });
+  }
+
+  // Uploads: each file goes by itself to the request's upload address. After the
+  // answers are sent, each one is also handed in as something new for the request.
+
+  function sendFile(box, file) {
+    var headers = { 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() };
+    var data = new FormData();
+    data.append('file', file, file.name);
+    return fetch(box.getAttribute('data-portal-upload'), { method: 'POST', headers: headers, body: data, credentials: 'same-origin' })
+      .then(function (res) {
+        return res.json().then(function (j) {
+          if (!res.ok) {
+            throw new Error((j && j.message) || 'The file did not send.');
+          }
+          return j;
+        });
+      })
+      .then(function (j) {
+        var supURL = box.getAttribute('data-portal-supplement');
+        if (!supURL) {
+          return j;
+        }
+        var body = JSON.stringify({ question_id: box.getAttribute('data-portal-question'), answer_text: '', files: [j.file_id] });
+        return fetch(supURL, {
+          method: 'POST', credentials: 'same-origin', body: body,
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() }
+        }).then(function () { j.supplement = true; return j; });
+      });
+  }
+
+  function listFile(box, j) {
+    var section = box.closest('.portal-files');
+    var list = section && section.querySelector('[data-portal-files]');
+    if (!list) {
+      return;
+    }
+    var li = document.createElement('li');
+    var name = document.createElement('span');
+    name.className = 'portal-file-name';
+    name.textContent = j.name;
+    var when = document.createElement('span');
+    when.className = 'portal-file-time';
+    when.appendChild(document.createTextNode('sent '));
+    when.appendChild(timeElement(j.uploaded_at || new Date().toISOString(), 'full'));
+    if (j.supplement) {
+      when.appendChild(document.createTextNode(', after your answers'));
+    }
+    li.appendChild(name);
+    li.appendChild(document.createTextNode(' '));
+    li.appendChild(when);
+    list.appendChild(li);
+    var none = section.querySelector('[data-portal-files-none]');
+    if (none) {
+      none.hidden = true;
+    }
+  }
+
+  function upload(box, files) {
+    var status = box.querySelector('[data-portal-upload-status]');
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) {
+      return;
+    }
+    var sent = 0;
+    function next(i) {
+      if (i >= list.length) {
+        status.textContent = sent === 1 ? 'Sent 1 file.' : 'Sent ' + sent + ' files.';
+        return;
+      }
+      status.textContent = 'Sending ' + list[i].name + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : '') + '\u2026';
+      sendFile(box, list[i]).then(function (j) {
+        sent++;
+        listFile(box, j);
+        next(i + 1);
+      }, function (err) {
+        status.textContent = list[i].name + ': ' + err.message;
+      });
+    }
+    next(0);
+  }
+
+  function setupUploads() {
+    var boxes = document.querySelectorAll('[data-portal-upload]');
+    for (var i = 0; i < boxes.length; i++) {
+      (function (box) {
+        var drop = box.querySelector('[data-portal-drop]');
+        box.addEventListener('change', function (ev) {
+          if (ev.target.matches('[data-portal-file]')) {
+            upload(box, ev.target.files);
+            ev.target.value = '';
+          }
+        });
+        if (!drop) {
+          return;
+        }
+        drop.addEventListener('dragover', function (ev) {
+          ev.preventDefault();
+          drop.classList.add('portal-drop-over');
+        });
+        drop.addEventListener('dragleave', function () { drop.classList.remove('portal-drop-over'); });
+        drop.addEventListener('drop', function (ev) {
+          ev.preventDefault();
+          drop.classList.remove('portal-drop-over');
+          upload(box, ev.dataTransfer && ev.dataTransfer.files);
+        });
+      })(boxes[i]);
+    }
+  }
+
+  onReady(function () {
+    setupPrint();
+    if (!document.querySelector('[data-portal]')) {
+      return;
+    }
+    loadOfflineQueue();
+    localizeTimes(document);
+    setupInstructions();
+    setupAutosave();
+    setupUploads();
+  });
+})();
