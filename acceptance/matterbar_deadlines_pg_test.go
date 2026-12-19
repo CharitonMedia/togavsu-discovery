@@ -203,6 +203,23 @@ func TestMODDSC21Deadlines(t *testing.T) {
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter, map[string]any{"which": "firm", "due_on": "next week"}), http.StatusUnprocessableEntity)
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter, map[string]any{"which": "judge", "due_on": firmCalc}), http.StatusUnprocessableEntity)
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/basis", w.Matter, map[string]any{"basis": "yesterday"}), http.StatusUnprocessableEntity)
+
+	// A set created before this slice has a firm date and no client deadline row.
+	if _, err := k.ModuleDB("discovery").Exec("DELETE FROM set_deadlines WHERE set_id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	oldClientID := d.Client.Deadline
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": clientOverride}), http.StatusOK), &d)
+	if d.Client.Deadline == "" || d.Client.Deadline == oldClientID || k.coreDue(d.Client.Deadline) != clientOverride {
+		t.Fatalf("upgraded set did not get a client calendar deadline: %+v", d.Client)
+	}
+	newClientID := d.Client.Deadline
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": ""}), http.StatusOK), &d)
+	if d.Client.Deadline != newClientID || k.coreDue(newClientID) != d.Client.Due {
+		t.Fatalf("upgraded set did not keep one calendar deadline: %+v", d.Client)
+	}
 }
 
 // A served document with no certificate of service counts from the day it was received,
