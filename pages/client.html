@@ -1,13 +1,35 @@
-{{define "client"}}{{template "head" .}}
+{{define "client"}}{{template "client-head" .}}
 {{with .Data}}
-<p>Answer each question. Your answers save as you go.</p>
-{{range .Questions}}
-<section>
-<h2>{{.Number}}</h2>
-<p>{{.PlainText}}</p>
-<pre>{{.ExactText}}</pre>
-{{if .ValidationMessage}}<p class="val">{{.ValidationMessage}}{{if .ValidationMissing}} Missing: {{.ValidationMissing}}{{end}}</p>{{end}}
+{{if .Submitted}}{{template "notice" (dict "Tone" "done" "Title" "Your answers are sent" "Text" "Your lawyer's office has your answers. If something changes, tell the office.")}}
+{{else}}<p class="lede">These are the questions the other side sent. Each one has a short version in plain words first, and the full question as it was written below it.</p>{{end}}
+<section class="card client-overview" aria-labelledby="overview-title">
+<h2 id="overview-title" class="card-title">Where you are</h2>
+{{template "strip" .Strip}}
+{{if .Todo}}<p class="todo-intro">{{len .Todo}} {{if eq (len .Todo) 1}}question still needs{{else}}questions still need{{end}} an answer:</p>
+{{template "chips" .Todo}}{{end}}
 </section>
+{{if .Instructions}}<details class="client-help">
+<summary>Read the instructions that came with the questions</summary>
+<div class="kept-text">{{.Instructions}}</div>
+</details>{{end}}
+{{range .Questions}}<article class="request request-client" id="{{anchor .Number}}">
+<header class="request-head">
+<span class="request-tab"><span class="sr">Question </span>{{.Number}}</span>
+</header>
+<div class="request-body">
+{{if .PlainText}}<p class="request-plain">{{.PlainText}}</p>{{end}}
+<div class="request-served">
+<p class="request-served-label">The full question</p>
+<div class="kept-text">{{.ExactText}}</div>
+</div>
+{{if .ClientAnswer}}<div class="request-answer">
+<p class="request-answer-label">Your answer so far</p>
+<div class="kept-text">{{.ClientAnswer}}</div>
+</div>{{end}}
+{{if .ValidationMessage}}{{template "notice" (dict "Tone" .CheckTone "Text" .CheckText)}}{{end}}
+</div>
+</article>
+{{else}}{{template "empty" (dict "Title" "No questions here yet" "Body" "Your lawyer's office is still getting these ready. Check back later.")}}
 {{end}}
 {{end}}
-{{template "foot" .}}{{end}}
+{{template "client-foot" .}}{{end}}

@@ -1,0 +1,120 @@
+{{/*
+Shared components. docs/build-slices.md lists each block with what it takes. Blocks that
+take several values are called with dict, for example
+  {{template "badge" (dict "Status" "attention" "Word" "Client finished: review")}}
+A dict or a Go struct with the same field names works the same way.
+*/}}
+
+{{/* nav: []navItem. The left navigation; under 720px it becomes a menu across the top. */}}
+{{define "nav"}}{{if .}}<nav class="side-nav" aria-label="Discovery">
+<p class="side-nav-name">Discovery</p>
+<ul>
+{{range .}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{end}}</ul>
+</nav>{{end}}{{end}}
+
+{{/* page-head: pageData. The sticky header: title, subtitle and the page's actions. */}}
+{{define "page-head"}}{{with .Head}}<header class="page-head">
+<div class="page-head-text">
+<h1>{{.Title}}</h1>
+{{if .Subtitle}}<p class="page-sub">{{.Subtitle}}</p>{{end}}
+</div>
+{{if .Actions}}<div class="page-actions">{{range .Actions}}{{template "action" (dict "A" . "Ctx" $.Context "CSRF" $.CSRF)}}{{end}}</div>{{end}}
+</header>{{end}}{{end}}
+
+{{/* action: dict A (action), Ctx (context token), CSRF. A link, or a form that posts to
+     /api/<A.API> and comes back to A.Return. */}}
+{{define "action"}}{{with .A}}{{if .Href}}<a class="{{.Class}}" href="{{.Href}}">{{.Label}}</a>{{else}}<form method="post" action="{{prefix}}/api/{{.API}}" class="inline-form">
+{{template "ctx" $.Ctx}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if .Return}}<input type="hidden" name="_return" value="{{.Return}}">
+{{end}}{{range $k, $v := .Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">
+{{end}}<button type="submit" class="{{.Class}}">{{.Label}}</button>
+</form>{{end}}{{end}}{{end}}
+
+{{/* flash: string. The ?message= line after a form comes back. */}}
+{{define "flash"}}{{if .}}<div class="notice notice-info" role="status"><p>{{.}}</p></div>{{end}}{{end}}
+
+{{/* notice: dict Tone (info, done, attention, overdue), Title (optional), Text. */}}
+{{define "notice"}}<div class="notice notice-{{or .Tone "info"}}"{{if eq .Tone "overdue"}} role="alert"{{end}}>
+{{if .Title}}<p class="notice-title">{{.Title}}</p>{{end}}{{if .Text}}<p>{{.Text}}</p>{{end}}
+</div>{{end}}
+
+{{/* badge: dict Status (a status key), Word (optional; the status word by default). */}}
+{{define "badge"}}<span class="badge st-{{.Status}}"><span class="badge-mark" aria-hidden="true"></span>{{or .Word (statusWord .Status)}}</span>{{end}}
+
+{{/* strip: strip. One cell per request, colored by status, with the counts in words. */}}
+{{define "strip"}}<div class="strip{{if .Large}} strip-large{{end}}">
+<p class="strip-summary"><span class="strip-name">{{.Name}}:</span> {{.Summary}}</p>
+{{if .Cells}}<ol class="strip-cells" aria-label="{{.Name}}, one per request">
+{{range .Cells}}<li class="cell st-{{.Status}}">{{if .Href}}<a class="cell-face" href="{{.Href}}" title="{{.Label}}">{{else}}<span class="cell-face" title="{{.Label}}">{{end}}<span class="cell-num" aria-hidden="true">{{.Number}}</span><span class="sr">{{.Label}}</span>{{if .Href}}</a>{{else}}</span>{{end}}</li>
+{{end}}</ol>{{end}}
+</div>{{end}}
+
+{{/* progress: progressBar (or strip.Progress). A single bar with "5 of 12" beside it. */}}
+{{define "progress"}}<div class="progress">{{if .Label}}<span class="progress-label">{{.Label}}</span>{{end}}{{if .Max}}<progress max="{{.Max}}" value="{{.Value}}" aria-label="{{.Label}}">{{.Text}}</progress>
+<span class="progress-text">{{.Text}}</span>{{else}}<span class="progress-text">Nothing to count yet</span>{{end}}</div>{{end}}
+
+{{/* deadline: deadline. The date, and Overdue in red with how long, or how far off. */}}
+{{define "deadline"}}{{if .Set}}<span class="due{{if .Overdue}} due-overdue{{else if .DueToday}} due-today{{end}}"><time datetime="{{.Date}}">{{.Text}}</time>
+<span class="due-note">{{if .Overdue}}<strong>Overdue</strong> {{.Note}}{{else}}{{.Note}}{{end}}</span></span>{{else}}<span class="due due-none">No deadline set</span>{{end}}{{end}}
+
+{{/* chips: []chip. Small links that jump to anchors on the page. */}}
+{{define "chips"}}{{if .}}<ul class="chips">
+{{range .}}<li><a class="chip{{if .Status}} st-{{.Status}}{{end}}" href="{{.Href}}">{{.Label}}{{if .Status}}<span class="sr">: {{statusWord .Status}}</span>{{end}}</a></li>
+{{end}}</ul>{{end}}{{end}}
+
+{{/* tabs: dict Label (what the tabs are for), Tabs ([]tab). Links, so they work without
+     JavaScript; the current tab has aria-current. */}}
+{{define "tabs"}}<nav class="tabs" aria-label="{{.Label}}"><ul>
+{{range .Tabs}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Count}} <span class="tab-count">{{.Count}}</span>{{end}}</a></li>
+{{end}}</ul></nav>{{end}}
+
+{{/* empty: empty (or dict Title, Body, Action). What's missing and what to do. */}}
+{{define "empty"}}<div class="empty">
+<p class="empty-title">{{.Title}}</p>
+{{if .Body}}<p class="empty-body">{{.Body}}</p>{{end}}
+{{with .Action}}<p><a class="{{.Class}}" href="{{.Href}}">{{.Label}}</a></p>{{end}}
+</div>{{end}}
+
+{{/* side-panel: dict Title, Sections ([]panelSection), ID. Text that stays beside the
+     page while it scrolls; a closed box above the page on narrow screens. */}}
+{{define "side-panel"}}<aside class="side-panel" aria-labelledby="{{.ID}}">
+<details class="side-panel-box" open>
+<summary id="{{.ID}}">{{.Title}}</summary>
+{{range .Sections}}<section class="side-panel-section">
+<h2>{{.Heading}}</h2>
+{{if .Text}}<div class="kept-text">{{.Text}}</div>{{else}}<p class="muted">None in this document.</p>{{end}}
+</section>
+{{end}}</details>
+</aside>{{end}}
+
+{{/* field: dict ID, Name, Label, Help, Value, Type (text by default), Required,
+     Optional. A labeled input with help text tied to it. */}}
+{{define "field"}}<div class="field">
+<label for="{{.ID}}">{{.Label}}{{if .Optional}} <span class="field-optional">(optional)</span>{{end}}</label>
+{{if .Help}}<p class="field-help" id="{{.ID}}-help">{{.Help}}</p>
+{{end}}<input id="{{.ID}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}"{{if .Required}} required{{end}}{{if .Help}} aria-describedby="{{.ID}}-help"{{end}}>
+</div>{{end}}
+
+{{/* field-area: dict ID, Name, Label, Help, Value, Required, Optional. A labeled
+     textarea. */}}
+{{define "field-area"}}<div class="field">
+<label for="{{.ID}}">{{.Label}}{{if .Optional}} <span class="field-optional">(optional)</span>{{end}}</label>
+{{if .Help}}<p class="field-help" id="{{.ID}}-help">{{.Help}}</p>
+{{end}}<textarea id="{{.ID}}" name="{{.Name}}" rows="5"{{if .Required}} required{{end}}{{if .Help}} aria-describedby="{{.ID}}-help"{{end}}>{{.Value}}</textarea>
+</div>{{end}}
+
+{{/* set-row: dict S (setSummary), Ctx, ShowMatter. One set in a list: title, matter,
+     status, deadline and its request strip. Goes inside <ol class="set-list">. */}}
+{{define "set-row"}}{{with .S}}<li class="set-row st-{{.Status}}">
+<div class="set-row-head">
+<p class="set-row-title"><a href="{{link $.Ctx (printf "/sets/%s" .ID)}}">{{.Title}}</a></p>
+{{if $.ShowMatter}}{{if .Matter}}<p class="set-row-matter">{{.Matter}}</p>{{end}}{{end}}
+</div>
+<div class="set-row-meta">
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{template "deadline" .Due}}
+</div>
+<div class="set-row-strip">{{template "strip" .Strip}}</div>
+</li>{{end}}{{end}}

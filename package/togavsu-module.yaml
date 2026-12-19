@@ -244,3 +244,24 @@ settings:
     label: Days ahead the Discovery due widget covers
     type: int
     default: "14"
+  # Build 2 slices add their settings under their slice's line here (docs/build-slices.md),
+  # so slices built at the same time never edit the same lines.
+  # Slice A (matterbar) settings:
+
+  # Slice B (setpage) settings:
+
+  # Slice D (portal) settings:
+
+  # Slice E (review) settings:
+
+  # Slice G (response) settings:
+
+  # Slice H (production) settings:
+
+  # Slice I (received) settings:
+
+  # Slice J (hometab) settings:
+
+  # Slice K (setup) settings:
+
+  # Slice L (reminders) settings:
