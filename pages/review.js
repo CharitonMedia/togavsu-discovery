@@ -151,7 +151,7 @@
     try {
       var values = Array.from(fields(form), function (field) { return field.value; });
       var baseline = Array.from(fields(form), function (field) { return field.getAttribute('data-saved-value'); });
-      window.sessionStorage.setItem(key, JSON.stringify({ values: values, baseline: baseline }));
+      window.sessionStorage.setItem(key, JSON.stringify({ values: values, baseline: baseline, inFlight: form.reviewInFlight }));
       return true;
     } catch (err) {
       return false;
@@ -181,7 +181,8 @@
         window.sessionStorage.removeItem(key);
         return;
       }
-      if (!matches(saved.baseline)) {
+      if (!matches(saved.baseline) && (!Array.isArray(saved.inFlight) ||
+          saved.inFlight.length !== fs.length || !matches(saved.inFlight))) {
         window.sessionStorage.removeItem(key);
         say(form, 'The answer changed after this tab’s draft. The saved version is shown.', true);
         return;
@@ -251,6 +252,7 @@
   }
 
   function send(form, submitted, leaving) {
+    form.reviewInFlight = Array.from(fields(form), function (field) { return submitted.get(field.name); });
     say(form, 'Saving');
     return fetch(form.action, {
       method: 'POST',
@@ -284,6 +286,8 @@
     }).catch(function (err) {
       say(form, 'Not saved: ' + err.message + '. Use the button to try again.', true);
       return null;
+    }).finally(function () {
+      form.reviewInFlight = null;
     });
   }
 
