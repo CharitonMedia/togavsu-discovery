@@ -259,6 +259,7 @@ func (s *Server) shareSet(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, conflict("the set is not ready to share"))
 		return
 	}
+
 	if err := s.writeEvent(ctx, v.Token, "discovery.shared", set.MatterID, "Shared discovery set with client"); err != nil {
 		s.c.Log.Printf("discovery: writeEvent shared: %v", err)
 	}
