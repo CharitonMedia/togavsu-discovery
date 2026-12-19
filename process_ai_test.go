@@ -73,6 +73,9 @@ func TestDeadlineRecomputeRepairsPartialCoreUpdate(t *testing.T) {
 	s.c.Core = ts.URL
 	rejectClient := true
 	s.c.HTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Scheme+"://"+r.URL.Host != ts.URL {
+			return nil, errors.New("deadline test refuses requests outside the local core")
+		}
 		if rejectClient && r.Method == http.MethodPatch && r.URL.Path == "/api/v1/deadlines/dl-client" {
 			return nil, errors.New("temporary client calendar failure")
 		}
