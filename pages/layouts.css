@@ -1,7 +1,7 @@
 /* Screen layouts: the setup bar, the Customize buttons, the hidden panels list and the
    two columns a layout draws (layouts.go, pages/layouts.html). The bar's markup comes
    from the Togavsu kit with the core's class names; these rules give it this module's
-   look, scoped under the bar's own classes so nothing else on a page changes. */
+   look, scoped under the bar's class names so nothing else on a page changes. */
 
 .lay-screen > * + * { margin-top: var(--space-4); }
 .lay-main > * + *, .lay-side > * + * { margin-top: var(--space-4); }
