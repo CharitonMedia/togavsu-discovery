@@ -187,6 +187,18 @@ func TestMODDSC21Deadlines(t *testing.T) {
 	if d.Firm.Due != firmCalc || d.Firm.Overridden || k.coreDue(d.Firm.Deadline) != firmCalc {
 		t.Fatalf("cleared firm override: %+v", d.Firm)
 	}
+	// Changing a rule affects the next calculation, while reads show both saved dates.
+	k.setModuleSettings(map[string]string{"response_days": "28", "client_lead_days": "9"})
+	saved := k.deadlines(coretest.Staff, w.Matter, id)
+	if saved.Firm.Due != d.Firm.Due || saved.Firm.Calculated != d.Firm.Calculated ||
+		saved.Client.Due != d.Client.Due || saved.Client.Calculated != d.Client.Calculated {
+		t.Fatalf("settings change altered saved deadline display: %+v", saved)
+	}
+	setPage := k.want(k.do(coretest.Staff, "GET", "/sets/"+id, w.Matter, nil), http.StatusOK).Body
+	if !strings.Contains(setPage, "/sets/"+id+"/deadlines?") {
+		t.Fatal("the set page lost its deadlines link after choosing the service date")
+	}
+
 	// Bad input is refused.
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter, map[string]any{"which": "firm", "due_on": "next week"}), http.StatusUnprocessableEntity)
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter, map[string]any{"which": "judge", "due_on": firmCalc}), http.StatusUnprocessableEntity)
