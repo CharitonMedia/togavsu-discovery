@@ -462,7 +462,7 @@ func coveredByMerge(existing []questionOrigin, num string) bool {
 }
 
 // deleteOrphanQuestions removes parsed numbers that disappeared, but never deletes a
-// staff split/merge or a question that holds answers, history or privilege.
+// staff split/merge or a question that holds answers, history, privilege or client Q&A.
 func (s *Server) deleteOrphanQuestions(ctx context.Context, setID string, keep map[string]bool) error {
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT q.id, q.number, q.origin, q.client_answer,
@@ -493,7 +493,9 @@ SELECT q.id, q.number, q.origin, q.client_answer,
 		return err
 	}
 	for _, id := range toDelete {
-		if _, err := s.c.DB.ExecContext(ctx, `DELETE FROM questions WHERE id = $1`, id); err != nil {
+		if _, err := s.c.DB.ExecContext(ctx, `
+DELETE FROM questions q WHERE q.id = $1
+  AND NOT EXISTS (SELECT 1 FROM client_questions a WHERE a.question_id = q.id)`, id); err != nil {
 			return err
 		}
 	}

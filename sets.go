@@ -761,7 +761,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staff',$14,$14)`,
 		s.fail(w, r, err)
 		return
 	}
-	// Re-point history, firm answers, privilege and supplements before deleting rows.
+	// Re-point history, firm answers, privilege, supplements and client Q&A before deleting rows.
 	// Bump version_number by a per-source offset first so UNIQUE (question_id, version_number)
 	// does not collide while rows from several questions land on newID.
 	for i, q := range rows {
@@ -779,6 +779,10 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staff',$14,$14)`,
 			return
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE supplements SET question_id = $2 WHERE question_id = $1`, q.id, newID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE client_questions SET question_id = $2 WHERE question_id = $1`, q.id, newID); err != nil {
 			s.fail(w, r, err)
 			return
 		}

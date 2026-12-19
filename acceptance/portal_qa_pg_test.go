@@ -149,6 +149,15 @@ func TestMODDSC27AskReplyDone(t *testing.T) {
 		t.Fatalf("empty reply: %d %s", r.Code, r.Body)
 	}
 	k.want(k.do(coretest.Staff, "POST", "/api/questions/"+askID+"/reply", matter, map[string]any{"reply": "Yes, list every job since 2020."}), http.StatusOK)
+	questions := k.questionIDs(matter, setID)
+	if len(questions) < 2 {
+		t.Fatalf("need two questions to merge, have %d", len(questions))
+	}
+	var merged struct {
+		ID string `json:"id"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/merge", matter,
+		map[string]any{"question_ids": []string{qid, questions[1]}}), http.StatusOK), &merged)
 	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
 	if !strings.Contains(page, "Yes, list every job since 2020.") || !strings.Contains(page, "Your lawyer's office replied") {
 		t.Fatal("the reply doesn't show on the client's request")
@@ -159,6 +168,9 @@ func TestMODDSC27AskReplyDone(t *testing.T) {
 	k.decode(k.want(k.do(coretest.ClientRole, "GET", "/api/sets/"+setID+"/asks", matter, nil), http.StatusOK), &mine)
 	if len(mine.Data) != 1 || str(mine.Data[0]["reply_text"]) != "Yes, list every job since 2020." || mine.Data[0]["replied_by"] != nil {
 		t.Fatalf("client's questions: %#v", mine.Data)
+	}
+	if merged.ID == "" || str(mine.Data[0]["id"]) != askID || str(mine.Data[0]["question_id"]) != merged.ID {
+		t.Fatalf("Q&A was not moved to merged request %q: %#v", merged.ID, mine.Data)
 	}
 
 	// Mark done clears it from the open inbox; the reply stays on the request.

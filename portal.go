@@ -154,7 +154,8 @@ FROM client_uploads u WHERE u.set_id = $1 ORDER BY u.uploaded_at, u.file_id`, se
 	if err != nil {
 		return e, err
 	}
-	listed := map[string]bool{}
+	type questionFile struct{ questionID, fileID string }
+	listed := map[questionFile]bool{}
 	for rows.Next() {
 		var u portalUpload
 		var qid string
@@ -174,7 +175,7 @@ FROM client_uploads u WHERE u.set_id = $1 ORDER BY u.uploaded_at, u.file_id`, se
 		if !kept {
 			continue
 		}
-		listed[u.FileID] = true
+		listed[questionFile{qid, u.FileID}] = true
 		u.UploadedAt = u.at.UTC().Format(time.RFC3339)
 		e.uploads[qid] = append(e.uploads[qid], u)
 	}
@@ -185,9 +186,12 @@ FROM client_uploads u WHERE u.set_id = $1 ORDER BY u.uploaded_at, u.file_id`, se
 	// A file put on an answer before uploads were listed shows without a time.
 	for _, qid := range order {
 		for _, f := range onAnswer[qid] {
-			if !listed[f.FileID] {
-				e.uploads[qid] = append(e.uploads[qid], portalUpload{FileID: f.FileID, Name: f.Name})
+			key := questionFile{qid, f.FileID}
+			if listed[key] {
+				continue
 			}
+			listed[key] = true
+			e.uploads[qid] = append(e.uploads[qid], portalUpload{FileID: f.FileID, Name: f.Name})
 		}
 	}
 	asks, err := s.loadAsks(ctx, askFilter{SetID: set.ID, All: true})

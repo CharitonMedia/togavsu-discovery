@@ -41,6 +41,48 @@ func (k *kit) questionIDs(matter, setID string) []string {
 	return ids
 }
 
+func TestPortalListsSharedAttachmentOnEachRequest(t *testing.T) {
+	k := installed(t)
+	matter, setID, first := k.readyRogSet()
+	ids := k.questionIDs(matter, setID)
+	if len(ids) < 2 {
+		t.Fatalf("need two questions, have %d", len(ids))
+	}
+	second := ids[1]
+	k.shareWithClient(matter, setID)
+	api := "/api/sets/" + setID
+	var upload struct {
+		FileID string `json:"file_id"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "POST", api+"/questions/"+first+"/files", matter,
+		&form{fileName: "shared-statement.pdf", data: []byte("%PDF-1.4 synthetic statement")}), http.StatusCreated), &upload)
+	if upload.FileID == "" {
+		t.Fatal("upload returned no file ID")
+	}
+	k.want(k.do(coretest.ClientRole, "PUT", api+"/questions/"+second+"/answer", matter,
+		map[string]any{"answer": "See the same statement.", "files": []string{upload.FileID}}), http.StatusOK)
+	var view struct {
+		Questions []struct {
+			ID      string `json:"id"`
+			Uploads []struct {
+				FileID string `json:"file_id"`
+			} `json:"uploads"`
+		} `json:"questions"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", api+"/client", matter, nil), http.StatusOK), &view)
+	counts := map[string]int{}
+	for _, q := range view.Questions {
+		for _, file := range q.Uploads {
+			if file.FileID == upload.FileID {
+				counts[q.ID]++
+			}
+		}
+	}
+	if counts[first] != 1 || counts[second] != 1 {
+		t.Fatalf("attachment counts by question: %v, want one each for %s and %s", counts, first, second)
+	}
+}
+
 // MOD-DSC-25 A client answers Not applicable with a reason, uploads three files to one
 // request, and the receipt lists them with times. The page's whole-form autosave is the
 // kit's shape; an unchanged save writes no history row and a changed one writes one.
