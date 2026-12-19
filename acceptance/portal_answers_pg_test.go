@@ -324,8 +324,9 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter,
 		map[string]any{"question_id": second, "answer_text": "April too.", "files": []string{str(uploaded.JSON["file_id"])}}), http.StatusCreated)
 	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
-	if !strings.Contains(page, "statement-apr.pdf") || !strings.Contains(page, "April too.") || !strings.Contains(page, "Add something new to this answer") {
-		t.Fatal("the page after service lacks the supplement or its upload")
+	if strings.Count(page, `class="portal-file-name">statement-apr.pdf</span>`) != 1 ||
+		!strings.Contains(page, "April too.") || !strings.Contains(page, "Add something new to this answer") {
+		t.Fatal("the page after service must show the supplement and list its upload once")
 	}
 }
 
@@ -337,7 +338,8 @@ func TestPortalListsFileOnlySupplementFromMatter(t *testing.T) {
 	k.want(k.do(coretest.ClientRole, "POST", api+"/submit", matter, nil), http.StatusOK)
 	k.want(k.do(coretest.Attorney, "POST", api+"/serve", matter, nil), http.StatusOK)
 	const name = "existing-statement.pdf"
-	fileID := k.file(coretest.Attorney, matter, name, []byte("%PDF-1.4 synthetic statement"), nil)
+	fileID := k.file(coretest.Attorney, matter, name, []byte("%PDF-1.4 synthetic statement"),
+		map[string]any{"shared_with_client": true})
 	k.want(k.do(coretest.ClientRole, "POST", api+"/supplements", matter,
 		map[string]any{"question_id": qid, "files": []string{fileID}}), http.StatusCreated)
 	if n := k.moduleCount(`SELECT COUNT(*) FROM client_uploads WHERE file_id = $1`, fileID); n != 0 {
