@@ -38,6 +38,7 @@
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="_return" value="/client/sets/{{.ID}}/receipt">
 <button type="submit" class="btn btn-primary">Send my answers</button>
+<p role="status" data-portal-send-status></p>
 </form>
 </section>{{end}}
 </div>{{end}}

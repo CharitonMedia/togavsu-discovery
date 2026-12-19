@@ -201,6 +201,9 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			ans := s.latestFirmAnswer(ctx, q.ID)
 			if ans == "" {
 				ans = q.ClientAnswer
+				if q.NotApplicableReason != "" {
+					ans = "Not applicable: " + q.NotApplicableReason
+				}
 			}
 			if q.ObjectionText != "" {
 				bodyParts = append(bodyParts, q.ObjectionText)

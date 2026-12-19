@@ -1,11 +1,9 @@
 /* Slice D (portal): the client pages' helpers. Every page works without this file;
-   it adds autosave (blur, Next, Back and leaving the page) with the kit's offline
-   queue, uploads by drag and drop or the phone camera, local times, the instructions
+   it adds autosave (blur, Next, Back and leaving the page) with ordered saves,
+   uploads by drag and drop or the phone camera, local times, the instructions
    panel and print buttons. */
 (function () {
   'use strict';
-
-  var scriptSrc = document.currentScript ? document.currentScript.src : '';
 
   function onReady(fn) {
     if (document.readyState === 'loading') {
@@ -49,23 +47,6 @@
         list[i].textContent = text;
       }
     }
-  }
-
-  // The kit's offline queue keeps a save made with no signal and sends it when the
-  // phone is back online. It is served beside this file.
-  function loadOfflineQueue() {
-    if (!scriptSrc || window.TogavsuFormsOffline) {
-      return;
-    }
-    var s = document.createElement('script');
-    s.src = scriptSrc.replace(/portal\.js(\?.*)?$/, 'forms-offline.js');
-    s.async = true;
-    s.onload = function () {
-      if (window.TogavsuFormsOffline) {
-        window.TogavsuFormsOffline.flush();
-      }
-    };
-    document.head.appendChild(s);
   }
 
   function setupPrint() {
@@ -121,6 +102,7 @@
   // Autosave.
 
   var lastSaved = new WeakMap();
+  var pendingSaves = new WeakMap();
 
   function formBody(form) {
     var data = new FormData(form);
@@ -220,44 +202,51 @@
     }
   }
 
-  // save sends one answer form and answers with a promise that settles once the save
-  // is done, queued or refused.
+  // Each form sends one request at a time. A save only confirms the snapshot it sent.
   function save(form, opts) {
     opts = opts || {};
-    var body = formBody(form);
-    if (!opts.force && lastSaved.get(form) === body) {
-      return Promise.resolve();
+    var prior = pendingSaves.get(form);
+    if (prior) {
+      return prior.then(function () { return save(form, opts); });
     }
+    var body = formBody(form);
     var na = form.querySelector('[data-portal-na]');
     var reason = form.querySelector('[name="not_applicable_reason"]');
     if (na && na.checked && reason && !reason.value.trim()) {
       say(form, 'Add a short reason why it does not apply, then it saves.', true);
-      return Promise.resolve();
+      return Promise.resolve(false);
+    }
+    if (!opts.force && lastSaved.get(form) === body) {
+      return Promise.resolve(true);
     }
     var url = form.getAttribute('action');
     var headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() };
-    say(form, 'Saving\u2026', false);
-    return fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'same-origin', keepalive: !!opts.keepalive })
+    say(form, 'Saving…', false);
+    var pending = fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'same-origin', keepalive: !!opts.keepalive })
       .then(function (res) {
-        return res.json().then(function (j) { return { ok: res.ok, j: j }; }, function () { return { ok: res.ok, j: {} }; });
-      })
-      .then(function (r) {
-        if (!r.ok) {
-          say(form, (r.j && r.j.message) || 'This did not save. Try again.', true);
-          return;
-        }
-        lastSaved.set(form, body);
-        showSaved(form, r.j);
-      })
-      .catch(function () {
-        if (window.TogavsuFormsOffline) {
-          window.TogavsuFormsOffline.enqueue(url, body, headers);
+        return res.json().then(function (j) {
+          if (!res.ok || !j.saved_at) {
+            throw new Error(j.message || 'This did not save. Try again.');
+          }
           lastSaved.set(form, body);
-          say(form, 'Saved on this device. It goes to your lawyer\u2019s office when you are back online.', false);
-        } else {
-          say(form, 'This did not save. Check your connection and try again.', true);
-        }
+          if (formBody(form) === body) {
+            showSaved(form, j);
+          } else {
+            say(form, 'Changes waiting to save.', false);
+          }
+          return true;
+        });
+      })
+      .catch(function (err) {
+        say(form, navigator.onLine ? err.message : 'This has not saved yet. Keep this page open and reconnect to save.', true);
+        return false;
+      })
+      .then(function (saved) {
+        pendingSaves.delete(form);
+        return saved;
       });
+    pendingSaves.set(form, pending);
+    return pending;
   }
 
   function saveAll(opts) {
@@ -310,17 +299,36 @@
         save(form);
       }
     });
-    // Send my answers waits for every answer to save first, so nothing typed is lost.
+    window.addEventListener('online', function () { saveAll({}); });
+
     var send = document.querySelector('form[data-portal-send]');
     if (send) {
+      var sendButton = send.querySelector('button[type="submit"]');
+      var sendStatus = send.querySelector('[data-portal-send-status]');
+      function confirmAnswers() {
+        return saveAll({}).then(function (results) {
+          if (!results.every(Boolean)) {
+            return false;
+          }
+          return Array.prototype.every.call(forms, function (form) {
+            return lastSaved.get(form) === formBody(form) && !pendingSaves.has(form);
+          }) || confirmAnswers();
+        });
+      }
       send.addEventListener('submit', function (ev) {
-        if (send.getAttribute('data-portal-saved-all') === '1') {
+        ev.preventDefault();
+        if (sendButton.disabled) {
           return;
         }
-        ev.preventDefault();
-        saveAll({}).then(function () {
-          send.setAttribute('data-portal-saved-all', '1');
-          send.submit();
+        sendButton.disabled = true;
+        sendStatus.textContent = 'Checking that your answers are saved.';
+        confirmAnswers().then(function (saved) {
+          if (saved) {
+            send.submit();
+          } else {
+            sendButton.disabled = false;
+            sendStatus.textContent = 'Check the answers that could not save, then try sending again.';
+          }
         });
       });
     }
@@ -445,7 +453,6 @@
     if (!document.querySelector('[data-portal]')) {
       return;
     }
-    loadOfflineQueue();
     localizeTimes(document);
     setupInstructions();
     setupAutosave();
