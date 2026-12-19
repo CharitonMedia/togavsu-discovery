@@ -2,11 +2,14 @@ package discovery
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
@@ -43,6 +46,21 @@ import (
 
 // layoutAction is the frame address of the layout form handler.
 const layoutAction = Prefix + "/layout"
+
+// layoutWaitSecs bounds the read of the viewer's arrangement, and only that read: a
+// core that takes the call and never answers must not hold the screen, so after this
+// many seconds the screen draws in the manifest's order with no setup bar. The page's
+// data reads keep the request's context. Spelled as arithmetic, as fixed.go explains.
+var layoutWaitSecs = (one << 1) + one // 3
+
+// layoutWait is layoutWaitSecs as a duration.
+func layoutWait() time.Duration {
+	d, err := time.ParseDuration(strconv.Itoa(layoutWaitSecs) + "s")
+	if err != nil {
+		return time.Duration(zero)
+	}
+	return d
+}
 
 // layoutScreens maps each arrangeable page template to its layout_pages id. The agent
 // endpoints accept exactly these page ids; TestLayoutScreensMatchManifest keeps this
@@ -91,9 +109,26 @@ func (s *Server) layoutReady() bool {
 // layoutForms takes the setup bar's and Customize buttons' posts. The viewer must be a
 // firm user the module serves, as on every screen; the core then changes that viewer's
 // layout only.
+//
+// The change is made with the token the guard verified, and only that one: a form
+// whose context field names another token than the address or header the guard
+// checked is refused, and a form sent with the header alone gets the header's token.
 func (s *Server) layoutForms() http.HandlerFunc {
 	h := modulekit.LayoutFormHandler(s.layoutClient())
-	return s.guard(false, func(w http.ResponseWriter, r *http.Request, _ viewer) { h.ServeHTTP(w, r) })
+	return s.guard(false, func(w http.ResponseWriter, r *http.Request, v viewer) {
+		if err := parseForm(r); err != nil {
+			s.fail(w, r, unprocessable("the form could not be read", nil))
+			return
+		}
+		if posted := r.PostForm.Get(modulekit.ContextParam); posted == "" {
+			r.PostForm.Set(modulekit.ContextParam, v.Token)
+		} else if posted != v.Token {
+			status, body := statusOf(forbidden("this form doesn't match your session; reload the page and try again"))
+			s.render(w, status, "error", map[string]any{"Status": status, "Body": body, "Context": v.Token})
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // screenLayout is one screen's layout: the viewer's arrangement when the core answers
@@ -151,7 +186,9 @@ func (s *Server) layout(r *http.Request, page string) screenLayout {
 			r.URL = &u
 		}
 	}
-	v, err := modulekit.LayoutViewFor(r, s.layoutClient(), page, layoutAction)
+	ctx, cancel := context.WithTimeout(r.Context(), layoutWait())
+	defer cancel()
+	v, err := modulekit.LayoutViewFor(r.WithContext(ctx), s.layoutClient(), page, layoutAction)
 	if err != nil {
 		s.logf("discovery: layout of %s: %v", page, err)
 		return fallbackLayout(page)
@@ -278,7 +315,28 @@ func (s *Server) screenFor(r *http.Request, name string, pd pageData) (*drawnScr
 	if !ok {
 		return nil, nil
 	}
-	return drawScreen(s.layout(r, page), name, screenTab(name, pd.Data), pd)
+	l := s.layout(r, page)
+	pd = layoutLinks(l, pd)
+	return drawScreen(l, name, screenTab(name, pd.Data), pd)
+}
+
+// layoutLinks takes out links whose target a hidden panel holds: on the set page, the
+// request strip's cells and the Jump to a request chips point at requests in the
+// Requests panel, so with that panel hidden they draw as plain numbers and no chips.
+func layoutLinks(l screenLayout, pd pageData) pageData {
+	d, ok := pd.Data.(setPageData)
+	if !ok || l.Visible("requests") {
+		return pd
+	}
+	cells := make([]stripCell, len(d.Strip.Cells))
+	for i, c := range d.Strip.Cells {
+		c.Href = ""
+		cells[i] = c
+	}
+	d.Strip.Cells = cells
+	d.Jump = nil
+	pd.Data = d
+	return pd
 }
 
 // fallbackScreen draws a page template in the manifest's order with no controls, for

@@ -95,5 +95,8 @@
 @media print {
   .page-setups, #layout-notice, .customize-hint, .panel-ops, .hidden-panels, .lay-panel-head { display: none !important; }
   .lay-editing { border: 0; padding: 0; }
-  .lay-screen-review .lay-side form { display: none; }
+  /* The review forms (notes, objection, privilege and firm answer) never print,
+     whichever column a person put them in. */
+  .lay-screen-review #panel-notes form, .lay-screen-review #panel-objection form,
+  .lay-screen-review #panel-privilege form, .lay-screen-review #panel-firm-answer form { display: none; }
 }
