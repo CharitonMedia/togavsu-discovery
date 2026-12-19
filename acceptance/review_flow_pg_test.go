@@ -189,12 +189,20 @@ func TestReviewStaffEveryAction(t *testing.T) {
 	// Firm review done by staff moves the flag; the attorney approves and it clears.
 	k.want(k.do(staff, "POST", "/api/sets/"+setID+"/review-done", matter, nil), http.StatusOK)
 	q = k.reviewQueue(staff, matter, setID, "")
-	if q.CanReviewDone || !q.CanApprove || q.FirmReviewDone == "" || !strings.Contains(joinedFlags(q.Flags), "reviewed") || strings.Contains(joinedFlags(q.Flags), "completed") {
+	if q.CanReviewDone || q.CanApprove || q.FirmReviewDone == "" || !strings.Contains(joinedFlags(q.Flags), "reviewed") || strings.Contains(joinedFlags(q.Flags), "completed") {
 		t.Fatalf("after review done: %+v", q)
 	}
 	page := k.want(k.do(staff, "GET", "/sets/"+setID+"/review", matter, nil), http.StatusOK).Body
-	if !strings.Contains(page, "Mark attorney approved") {
-		t.Error("staff don't see the attorney approved button")
+	if strings.Contains(page, "Mark attorney approved") || !strings.Contains(page, "Waiting for attorney approval") {
+		t.Error("staff should see the pending approval status without an approval button")
+	}
+	k.want(k.do(staff, "POST", "/api/sets/"+setID+"/attorney-approve", matter, nil), http.StatusForbidden)
+	if q := k.reviewQueue(coretest.Attorney, matter, setID, ""); !q.CanApprove {
+		t.Fatal("attorney cannot see that the set is ready for approval")
+	}
+	attorneyPage := k.want(k.do(coretest.Attorney, "GET", "/sets/"+setID+"/review", matter, nil), http.StatusOK).Body
+	if !strings.Contains(attorneyPage, "Mark attorney approved") {
+		t.Error("attorney does not see the approval button")
 	}
 	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/attorney-approve", matter, nil), http.StatusOK)
 	q = k.reviewQueue(staff, matter, setID, "")
