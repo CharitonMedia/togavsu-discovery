@@ -83,6 +83,51 @@ func TestPortalListsSharedAttachmentOnEachRequest(t *testing.T) {
 	}
 }
 
+func TestMergeRequestsKeepsNotApplicableResponse(t *testing.T) {
+	k := installed(t)
+	matter, setID, first := k.readyRogSet()
+	ids := k.questionIDs(matter, setID)
+	if len(ids) < 2 {
+		t.Fatalf("need two questions, have %d", len(ids))
+	}
+	second := ids[1]
+	k.shareWithClient(matter, setID)
+	api := "/api/sets/" + setID
+	const (
+		reason = "I never held that job."
+		answer = "My records are at home."
+	)
+	k.want(k.do(coretest.ClientRole, "POST", api+"/questions/"+first+"/autosave", matter,
+		map[string]any{"answer": "Superseded answer."}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "PUT", api+"/questions/"+first+"/not-applicable", matter,
+		map[string]any{"not_applicable": true, "reason": reason}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "POST", api+"/questions/"+second+"/autosave", matter,
+		map[string]any{"answer": answer}), http.StatusOK)
+	var merged struct {
+		ID string `json:"id"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "POST", api+"/questions/merge", matter,
+		map[string]any{"question_ids": []string{first, second}}), http.StatusOK), &merged)
+	var view struct {
+		Questions []struct {
+			ID            string `json:"id"`
+			Answer        string `json:"answer"`
+			NotApplicable bool   `json:"not_applicable"`
+		} `json:"questions"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", api+"/client", matter, nil), http.StatusOK), &view)
+	for _, q := range view.Questions {
+		if q.ID == merged.ID {
+			want := "Not applicable: " + reason + "\n\n" + answer
+			if q.Answer != want || q.NotApplicable {
+				t.Fatalf("merged response = %q (not applicable: %t), want %q", q.Answer, q.NotApplicable, want)
+			}
+			return
+		}
+	}
+	t.Fatalf("merged request %q is missing from the client view", merged.ID)
+}
+
 // MOD-DSC-25 A client answers Not applicable with a reason, uploads three files to one
 // request, and the receipt lists them with times. The page's whole-form autosave is the
 // kit's shape; an unchanged save writes no history row and a changed one writes one.
