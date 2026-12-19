@@ -129,10 +129,22 @@
     return JSON.stringify([fields.get('answer') || '', na, na ? (fields.get('not_applicable_reason') || '').trim() : '']);
   }
 
+  function clearAnswerDraft(form) {
+    var key = draftKey(form);
+    if (key) {
+      try {
+        window.sessionStorage.removeItem(key);
+      } catch (err) {
+        // Some frames do not allow tab storage.
+      }
+    }
+  }
+
   function storeAnswerDraft(form) {
     var values = answerSnapshot(formBody(form));
     var baseline = answerSnapshot(lastSaved.get(form));
     if (values === baseline && !pendingSaves.has(form)) {
+      clearAnswerDraft(form);
       return true;
     }
     var key = draftKey(form);
@@ -279,6 +291,7 @@
       return Promise.resolve(false);
     }
     if (!opts.force && lastSaved.get(form) === body) {
+      clearAnswerDraft(form);
       return Promise.resolve(true);
     }
     var url = form.getAttribute('action');
@@ -293,14 +306,7 @@
           }
           lastSaved.set(form, body);
           if (formBody(form) === body) {
-            try {
-              var key = draftKey(form);
-              if (key) {
-                window.sessionStorage.removeItem(key);
-              }
-            } catch (err) {
-              // The server already confirmed the save.
-            }
+            clearAnswerDraft(form);
             showSaved(form, j);
           } else {
             say(form, 'Changes waiting to save.', false);
