@@ -189,6 +189,12 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 			t.Errorf("the receipt page lacks %q", want)
 		}
 	}
+	exported := k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/export", matter, nil), http.StatusCreated)
+	var export map[string]any
+	k.decode(exported, &export)
+	if response := docxText(k.downloadFile(coretest.Attorney, str(export["file_id"]))); !strings.Contains(response, "Not applicable: Nobody helped me answer.") {
+		t.Fatalf("the response omitted the not-applicable reason: %s", response)
+	}
 	// Sent answers are locked (MOD-DSC-08) for the new endpoints too.
 	if r := post(f); r.Code != http.StatusConflict {
 		t.Fatalf("autosave after send: %d %s", r.Code, r.Body)
