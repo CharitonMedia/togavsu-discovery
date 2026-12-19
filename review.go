@@ -79,7 +79,7 @@ type reviewItem struct {
 func newReviewItem(q questionRow, files int, privileged, firmAnswer bool) reviewItem {
 	it := reviewItem{ID: q.ID, Number: q.Number, ItemType: q.ItemType, ComeBack: q.ComeBack,
 		Objected: strings.TrimSpace(q.ObjectionText) != "", Privileged: privileged, HasFirmAnswer: firmAnswer}
-	clientAnswered := strings.TrimSpace(q.ClientAnswer) != "" || files > zero
+	clientAnswered := strings.TrimSpace(q.ClientAnswer) != "" || q.NotApplicableReason != "" || files > zero
 	it.Answered = clientAnswered || firmAnswer
 	switch q.ValidationStatus {
 	case "needs_attention", "fail":
@@ -186,14 +186,22 @@ func neighbors(all []reviewItem, filter, currentID string) (prev, next string, p
 // reviewVersion is one saved version of an answer, with the words changed since the
 // version before it.
 type reviewVersion struct {
-	Version int       `json:"version_number"`
-	Text    string    `json:"answer_text"`
-	SavedBy string    `json:"saved_by"`
-	SavedAt time.Time `json:"created_at"`
-	Diff    []diffOp  `json:"diff"`
-	Added   int       `json:"words_added"`
-	Removed int       `json:"words_removed"`
-	When    string    `json:"-"`
+	Version             int       `json:"version_number"`
+	Text                string    `json:"answer_text"`
+	SavedBy             string    `json:"saved_by"`
+	SavedAt             time.Time `json:"created_at"`
+	Diff                []diffOp  `json:"diff"`
+	Added               int       `json:"words_added"`
+	Removed             int       `json:"words_removed"`
+	When                string    `json:"-"`
+	NotApplicableReason string    `json:"not_applicable_reason,omitempty"`
+}
+
+func (rv reviewVersion) DisplayText() string {
+	if rv.NotApplicableReason != "" {
+		return "Not applicable: " + rv.NotApplicableReason
+	}
+	return rv.Text
 }
 
 // First reports whether this is the first version, which has no diff to show.
@@ -205,13 +213,13 @@ func withDiffs(vs []reviewVersion, loc *time.Location) []reviewVersion {
 	prev := ""
 	for i := range vs {
 		if i > zero {
-			vs[i].Diff = wordDiff(prev, vs[i].Text)
+			vs[i].Diff = wordDiff(prev, vs[i].DisplayText())
 			vs[i].Added, vs[i].Removed = diffCounts(vs[i].Diff)
 		}
 		if vs[i].Diff == nil {
 			vs[i].Diff = []diffOp{}
 		}
-		prev = vs[i].Text
+		prev = vs[i].DisplayText()
 		vs[i].When = vs[i].SavedAt.In(loc).Format("Jan 2, 2006 3:04 PM")
 	}
 	out := make([]reviewVersion, len(vs))
@@ -318,13 +326,13 @@ func (s *Server) readQuestionReview(ctx context.Context, v viewer, set setRow, s
 	loc := s.firmNow(ctx, v.Token).Location()
 
 	hist, err := s.readVersions(ctx, `
-SELECT version_number, answer_text, saved_by, created_at FROM answer_history WHERE question_id = $1 ORDER BY version_number`, q.ID)
+SELECT version_number, answer_text, saved_by, created_at, COALESCE(not_applicable_reason, '') FROM answer_history WHERE question_id = $1 ORDER BY version_number`, q.ID)
 	if err != nil {
 		return out, err
 	}
 	out.History = withDiffs(hist, loc)
 	firm, err := s.readVersions(ctx, `
-SELECT version_number, answer_text, authored_by, created_at FROM firm_answers WHERE question_id = $1 ORDER BY version_number`, q.ID)
+SELECT version_number, answer_text, authored_by, created_at, '' FROM firm_answers WHERE question_id = $1 ORDER BY version_number`, q.ID)
 	if err != nil {
 		return out, err
 	}
@@ -380,7 +388,7 @@ func (s *Server) readVersions(ctx context.Context, query, qid string) ([]reviewV
 	var out []reviewVersion
 	for rows.Next() {
 		var rv reviewVersion
-		if err := rows.Scan(&rv.Version, &rv.Text, &rv.SavedBy, &rv.SavedAt); err != nil {
+		if err := rows.Scan(&rv.Version, &rv.Text, &rv.SavedBy, &rv.SavedAt, &rv.NotApplicableReason); err != nil {
 			return nil, err
 		}
 		out = append(out, rv)
@@ -613,13 +621,13 @@ func (s *Server) answerDiffAPI(w http.ResponseWriter, r *http.Request, v viewer)
 		s.fail(w, r, err)
 		return
 	}
-	query := `SELECT version_number, answer_text, saved_by, created_at FROM answer_history WHERE question_id = $1 ORDER BY version_number`
+	query := `SELECT version_number, answer_text, saved_by, created_at, COALESCE(not_applicable_reason, '') FROM answer_history WHERE question_id = $1 ORDER BY version_number`
 	of := r.URL.Query().Get("of")
 	switch of {
 	case "", "client":
 		of = "client"
 	case "firm":
-		query = `SELECT version_number, answer_text, authored_by, created_at FROM firm_answers WHERE question_id = $1 ORDER BY version_number`
+		query = `SELECT version_number, answer_text, authored_by, created_at, '' FROM firm_answers WHERE question_id = $1 ORDER BY version_number`
 	default:
 		s.fail(w, r, unprocessable("of must be client or firm", nil))
 		return
@@ -660,7 +668,7 @@ func (s *Server) answerDiffAPI(w http.ResponseWriter, r *http.Request, v viewer)
 		}
 		for _, rv := range vs {
 			if rv.Version == n {
-				return rv.Text, true
+				return rv.DisplayText(), true
 			}
 		}
 		return "", false

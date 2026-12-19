@@ -189,6 +189,20 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 			t.Errorf("the receipt page lacks %q", want)
 		}
 	}
+	var review struct {
+		Question map[string]any   `json:"question"`
+		Item     map[string]any   `json:"item"`
+		History  []map[string]any `json:"history"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "GET", "/api/sets/"+setID+"/questions/"+first+"/review", matter, nil), http.StatusOK), &review)
+	if str(review.Question["not_applicable_reason"]) != "Nobody helped me answer." || review.Item["answered"] != true ||
+		len(review.History) == 0 || str(review.History[0]["not_applicable_reason"]) != "Nobody helped me answer." {
+		t.Fatalf("firm review omitted the not-applicable answer or history: %+v", review)
+	}
+	firmPage := k.want(k.do(coretest.Staff, "GET", "/sets/"+setID+"/review?q="+first, matter, nil), http.StatusOK).Body
+	if !strings.Contains(firmPage, "Not applicable: Nobody helped me answer.") {
+		t.Fatal("the firm review page omitted the not-applicable reason")
+	}
 	exported := k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/export", matter, nil), http.StatusCreated)
 	var export map[string]any
 	k.decode(exported, &export)
@@ -205,12 +219,17 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 
 	// Supplement after service keeps working, and its upload lists as sent after the answers.
 	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/serve", matter, nil), http.StatusOK)
-	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/files?supplement=1", matter,
+	uploaded := k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/files?supplement=1", matter,
 		&form{fileName: "statement-apr.pdf", data: []byte("%PDF-1.4 april")}), http.StatusCreated)
 	if k.moduleCount(`SELECT COUNT(*) FROM client_uploads WHERE question_id = $1 AND supplement`, second) != 1 {
 		t.Fatal("the supplement upload isn't listed")
 	}
-	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, map[string]any{"question_id": second, "answer_text": "April too."}), http.StatusCreated)
+	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
+	if strings.Contains(page, "statement-apr.pdf") {
+		t.Fatal("an unattached upload appeared as a sent supplement")
+	}
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter,
+		map[string]any{"question_id": second, "answer_text": "April too.", "files": []string{str(uploaded.JSON["file_id"])}}), http.StatusCreated)
 	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
 	if !strings.Contains(page, "statement-apr.pdf") || !strings.Contains(page, "April too.") || !strings.Contains(page, "Add something new to this answer") {
 		t.Fatal("the page after service lacks the supplement or its upload")

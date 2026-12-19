@@ -103,6 +103,8 @@
 
   var lastSaved = new WeakMap();
   var pendingSaves = new WeakMap();
+  var pendingUploads = new Map();
+  var failedUploads = new Set();
 
   function formBody(form) {
     var data = new FormData(form);
@@ -306,13 +308,17 @@
       var sendButton = send.querySelector('button[type="submit"]');
       var sendStatus = send.querySelector('[data-portal-send-status]');
       function confirmAnswers() {
-        return saveAll({}).then(function (results) {
+        return Promise.all([saveAll({}), Promise.all(Array.from(pendingUploads.values()))]).then(function (work) {
+          var results = work[0];
           if (!results.every(Boolean)) {
             return false;
           }
-          return Array.prototype.every.call(forms, function (form) {
+          if (failedUploads.size) {
+            return false;
+          }
+          return (!pendingUploads.size && Array.prototype.every.call(forms, function (form) {
             return lastSaved.get(form) === formBody(form) && !pendingSaves.has(form);
-          }) || confirmAnswers();
+          })) || confirmAnswers();
         });
       }
       send.addEventListener('submit', function (ev) {
@@ -327,7 +333,7 @@
             send.submit();
           } else {
             sendButton.disabled = false;
-            sendStatus.textContent = 'Check the answers that could not save, then try sending again.';
+            sendStatus.textContent = 'Check the answers or files that could not save, then try sending again.';
           }
         });
       });
@@ -365,7 +371,15 @@
         return fetch(supURL, {
           method: 'POST', credentials: 'same-origin', body: body,
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() }
-        }).then(function () { j.supplement = true; return j; });
+        }).then(function (res) {
+          if (!res.ok) {
+            return res.json().catch(function () { return {}; }).then(function (problem) {
+              throw new Error(problem.message || 'The file uploaded, but the supplement did not send.');
+            });
+          }
+          j.supplement = true;
+          return j;
+        });
       });
   }
 
@@ -406,18 +420,31 @@
     function next(i) {
       if (i >= list.length) {
         status.textContent = sent === 1 ? 'Sent 1 file.' : 'Sent ' + sent + ' files.';
-        return;
+        return true;
       }
       status.textContent = 'Sending ' + list[i].name + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : '') + '\u2026';
-      sendFile(box, list[i]).then(function (j) {
+      return sendFile(box, list[i]).then(function (j) {
         sent++;
         listFile(box, j);
-        next(i + 1);
+        return next(i + 1);
       }, function (err) {
         status.textContent = list[i].name + ': ' + err.message;
+        return false;
       });
     }
-    next(0);
+    var prior = pendingUploads.get(box) || Promise.resolve(true);
+    var batch = prior.then(function () { return next(0); }).then(function (ok) {
+      if (pendingUploads.get(box) === batch) {
+        pendingUploads.delete(box);
+        if (ok) {
+          failedUploads.delete(box);
+        } else {
+          failedUploads.add(box);
+        }
+      }
+      return ok;
+    });
+    pendingUploads.set(box, batch);
   }
 
   function setupUploads() {

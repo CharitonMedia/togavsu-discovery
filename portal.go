@@ -146,7 +146,11 @@ SELECT q.id, q.not_applicable_reason, q.client_answer_files, (SELECT MAX(h.creat
 		return e, err
 	}
 	rows, err = s.c.DB.QueryContext(ctx, `
-SELECT file_id, question_id, name, supplement, uploaded_at FROM client_uploads WHERE set_id = $1 ORDER BY uploaded_at, file_id`, set.ID)
+SELECT u.file_id, u.question_id, u.name, u.supplement AND EXISTS (
+  SELECT 1 FROM supplements s WHERE s.set_id = u.set_id AND s.question_id = u.question_id
+    AND s.answer_files @> jsonb_build_array(jsonb_build_object('file_id', u.file_id))
+), u.uploaded_at
+FROM client_uploads u WHERE u.set_id = $1 ORDER BY u.uploaded_at, u.file_id`, set.ID)
 	if err != nil {
 		return e, err
 	}

@@ -206,7 +206,7 @@ func (s *Server) answerHistory(w http.ResponseWriter, r *http.Request, v viewer)
 		return
 	}
 	rows, err := s.c.DB.QueryContext(r.Context(), `
-SELECT id, version_number, answer_text, saved_by, COALESCE(validation_status,''), validation_message, created_at
+SELECT id, version_number, answer_text, saved_by, COALESCE(validation_status,''), validation_message, created_at, COALESCE(not_applicable_reason,'')
   FROM answer_history WHERE question_id = $1 ORDER BY version_number`, qid)
 	if err != nil {
 		s.fail(w, r, err)
@@ -215,15 +215,15 @@ SELECT id, version_number, answer_text, saved_by, COALESCE(validation_status,'')
 	defer rows.Close()
 	var out []map[string]any
 	for rows.Next() {
-		var id, text, by, vs, vm string
+		var id, text, by, vs, vm, reason string
 		var ver int
 		var at any
-		if err := rows.Scan(&id, &ver, &text, &by, &vs, &vm, &at); err != nil {
+		if err := rows.Scan(&id, &ver, &text, &by, &vs, &vm, &at, &reason); err != nil {
 			s.fail(w, r, err)
 			return
 		}
 		out = append(out, map[string]any{"id": id, "version_number": ver, "answer_text": text, "saved_by": by,
-			"validation_status": vs, "validation_message": vm, "created_at": at})
+			"validation_status": vs, "validation_message": vm, "created_at": at, "not_applicable_reason": reason})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }

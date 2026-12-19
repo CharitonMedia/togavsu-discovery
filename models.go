@@ -53,7 +53,7 @@ type questionRow struct {
 	ValidationHint      string   `json:"validation_hint"`
 	Hint                string   `json:"hint"`
 	ClientAnswer        string   `json:"client_answer"`
-	NotApplicableReason string   `json:"-"`
+	NotApplicableReason string   `json:"not_applicable_reason,omitempty"`
 	AnswerState         string   `json:"answer_state"`
 	ValidationStatus    string   `json:"validation_status"`
 	ValidationMessage   string   `json:"validation_message"`
