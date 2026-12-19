@@ -377,8 +377,7 @@ UPDATE set_deadlines SET service_method = $2, basis = $3, basis_needs_pick = $4,
 }
 
 // recomputeDeadlines works a set's deadlines out from what is stored, saves them on the
-// set and its row, and moves the core deadlines to match. A set with neither date (or
-// one of answers received) is left as it is.
+// set and its row, and moves the core deadlines to match.
 func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (setDeadlineRow, error) {
 	d, err := s.loadSetDeadlines(ctx, setID)
 	if err != nil {
@@ -387,8 +386,20 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 	if d.Direction != "requests_received" {
 		return d, nil
 	}
-	res := calcDeadlines(d.input(), s.deadlineRules(ctx))
+	rules := s.deadlineRules(ctx)
+	res := calcDeadlines(d.input(), rules)
 	if res.Firm.IsZero() {
+		// Older sets can have a firm response deadline without a service or received
+		// date. Keep that date and derive the client default from it.
+		res.Firm = nullDate(d.Due)
+		if !res.Firm.IsZero() {
+			res.ClientCalculated = clientDueFrom(res.Firm, rules)
+			if res.Client.IsZero() {
+				res.Client = res.ClientCalculated
+			}
+		}
+	}
+	if res.Firm.IsZero() && res.Client.IsZero() {
 		return d, nil
 	}
 	if err := s.ensureDeadlineRow(ctx, setID); err != nil {
@@ -396,7 +407,7 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 	}
 	// Reapply both dates on every recompute. A previous partial update may have
 	// changed the core calendar without updating the set's saved dates.
-	if d.DeadlineID.Valid && d.DeadlineID.String != "" {
+	if !res.Firm.IsZero() && d.DeadlineID.Valid && d.DeadlineID.String != "" {
 		if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(d.DeadlineID.String), tok,
 			map[string]any{"due_on": dateText(res.Firm)}, nil); err != nil {
 			return d, err
