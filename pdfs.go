@@ -105,5 +105,6 @@ func (s *Server) finalPDF(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
+	s.noteFinalPDF(ctx, set.ID, in.FileID, pdf.ID) // the response page shows the final PDF
 	s.done(w, r, http.StatusCreated, map[string]any{"file_id": pdf.ID, "source_file_id": in.FileID})
 }
