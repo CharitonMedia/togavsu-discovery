@@ -112,7 +112,7 @@ func (c requestCard) Word() string { return statusWord(c.Status) }
 func cardMatches(c requestCard, filter string) bool {
 	switch filter {
 	case filterAttention:
-		return c.Status == stAttention
+		return questionNeedsAttention(c.questionRow)
 	case filterOpen:
 		return c.Open
 	case filterDone:

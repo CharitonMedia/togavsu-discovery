@@ -64,7 +64,7 @@ func questionStatus(q questionRow) string {
 	switch {
 	case q.AnswerState == "locked":
 		return stDone
-	case q.ComeBack, q.ValidationStatus == "needs_attention", q.ValidationStatus == "fail":
+	case questionNeedsAttention(q):
 		return stAttention
 	case q.AnswerState == "draft" && q.ValidationStatus == "pass":
 		return stDone
@@ -72,6 +72,10 @@ func questionStatus(q questionRow) string {
 		return stProgress
 	}
 	return stNone
+}
+
+func questionNeedsAttention(q questionRow) bool {
+	return q.ComeBack || q.ValidationStatus == "needs_attention" || q.ValidationStatus == "fail"
 }
 
 // CheckTone is the notice tone for a request's answer check result.
