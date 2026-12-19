@@ -67,6 +67,27 @@
       }
     });
 
+    var stageSubmitting = false;
+    document.addEventListener('submit', function (ev) {
+      var form = ev.target;
+      if (ev.defaultPrevented || !form.closest('.page-actions') ||
+          !/\/(review-done|attorney-approve)$/.test(new URL(form.action).pathname)) {
+        return;
+      }
+      ev.preventDefault();
+      if (stageSubmitting) {
+        return;
+      }
+      stageSubmitting = true;
+      saveDirty().then(function (results) {
+        if (results.every(Boolean)) {
+          HTMLFormElement.prototype.submit.call(form);
+        } else {
+          stageSubmitting = false;
+        }
+      });
+    });
+
     // Browsers can cancel foreground requests on navigation. Keep the current text
     // in this tab before attempting any network save.
     window.addEventListener('beforeunload', function (ev) {
