@@ -24,9 +24,12 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	setID := r.PathValue("id")
 	qid := r.PathValue("qid")
-	set, _, err := s.requireQuestion(ctx, v.Token, setID, qid)
+	set, q, err := s.requireQuestion(ctx, v.Token, setID, qid)
 	if err == nil {
 		err = clientMay(v, set)
+	}
+	if err == nil {
+		err = s.portalClientLock(ctx, v, set, q)
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -75,57 +78,11 @@ type saveAnswerResult struct {
 	ValidationMissing string `json:"validation_missing,omitempty"`
 }
 
+// saveClientAnswer saves a client's answer text and, when files is not nil, its file
+// list. It goes through savePortalAnswer, so a changed save writes one history row and
+// typing a new answer clears a Not applicable mark.
 func (s *Server) saveClientAnswer(ctx context.Context, setID, qid, answer string, files json.RawMessage, savedBy string) (saveAnswerResult, error) {
-	tx, err := s.c.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return saveAnswerResult{}, err
-	}
-	defer tx.Rollback()
-	var prev string
-	var prevFiles []byte
-	var prevStatus sql.NullString
-	var answerState string
-	err = tx.QueryRowContext(ctx, `SELECT client_answer, client_answer_files, validation_status, answer_state FROM questions WHERE id = $1 AND set_id = $2 FOR UPDATE`,
-		qid, setID).Scan(&prev, &prevFiles, &prevStatus, &answerState)
-	if err == sql.ErrNoRows {
-		return saveAnswerResult{Found: false}, notFound()
-	}
-	if err != nil {
-		return saveAnswerResult{}, err
-	}
-	if answerState == "locked" {
-		return saveAnswerResult{}, conflict("the answer is locked and cannot be changed")
-	}
-	filesChanged := files != nil && string(files) != string(prevFiles)
-	changed := prev != answer || filesChanged
-	hasText := strings.TrimSpace(answer) != ""
-	if !changed {
-		return saveAnswerResult{Found: true, Changed: false, NeedsCheck: hasText && !prevStatus.Valid}, tx.Commit()
-	}
-	fileArg := prevFiles
-	if files != nil {
-		fileArg = files
-	}
-	now := s.now()
-	if _, err := tx.ExecContext(ctx, `
-UPDATE questions SET client_answer = $2, client_answer_files = $3, answer_state = 'draft',
-  validation_status = NULL, validation_message = '', validation_missing = '', updated_at = $4 WHERE id = $1`,
-		qid, answer, fileArg, now); err != nil {
-		return saveAnswerResult{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO answer_history (id, question_id, version_number, answer_text, answer_files, saved_by, created_at)
-SELECT $1, $2, COALESCE(MAX(h.version_number), 0) + 1, $3, $4, $5, $6
-  FROM answer_history h WHERE h.question_id = $2`, s.id(), qid, answer, fileArg, savedBy, now); err != nil {
-		return saveAnswerResult{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE sets SET status = 'in_progress', updated_at = $2 WHERE id = $1 AND status IN ('shared','ready','in_progress')`, setID, now); err != nil {
-		return saveAnswerResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return saveAnswerResult{}, err
-	}
-	return saveAnswerResult{Found: true, Changed: true, NeedsCheck: hasText}, nil
+	return s.savePortalAnswer(ctx, setID, qid, portalSave{Answer: &answer, Files: files}, savedBy)
 }
 
 func (s *Server) checkAnswer(ctx context.Context, tok, setID, qid, answer string) (status, message, missing string) {
@@ -227,7 +184,7 @@ func containsDigit(s string) bool {
 func (s *Server) writeValidationIfCurrent(ctx context.Context, qid, text, status, message, missing string) error {
 	res, err := s.c.DB.ExecContext(ctx, `
 UPDATE questions SET validation_status = $3, validation_message = $4, validation_missing = $5, updated_at = $6
- WHERE id = $1 AND client_answer = $2`, qid, text, status, message, missing, s.now())
+ WHERE id = $1 AND client_answer = $2 AND not_applicable_reason IS NULL`, qid, text, status, message, missing, s.now())
 	if err != nil {
 		return err
 	}
@@ -249,7 +206,7 @@ func (s *Server) answerHistory(w http.ResponseWriter, r *http.Request, v viewer)
 		return
 	}
 	rows, err := s.c.DB.QueryContext(r.Context(), `
-SELECT id, version_number, answer_text, saved_by, COALESCE(validation_status,''), validation_message, created_at
+SELECT id, version_number, answer_text, saved_by, COALESCE(validation_status,''), validation_message, created_at, COALESCE(not_applicable_reason,'')
   FROM answer_history WHERE question_id = $1 ORDER BY version_number`, qid)
 	if err != nil {
 		s.fail(w, r, err)
@@ -258,15 +215,15 @@ SELECT id, version_number, answer_text, saved_by, COALESCE(validation_status,'')
 	defer rows.Close()
 	var out []map[string]any
 	for rows.Next() {
-		var id, text, by, vs, vm string
+		var id, text, by, vs, vm, reason string
 		var ver int
 		var at any
-		if err := rows.Scan(&id, &ver, &text, &by, &vs, &vm, &at); err != nil {
+		if err := rows.Scan(&id, &ver, &text, &by, &vs, &vm, &at, &reason); err != nil {
 			s.fail(w, r, err)
 			return
 		}
 		out = append(out, map[string]any{"id": id, "version_number": ver, "answer_text": text, "saved_by": by,
-			"validation_status": vs, "validation_message": vm, "created_at": at})
+			"validation_status": vs, "validation_message": vm, "created_at": at, "not_applicable_reason": reason})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }

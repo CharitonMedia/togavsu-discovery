@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/CharitonMedia/togavsu-discovery/internal/modkit"
+	"github.com/CharitonMedia/togavsu/pkg/modulekit/forms"
 )
 
 // The web layer: who is looking, how input is read, and how answers are written. Every
@@ -339,7 +340,7 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, data any
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }
@@ -353,6 +354,9 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, err := pagesFS.ReadFile("pages/" + name)
+	if name == offlineQueueScript {
+		b, err = []byte(forms.OfflineQueueJS), nil
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return

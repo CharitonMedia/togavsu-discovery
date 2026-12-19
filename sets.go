@@ -707,18 +707,20 @@ func (s *Server) mergeQuestions(w http.ResponseWriter, r *http.Request, v viewer
 	}
 	defer tx.Rollback()
 	type qrow struct {
-		id, number, exact, plain, itemType, answerType, hint, clientAns, ansState string
-		sort                                                                      int
-		sub, flags                                                                []byte
+		id, number, exact, itemType, answerType, hint, clientAns, ansState string
+		notApplicableReason                                                string
+		sort                                                               int
+		sub, flags                                                         []byte
 	}
 	var rows []qrow
 	for _, qid := range in.QuestionIDs {
 		var q qrow
 		err := tx.QueryRowContext(ctx, `
-SELECT id, number, sort_order, item_type, exact_text, plain_text, sub_parts, objection_flags, answer_type, validation_hint,
-       client_answer, answer_state
+SELECT id, number, sort_order, item_type, exact_text, sub_parts, objection_flags, answer_type, validation_hint,
+       client_answer, answer_state, COALESCE(not_applicable_reason, '')
   FROM questions WHERE id = $1 AND set_id = $2 FOR UPDATE`, qid, setID).Scan(
-			&q.id, &q.number, &q.sort, &q.itemType, &q.exact, &q.plain, &q.sub, &q.flags, &q.answerType, &q.hint, &q.clientAns, &q.ansState)
+			&q.id, &q.number, &q.sort, &q.itemType, &q.exact, &q.sub, &q.flags, &q.answerType, &q.hint,
+			&q.clientAns, &q.ansState, &q.notApplicableReason)
 		if err == sql.ErrNoRows {
 			s.fail(w, r, notFound())
 			return
@@ -736,7 +738,10 @@ SELECT id, number, sort_order, item_type, exact_text, plain_text, sub_parts, obj
 	state := "draft"
 	for _, q := range rows {
 		texts = append(texts, q.exact)
-		if strings.TrimSpace(q.clientAns) != "" {
+		// A reason applies to this source request, not the whole merged request.
+		if q.notApplicableReason != "" {
+			answers = append(answers, "Not applicable: "+q.notApplicableReason)
+		} else if strings.TrimSpace(q.clientAns) != "" {
 			answers = append(answers, q.clientAns)
 		}
 		if q.ansState == "locked" {
@@ -761,7 +766,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staff',$14,$14)`,
 		s.fail(w, r, err)
 		return
 	}
-	// Re-point history, firm answers, privilege and supplements before deleting rows.
+	// Re-point history, firm answers, privilege, supplements and client Q&A before deleting rows.
 	// Bump version_number by a per-source offset first so UNIQUE (question_id, version_number)
 	// does not collide while rows from several questions land on newID.
 	for i, q := range rows {
@@ -779,6 +784,10 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staff',$14,$14)`,
 			return
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE supplements SET question_id = $2 WHERE question_id = $1`, q.id, newID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE client_questions SET question_id = $2 WHERE question_id = $1`, q.id, newID); err != nil {
 			s.fail(w, r, err)
 			return
 		}

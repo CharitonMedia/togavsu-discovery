@@ -30,6 +30,35 @@ func TestReprocessKeepsSharedStatus(t *testing.T) {
 	}
 }
 
+func TestReprocessKeepsRequestWithClientQuestion(t *testing.T) {
+	db := openProcessDB(t)
+	s := processTestServer(db)
+	ctx := context.Background()
+	setID := seedProcessSet(t, db, s, "shared", true, "INTERROGATORY NO. 1: One?\n\nINTERROGATORY NO. 2: Two?\n\nINTERROGATORY NO. 3: Three?\n")
+	if err := s.runProcessing(ctx, "", setID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO client_questions (id, question_id) SELECT 'ask', id FROM questions WHERE set_id = $1 AND number = '2'`, setID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE set_texts SET markdown_body = 'INTERROGATORY NO. 1: Updated?' WHERE set_id = $1`, setID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.runProcessing(ctx, "", setID); err != nil {
+		t.Fatal(err)
+	}
+	var preserved, removed bool
+	if err := db.QueryRow(`
+SELECT EXISTS (SELECT 1 FROM client_questions a JOIN questions q ON q.id = a.question_id
+               WHERE a.id = 'ask' AND q.set_id = $1 AND q.number = '2'),
+       NOT EXISTS (SELECT 1 FROM questions WHERE set_id = $1 AND number = '3')`, setID).Scan(&preserved, &removed); err != nil {
+		t.Fatal(err)
+	}
+	if !preserved || !removed {
+		t.Fatalf("request with Q&A preserved=%t, unreferenced request removed=%t", preserved, removed)
+	}
+}
+
 func TestReprocessNeverSharedReturnsReady(t *testing.T) {
 	db := openProcessDB(t)
 	s := processTestServer(db)
@@ -289,6 +318,7 @@ func openProcessDB(t *testing.T) *sql.DB {
 		`CREATE TABLE answer_history (id TEXT PRIMARY KEY, question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE, version_number INT NOT NULL, answer_text TEXT NOT NULL, answer_files JSONB NOT NULL DEFAULT '[]', saved_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL)`,
 		`CREATE TABLE firm_answers (id TEXT PRIMARY KEY, question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE, version_number INT NOT NULL, answer_text TEXT NOT NULL, authored_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL)`,
 		`CREATE TABLE privilege_entries (id TEXT PRIMARY KEY, question_id TEXT REFERENCES questions(id) ON DELETE CASCADE)`,
+		`CREATE TABLE client_questions (id TEXT PRIMARY KEY, question_id TEXT NOT NULL REFERENCES questions(id))`,
 		`CREATE TABLE analyses (id TEXT PRIMARY KEY, set_id TEXT NOT NULL, pass TEXT NOT NULL, status TEXT NOT NULL, result JSONB, error_message TEXT DEFAULT '', started_at TIMESTAMPTZ, finished_at TIMESTAMPTZ, UNIQUE(set_id, pass))`,
 		`CREATE TABLE objections (id TEXT PRIMARY KEY, key TEXT UNIQUE NOT NULL, label TEXT NOT NULL, body TEXT NOT NULL, sort_order INT NOT NULL, active BOOLEAN NOT NULL DEFAULT true, updated_at TIMESTAMPTZ NOT NULL)`,
 	} {

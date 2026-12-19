@@ -1,0 +1,19 @@
+{{/* portal-sets: map Sets ([]portalSetRow). Every question list the firm shared with
+     the client, with how far along each is and when it is due. */}}
+{{define "portal-sets"}}{{template "client-head" .}}
+{{with .Data}}{{if .Sets}}<p class="lede">Your lawyer's office sent you these lists of questions from the other side. Open one to answer it.</p>
+<ol class="set-list portal-set-list">
+{{range .Sets}}<li class="set-row st-{{.Status}}">
+<div class="set-row-head">
+<p class="set-row-title"><a href="{{.Href}}">{{.Title}}</a></p>
+<p class="set-row-matter">{{if .Sent}}Sent to your lawyer's office{{else if .Left}}{{.Left}} of {{.Total}} still {{if eq .Left 1}}needs{{else}}need{{end}} an answer{{else}}Every question has an answer{{end}}</p>
+</div>
+<div class="set-row-meta">
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{if .Deadline.Set}}{{template "deadline" .Deadline}}{{end}}
+</div>
+<div class="set-row-strip">{{template "strip" .Strip}}</div>
+</li>
+{{end}}</ol>
+{{else}}{{template "empty" (dict "Title" "Nothing to answer right now" "Body" "When your lawyer's office sends you questions to answer, they show up here.")}}{{end}}{{end}}
+{{template "client-foot" .}}{{end}}
