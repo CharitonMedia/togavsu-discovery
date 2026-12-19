@@ -162,6 +162,9 @@ func TestMODDSC32LocalRules(t *testing.T) {
 	if court.Status != "parsed" || court.ParsedBy != "ai" || court.RuleCount != 3 {
 		t.Fatalf("after the Markdown copy: %+v", court)
 	}
+	if line := k.setupLines(coretest.Admin)["local_rules"]; !done(line) || str(line["detail"]) != "Rules read for 1 court." {
+		t.Fatalf("the local rules setup line once a court's rules are read: %v", line)
+	}
 
 	// A text file is read as it is; this court's AI call fails, so rule numbers split it.
 	r = k.want(k.do(coretest.Admin, "POST", "/api/local-rules", "", &form{fields: map[string]string{"court": "Associate Circuit Court"},
