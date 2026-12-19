@@ -250,6 +250,26 @@ func TestMatterbarDeadlinesWithoutCertificate(t *testing.T) {
 	if !strings.HasPrefix(cl.Title, "Client answers due") || cl.MatterID != w.Matter {
 		t.Fatalf("client deadline: %+v", cl)
 	}
+	// Before the deadline migration, a set without a certificate could have a
+	// firm deadline, but neither a basis date nor a client deadline row.
+	if _, err := k.ModuleDB("discovery").Exec(`DELETE FROM set_deadlines WHERE set_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	firmDue := d.Firm.Due
+	clientOverride := iso(received.AddDate(0, 0, 21))
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": clientOverride}), http.StatusOK)
+	d = k.deadlines(coretest.Staff, w.Matter, id)
+	if d.Firm.Due != firmDue || d.Firm.Calculated != "" || k.coreDue(d.Firm.Deadline) != firmDue ||
+		d.Client.Due != clientOverride || d.Client.Deadline == "" || k.coreDue(d.Client.Deadline) != clientOverride {
+		t.Fatalf("client override without a basis date: %+v", d)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": ""}), http.StatusOK)
+	d = k.deadlines(coretest.Staff, w.Matter, id)
+	if d.Client.Due != iso(received.AddDate(0, 0, 25)) || k.coreDue(d.Client.Deadline) != d.Client.Due {
+		t.Fatalf("cleared client override without a basis date: %+v", d)
+	}
 	// Answers received have no deadlines to change.
 	afid, _ := k.publishMD(coretest.Attorney, w.Matter, "answers.pdf", k.fixture("answers-1.md"))
 	ans := str(k.startSet(coretest.Staff, w.Matter, afid, "answers_received")["id"])
