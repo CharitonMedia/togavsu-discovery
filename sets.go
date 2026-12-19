@@ -373,8 +373,9 @@ func (s *Server) reviewDone(w http.ResponseWriter, r *http.Request, v viewer) {
 }
 
 func (s *Server) attorneyApprove(w http.ResponseWriter, r *http.Request, v viewer) {
-	if !v.has("attorney") && !v.admin() {
-		s.fail(w, r, forbidden("only an attorney or admin may approve"))
+	// Attorneys, staff and admins approve the same way.
+	if !v.firm() {
+		s.fail(w, r, forbidden("only the firm's attorneys, staff and admins may approve"))
 		return
 	}
 	ctx := r.Context()
