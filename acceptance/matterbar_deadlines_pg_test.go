@@ -270,6 +270,19 @@ func TestMatterbarDeadlinesWithoutCertificate(t *testing.T) {
 	if d.Client.Due != iso(received.AddDate(0, 0, 25)) || k.coreDue(d.Client.Deadline) != d.Client.Due {
 		t.Fatalf("cleared client override without a basis date: %+v", d)
 	}
+	db := k.ModuleDB("discovery")
+	if _, err := db.Exec(`DELETE FROM set_deadlines WHERE set_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE sets SET response_deadline = NULL WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	rejected := k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": clientOverride}), http.StatusUnprocessableEntity)
+	if !strings.Contains(rejected.Body, "set a firm response deadline") ||
+		k.modQuery(`SELECT COUNT(*) FROM set_deadlines WHERE set_id = $1`, id) != 0 {
+		t.Fatalf("dateless set should refuse the override before writing: %s", rejected.Body)
+	}
 	// Answers received have no deadlines to change.
 	afid, _ := k.publishMD(coretest.Attorney, w.Matter, "answers.pdf", k.fixture("answers-1.md"))
 	ans := str(k.startSet(coretest.Staff, w.Matter, afid, "answers_received")["id"])
