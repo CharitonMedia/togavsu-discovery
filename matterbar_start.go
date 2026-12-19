@@ -166,21 +166,28 @@ func (s *Server) insertStartedSet(ctx context.Context, v viewer, id string, in c
 		}
 		due, deadlineID = dl.FirmDue, dl.FirmID
 	}
-	if _, err := s.c.DB.ExecContext(ctx, `
+	tx, err := s.c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
 INSERT INTO sets (id, matter_id, source_file_id, direction, set_type, type_override, status, title, response_deadline, deadline_id, created_by, created_at, updated_at)
 VALUES ($1,$2,$3,$4,'unknown',$5,'processing',$6,$7::date,$8,$9,$10,$10)`,
 		id, in.MatterID, in.FileID, in.Direction, overrideArg, title, due, deadlineID, v.UserID, now); err != nil {
 		return err
 	}
 	if in.Direction == "requests_received" {
-		if _, err := s.c.DB.ExecContext(ctx, `
+		if _, err := tx.ExecContext(ctx, `
 INSERT INTO set_deadlines (set_id, received_on, basis, firm_calculated, client_calculated, client_due_date, client_deadline_id, updated_at)
 VALUES ($1, $2::date, 'received', $3::date, $4::date, $4::date, $5, $6)`,
 			id, dateText(dl.Received), dateArg(dl.Firm), dateArg(dl.Client), dl.ClientID, now); err != nil {
 			return err
 		}
 	}
-	_, err := s.c.DB.ExecContext(ctx, `INSERT INTO set_texts (set_id, definitions, instructions, markdown_body, updated_at) VALUES ($1,'','',$2,$3)`,
-		id, md, now)
-	return err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO set_texts (set_id, definitions, instructions, markdown_body, updated_at) VALUES ($1,'','',$2,$3)`,
+		id, md, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
