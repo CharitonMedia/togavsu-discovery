@@ -1,0 +1,152 @@
+{{/* The response page and the import preview (slice G owns this file). */}}
+
+{{define "response"}}{{template "head" .}}
+{{with .Data}}
+<p class="back-link"><a href="{{.Back}}">Back to the set</a></p>
+<section class="card response-status" aria-labelledby="response-status-title">
+<div class="card-head response-status-head">
+<h2 id="response-status-title" class="card-title">Where the response stands</h2>
+{{template "badge" (dict "Status" .BadgeStatus "Word" .StatusWord)}}
+</div>
+<ol class="response-steps">
+{{range .Steps}}<li class="response-step st-{{.Status}}">
+<span class="response-step-label">{{.Label}}</span>
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{if .Note}}<p class="response-step-note">{{.Note}}</p>{{end}}
+</li>
+{{end}}</ol>
+<dl class="facts">
+<div><dt>Working copy</dt><dd>{{with .Copy}}Version {{.VersionNumber}}{{else}}Not made yet{{end}}{{if .VerAt}}, saved {{.VerAt}}{{end}}</dd></div>
+<div><dt>Last read back</dt><dd>{{or .ReadAt "Not read back yet"}}</dd></div>
+<div><dt>Final PDF</dt><dd>{{or .PDFAt "Not made yet"}}</dd></div>
+<div><dt>Served</dt><dd>{{if .Served}}Yes{{else}}Not yet{{end}}</dd></div>
+</dl>
+<div class="card-actions response-actions">
+{{range .Actions}}{{template "action" (dict "A" . "Ctx" $.Context "CSRF" $.CSRF)}}
+{{end}}{{with .Copy}}<button type="button" class="btn btn-secondary" data-editor-file="{{.FileID}}">Open in the editor</button>{{end}}
+</div>
+{{if .Copy}}<p class="field-help response-editor-help">The working copy opens in the Togavsu editor. If it doesn't open, find it in the matter's Documents. When you save there, Discovery reads the answers back into the firm answers.</p>{{end}}
+</section>
+
+{{if .Unread}}{{template "notice" (dict "Tone" "attention" "Title" "Couldn't read back" "Text" (printf "Requests %s: the answer's place in the working copy was removed or changed, so an edit there didn't come back. Copy any edit to the firm answer by hand, or make a new working copy." (join .Unread ", ")))}}{{end}}
+
+<h2 class="section-title">What the response will say</h2>
+<p class="lede">The firm answer is used when there is one, then the client's answer. Objections come first, then the subject-to line.</p>
+{{if .Items}}
+{{range .Items}}<article class="request response-item" id="{{anchor .Number}}">
+<header class="request-head">
+<span class="request-tab"><span class="sr">Request </span>{{.Number}}</span>
+<span class="request-type">{{itemTypeWord .ItemType}}</span>
+</header>
+<div class="request-body">
+<div class="request-served">
+<p class="request-served-label">As served</p>
+<div class="kept-text">{{.Exact}}</div>
+</div>
+{{if .Objection}}<div class="request-objection">
+<p class="request-answer-label">Objection</p>
+<div class="kept-text">{{.Objection}}</div>
+<p class="response-subject-to">{{.SubjectTo}}</p>
+</div>{{end}}
+<div class="request-answer">
+<p class="request-answer-label">{{.SourceWord}}</p>
+<div class="kept-text">{{.Answer}}</div>
+</div>
+{{if .Withheld}}<p class="request-notes">{{.Withheld}}</p>{{end}}
+{{if .Result}}<div class="response-result">{{template "badge" (dict "Status" .ResultStatus "Word" .ResultWord)}}{{if .ResultNote}} <span class="response-result-note">{{.ResultNote}}</span>{{end}}</div>{{end}}
+</div>
+</article>
+{{end}}
+{{else}}{{template "empty" (dict "Title" "No requests to answer yet" "Body" "The set has no requests read yet. Check the set page, then come back to make the response.")}}{{end}}
+
+<section class="card response-import" aria-labelledby="response-import-title">
+<div class="card-head">
+<h2 id="response-import-title" class="card-title">Import a prior response or supplement</h2>
+<p class="card-sub">Discovery matches each answer to a request by number and shows what differs from what's on file. Nothing changes until you load it.{{if .Served}} This set is served, so loaded answers become supplements.{{end}}</p>
+</div>
+{{if .Files}}<form method="post" action="{{prefix}}/api/sets/{{.SetID}}/response/imports" class="response-import-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{.Ret}}">
+<div class="field">
+<label for="response-import-file">A document on the matter</label>
+<p class="field-help" id="response-import-file-help">DOCX files and PDFs, newest first.</p>
+<select id="response-import-file" name="file_id" required aria-describedby="response-import-file-help">
+{{range .Files}}<option value="{{.ID}}">{{.Name}}{{if .Added}} (added {{.Added}}){{end}}</option>
+{{end}}</select>
+</div>
+<button type="submit" class="btn btn-secondary">Check this document</button>
+</form>{{end}}
+<form method="post" action="{{prefix}}/api/sets/{{.SetID}}/response/imports/upload?context={{$.Context}}" enctype="multipart/form-data" class="response-import-form">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{.Ret}}">
+<div class="field">
+<label for="response-import-upload">{{if .Files}}Or upload a DOCX or PDF{{else}}Upload a DOCX or PDF{{end}}</label>
+<p class="field-help" id="response-import-upload-help">The file is added to the matter's Documents. A PDF needs Doc Tender's text copy, which can take a few minutes.</p>
+<input id="response-import-upload" type="file" name="file" accept=".docx,.pdf" required aria-describedby="response-import-upload-help">
+</div>
+<button type="submit" class="btn btn-secondary">Upload and check</button>
+</form>
+{{if .Imports}}<h3 class="response-imports-title">Imports on this set</h3>
+<ul class="response-imports">
+{{range .Imports}}<li><a href="{{link $.Context (printf "/sets/%s/response/imports/%s" .SetID .ID)}}">{{.FileName}}</a> <span class="muted">{{if .Preview}}waiting to load; {{.Differing}} differ{{else}}loaded{{end}}</span></li>
+{{end}}</ul>{{end}}
+</section>
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "response-import"}}{{template "head" .}}
+{{with .Data}}
+<p class="back-link"><a href="{{.Back}}">Back to the response</a></p>
+{{with .Import}}<section class="card" aria-labelledby="response-import-about">
+<h2 id="response-import-about" class="card-title">{{.FileName}}</h2>
+<p class="card-sub">{{len .Matches}} answers matched by number; {{.Differing}} differ from what's on file.</p>
+</section>{{end}}
+{{if .Import.Extra.NotInSet}}{{template "notice" (dict "Tone" "info" "Title" "Not in this set" "Text" (printf "The document has answers numbered %s, which this set doesn't have. They are left out." (join .Import.Extra.NotInSet ", ")))}}{{end}}
+{{if .Import.Extra.NotInDocument}}{{template "notice" (dict "Tone" "info" "Title" "Not in the document" "Text" (printf "Requests %s have no answer in the document. What's on file for them stays." (join .Import.Extra.NotInDocument ", ")))}}{{end}}
+{{if .Import.Preview}}
+<form method="post" action="{{prefix}}/api/sets/{{.SetID}}/response/imports/{{.Import.ID}}/load" class="response-check">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{.Ret}}">
+<input type="hidden" name="all" value="false">
+<p class="lede">Check each answer that differs. The checked ones load as {{.Where}}, with history. Answers that match what's on file are skipped.</p>
+{{range .Rows}}{{template "response-match" .}}{{end}}
+<div class="card-actions">
+<button type="submit" class="btn btn-primary">Load the checked answers</button>
+</div>
+</form>
+<form method="post" action="{{prefix}}/api/sets/{{.SetID}}/response/imports/{{.Import.ID}}/discard" class="inline-form response-discard">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{.Ret}}">
+<button type="submit" class="btn btn-secondary">Discard this import</button>
+</form>
+{{else}}
+{{template "notice" (dict "Tone" "done" "Title" "Loaded" "Text" "This import was loaded. The answers marked loaded are now on file with history.")}}
+{{range .Rows}}{{template "response-match" .}}{{end}}
+{{end}}
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{/* response-match: importRow. One matched answer with its word changes. */}}
+{{define "response-match"}}<article class="request response-match" id="{{anchor .Number}}">
+<header class="request-head">
+<span class="request-tab"><span class="sr">Request </span>{{.Number}}</span>
+{{if .Loaded}}{{template "badge" (dict "Status" "done" "Word" "Loaded")}}{{else if .Differs}}{{template "badge" (dict "Status" "attention" "Word" "Differs from what's on file")}}{{else}}{{template "badge" (dict "Status" "none" "Word" "Same as on file")}}{{end}}
+</header>
+<div class="request-body">
+{{if .Differs}}{{if not .Loaded}}<label class="choice response-pick"><input type="checkbox" name="question_ids" value="{{.QuestionID}}"{{if .Check}} checked{{end}}> <span class="choice-text"><span class="choice-name">Load this answer</span></span></label>{{end}}
+<p class="request-answer-label">Changes from what's on file</p>
+<p class="response-diff kept-text">{{range .Diff}}{{if .Added}}<ins><span class="sr">Added: </span>{{.Text}}</ins>{{else if .Removed}}<del><span class="sr">Removed: </span>{{.Text}}</del>{{else}}{{.Text}}{{end}}{{end}}</p>
+<details class="response-both">
+<summary>Show both answers</summary>
+<p class="request-answer-label">On file</p>
+<div class="kept-text">{{or .OnFile "Nothing on file yet."}}</div>
+<p class="request-answer-label">In the document</p>
+<div class="kept-text">{{.Imported}}</div>
+</details>
+{{else}}<div class="kept-text">{{.Imported}}</div>{{end}}
+</div>
+</article>
+{{end}}
