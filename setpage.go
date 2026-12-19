@@ -35,7 +35,7 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		received = set.DateServed.Time.Format("Jan 2, 2006")
 	}
 	var actions []action
-	if a, ok := nextSetAction(set); ok {
+	if a, ok := nextSetAction(set); ok && (set.Status != "firm_reviewed" || v.canApproveSet()) {
 		actions = append(actions, a)
 	}
 	s.page(w, r, v, "set", pageHead{Title: set.Title, Subtitle: matterLine(m), Nav: "sets", Actions: actions}, &m, map[string]any{
