@@ -257,8 +257,21 @@ func TestMatterbarDeadlinesWithoutCertificate(t *testing.T) {
 	}
 	firmDue := d.Firm.Due
 	clientOverride := iso(received.AddDate(0, 0, 21))
+	db := k.ModuleDB("discovery")
+	before := k.matterDeadlineCount(w.Matter)
+	if _, err := db.Exec(`ALTER TABLE set_deadlines ADD CONSTRAINT test_refuse_client_deadline CHECK (client_deadline_id IS NULL) NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": clientOverride}), http.StatusBadGateway)
+	if _, err := db.Exec(`ALTER TABLE set_deadlines DROP CONSTRAINT test_refuse_client_deadline`); err != nil {
+		t.Fatal(err)
+	}
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
 		map[string]any{"which": "client", "due_on": clientOverride}), http.StatusOK)
+	if added := k.matterDeadlineCount(w.Matter) - before; added != 1 {
+		t.Fatalf("legacy override retry created %d client deadlines, want 1", added)
+	}
 	d = k.deadlines(coretest.Staff, w.Matter, id)
 	if d.Firm.Due != firmDue || d.Firm.Calculated != "" || k.coreDue(d.Firm.Deadline) != firmDue ||
 		d.Client.Due != clientOverride || d.Client.Deadline == "" || k.coreDue(d.Client.Deadline) != clientOverride {
@@ -284,7 +297,6 @@ func TestMatterbarDeadlinesWithoutCertificate(t *testing.T) {
 		d.Client.Due != iso(received.AddDate(0, 0, 25)) || k.coreDue(d.Client.Deadline) != d.Client.Due {
 		t.Fatalf("cleared firm override did not restore the legacy date: %+v", d)
 	}
-	db := k.ModuleDB("discovery")
 	if _, err := db.Exec(`DELETE FROM set_deadlines WHERE set_id = $1`, id); err != nil {
 		t.Fatal(err)
 	}

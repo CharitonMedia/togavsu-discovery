@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -123,12 +124,22 @@ func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
 	s.done(w, r, http.StatusCreated, setJSON(set))
 }
 
-func (s *Server) createDeadline(ctx context.Context, tok, matterID, title, due, responsible string) (string, error) {
+func (s *Server) createDeadline(ctx context.Context, tok, matterID, title, due, responsible, key string) (string, error) {
 	var out struct {
 		ID string `json:"id"`
 	}
-	body := map[string]any{"matter_id": matterID, "title": title, "due_on": due, "responsible_user_id": responsible}
-	if err := s.call(ctx, http.MethodPost, "/api/v1/deadlines", tok, body, &out); err != nil {
+	body, err := json.Marshal(map[string]string{"matter_id": matterID, "title": title, "due_on": due, "responsible_user_id": responsible})
+	if err != nil {
+		return "", err
+	}
+	resp, err := s.request(ctx, http.MethodPost, "/api/v1/deadlines", tok, map[string]string{
+		"Content-Type": "application/json", "Idempotency-Key": key,
+	}, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", err
 	}
 	return out.ID, nil

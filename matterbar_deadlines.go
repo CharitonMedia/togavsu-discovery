@@ -422,7 +422,8 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 	}
 	if !res.Client.IsZero() {
 		if !d.ClientDeadlineID.Valid {
-			id, err := s.createDeadline(ctx, tok, d.MatterID, "Client answers due: "+d.Title, dateText(res.Client), d.CreatedBy)
+			id, err := s.createDeadline(ctx, tok, d.MatterID, "Client answers due: "+d.Title, dateText(res.Client), d.CreatedBy,
+				"discovery:client-deadline:"+setID)
 			if err != nil {
 				return d, err
 			}

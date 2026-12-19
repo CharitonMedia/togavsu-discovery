@@ -29,6 +29,15 @@ func (k *kit) discoveryCategory() string {
 	return ""
 }
 
+func (k *kit) matterDeadlineCount(matter string) int {
+	k.t.Helper()
+	var deadlines struct {
+		Data []any `json:"data"`
+	}
+	k.want(k.coreJSON(coretest.Attorney, "/api/v1/deadlines?matter_id="+matter, &deadlines), http.StatusOK)
+	return len(deadlines.Data)
+}
+
 // MOD-DSC-20 Selecting a document and choosing Interrogatories starts a set without
 // typing an id. The picker puts the file Doc Tender filed as discovery first, then the
 // newest; a file never starts two sets of the same direction.
@@ -76,14 +85,7 @@ func TestMODDSC20StartWithoutTypingAnID(t *testing.T) {
 	form := url.Values{"matter_id": {w.Matter}, "file_id": {served}, "type": {"interrogatories"},
 		"_return": {"/matter?matter_id=" + w.Matter}}
 	db := k.ModuleDB("discovery")
-	deadlineCount := func() int {
-		var deadlines struct {
-			Data []any `json:"data"`
-		}
-		k.want(k.coreJSON(coretest.Attorney, "/api/v1/deadlines?matter_id="+w.Matter, &deadlines), http.StatusOK)
-		return len(deadlines.Data)
-	}
-	before := deadlineCount()
+	before := k.matterDeadlineCount(w.Matter)
 	if _, err := db.Exec(`ALTER TABLE set_deadlines ADD CONSTRAINT test_refuse_insert CHECK (false) NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +101,7 @@ func TestMODDSC20StartWithoutTypingAnID(t *testing.T) {
 	if r.Code != http.StatusSeeOther || !strings.Contains(r.Loc, "/matter") {
 		t.Fatalf("start by form: %d %s %s", r.Code, r.Loc, r.Body)
 	}
-	if got := deadlineCount() - before; got != 2 {
+	if got := k.matterDeadlineCount(w.Matter) - before; got != 2 {
 		t.Fatalf("start retry left %d new calendar deadlines, want 2", got)
 	}
 	if n := k.modQuery(`SELECT COUNT(*) FROM sets WHERE source_file_id = $1 AND direction = 'requests_received' AND type_override = 'interrogatories'`, served); n != 1 {
