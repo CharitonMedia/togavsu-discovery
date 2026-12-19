@@ -26,6 +26,26 @@ func TestPortalPageAllowsSameOriginConnections(t *testing.T) {
 	}
 }
 
+func TestPortalKeepsOutstandingChipsWhenAllRequestsAreAnswered(t *testing.T) {
+	page := portalSamplePages(t)["client"]
+	view := page.Data.(portalView)
+	view.Todo = nil
+	view.Requests[1].Status = stDone
+	view.Strip.Cells[1].Status = stDone
+	page.Data = view
+	html := drawPage(t, "client", page)
+	for _, want := range []string{
+		"Every question has an answer.",
+		`<ul class="chips" data-portal-todo hidden>`,
+		`<li hidden><a class="chip st-done" href="#q-1">Question 1`,
+		`<p data-portal-send-todo hidden>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("portal lacks %q", want)
+		}
+	}
+}
+
 // portalSamplePages is every slice D page with data shaped like its handler's. The
 // foundation's samplePages adds them, so TestPagesDraw checks their markup and words.
 func portalSamplePages(t *testing.T) map[string]pageData {

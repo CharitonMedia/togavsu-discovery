@@ -259,20 +259,28 @@
         sr.textContent = label;
       }
     }
-    var chips = document.querySelectorAll('.portal-overview .chips a[href="#' + anchor + '"]');
-    for (var j = 0; j < chips.length; j++) {
-      var item = chips[j].closest('li');
-      if (status === 'done' && item) {
-        item.parentNode.removeChild(item);
-      } else {
-        chips[j].className = 'chip st-' + status;
-      }
+    var list = document.querySelector('[data-portal-todo]');
+    if (!list) {
+      return;
     }
-    var left = document.querySelectorAll('.portal-overview .chips li').length;
+    var chip = list.querySelector('a[href="#' + anchor + '"]');
+    if (chip) {
+      chip.closest('li').hidden = status === 'done';
+      chip.className = 'chip st-' + status;
+      chip.querySelector('.sr').textContent = ': ' + (words[status] || words.none);
+    }
+    var left = list.querySelectorAll('li:not([hidden])').length;
+    list.hidden = left === 0;
+    var outstanding = left + (left === 1 ? ' question still needs an answer' : ' questions still need an answer');
     var intro = document.querySelector('.portal-overview .todo-intro');
     if (intro) {
       intro.textContent = left === 0 ? 'Every question has an answer. Look them over, then send them at the end of the page.' :
-        left + (left === 1 ? ' question still needs an answer:' : ' questions still need an answer:');
+        outstanding + ':';
+    }
+    var sendTodo = document.querySelector('[data-portal-send-todo]');
+    if (sendTodo) {
+      sendTodo.hidden = left === 0;
+      sendTodo.textContent = outstanding + '. You can send now and add more later, or finish them first.';
     }
   }
 
