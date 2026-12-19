@@ -71,7 +71,7 @@
     window.addEventListener('pagehide', function () {
       for (var i = 0; i < forms.length; i++) {
         if (dirty(forms[i]) || forms[i].reviewSave) {
-          saveCurrent(forms[i]);
+          saveCurrent(forms[i], true);
         }
       }
     });
@@ -155,22 +155,22 @@
     out.classList.toggle('is-error', !!isError);
   }
 
-  function saveCurrent(form) {
+  function saveCurrent(form, leaving) {
     if (form.reviewSave) {
       return form.reviewSave.then(function (result) {
-        return result ? saveCurrent(form) : false;
+        return result ? saveCurrent(form, leaving) : false;
       });
     }
-    return dirty(form) ? save(form, null).then(function (result) {
-      return result ? saveCurrent(form) : false;
+    return dirty(form) ? save(form, null, leaving).then(function (result) {
+      return result ? saveCurrent(form, leaving) : false;
     }) : Promise.resolve(true);
   }
 
-  function save(form, submitter) {
+  function save(form, submitter, leaving) {
     var submitted = body(form, submitter);
     var prior = form.reviewSave || Promise.resolve();
     var pending = prior.then(function () {
-      return send(form, submitted);
+      return send(form, submitted, leaving);
     }).then(function (result) {
       if (form.reviewSave === pending) {
         form.reviewSave = null;
@@ -181,13 +181,13 @@
     return pending;
   }
 
-  function send(form, submitted) {
+  function send(form, submitted, leaving) {
     say(form, 'Saving');
     return fetch(form.action, {
       method: 'POST',
       body: submitted,
       credentials: 'same-origin',
-      keepalive: true,
+      keepalive: !!leaving && submitted.toString().length <= 64 * 1024,
       headers: { Accept: 'application/json' }
     }).then(function (res) {
       return res.json().catch(function () {
