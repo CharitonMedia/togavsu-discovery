@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Columns other slices add. Discovery reads each only once it exists, so this slice
@@ -100,12 +101,12 @@ SELECT id, number, item_type, exact_text, plain_text, client_answer,
 // clientDueDate is the set's client due date (YYYY-MM-DD) once slice A stores it, and
 // "" until then or when the set has none.
 func (s *Server) clientDueDate(ctx context.Context, setID string) (string, error) {
-	ok, err := s.hasColumn(ctx, "sets", clientDueColumn)
+	ok, err := s.hasColumn(ctx, "set_deadlines", clientDueColumn)
 	if err != nil || !ok {
 		return "", err
 	}
 	var d sql.NullTime
-	if err := s.c.DB.QueryRowContext(ctx, `SELECT `+clientDueColumn+` FROM sets WHERE id = $1`, setID).Scan(&d); err != nil {
+	if err := s.c.DB.QueryRowContext(ctx, `SELECT `+clientDueColumn+` FROM set_deadlines WHERE set_id = $1`, setID).Scan(&d); err != nil {
 		return "", err
 	}
 	if !d.Valid {
