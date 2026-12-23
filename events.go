@@ -389,7 +389,13 @@ func (s *Server) actOnEvent(ctx context.Context, ev modkit.EventPayload) error {
 		return s.c.EventHandler(ctx, ev)
 	}
 	switch ev.Action {
+	case "file.version_created":
+		// A response working copy saved in the editor: read its answers back.
+		return s.readBackFile(ctx, ev.RecordID)
 	case "file.updated", "doc_tender.category_updated":
+		if err := s.readBackFile(ctx, ev.RecordID); err != nil {
+			return err
+		}
 		return s.reprocessSetsForFile(ctx, ev.RecordID)
 	case "file.trashed":
 		return s.markSourceTrashed(ctx, ev.RecordID)
