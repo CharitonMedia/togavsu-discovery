@@ -199,6 +199,33 @@ func TestProductionProducedList(t *testing.T) {
 		t.Fatal("a removed file is still on the request")
 	}
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+qid+"/attached-files/"+firmFile+"/remove", matter, nil), http.StatusNotFound)
+
+	// Merging two requests keeps and deduplicates firm-attached files on the merged request.
+	var qs struct {
+		Questions []struct {
+			ID string `json:"id"`
+		} `json:"questions"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "GET", "/api/sets/"+setID, matter, nil), http.StatusOK), &qs)
+	if len(qs.Questions) < 2 {
+		t.Fatalf("need two questions to test merge: %d", len(qs.Questions))
+	}
+	q1, q2 := qs.Questions[0].ID, qs.Questions[1].ID
+	sharedFile := k.file(coretest.Attorney, matter, "merge-shared.pdf", minimalPDF(), nil)
+	onlySecond := k.file(coretest.Attorney, matter, "merge-second.pdf", minimalPDF(), nil)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+q1+"/attached-files", matter, map[string]any{"file_id": sharedFile}), http.StatusCreated)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+q2+"/attached-files", matter, map[string]any{"file_id": sharedFile}), http.StatusCreated)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+q2+"/attached-files", matter, map[string]any{"file_id": onlySecond}), http.StatusCreated)
+	var merged map[string]any
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/merge", matter, map[string]any{"question_ids": []string{q1, q2}}), http.StatusOK), &merged)
+	qid = str(merged["id"])
+	afterMerge := list()
+	if _, ok := afterMerge[sharedFile]; !ok {
+		t.Fatalf("merged request lost shared firm-attached file: %#v", afterMerge)
+	}
+	if _, ok := afterMerge[onlySecond]; !ok {
+		t.Fatalf("merged request lost second request's firm-attached file: %#v", afterMerge)
+	}
 }
 
 // The production screen: tick discoverable files, keep the prefix and next number the
