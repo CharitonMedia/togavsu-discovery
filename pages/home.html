@@ -1,7 +1,11 @@
 {{/* Slice J (hometab): the Home tab. Every open set the viewer can see, in four groups by
      the firm deadline, with filters that work without JavaScript. */}}
 {{define "home"}}{{template "head" .}}
-{{$ctx := .Context}}{{$csrf := .CSRF}}
+{{template "screen" .}}
+{{template "foot" .}}{{end}}
+
+{{/* Panels of the home screen (layout page home). Each gets the pageData. */}}
+{{define "home-sets"}}{{$ctx := .Context}}{{$csrf := .CSRF}}
 {{with .Data}}
 <section class="card hometab-overview" aria-labelledby="hometab-summary">
 <h2 id="hometab-summary" class="sr">Summary</h2>
@@ -44,8 +48,12 @@
 </section>
 {{end}}{{else}}{{template "empty" (dict "Title" "No sets match these filters" "Body" "Change the type, what the set is waiting on or the search words, or clear the filters to see every open set." "Action" (dict "Label" "Clear filters" "Href" .Clear "Class" "btn btn-secondary"))}}{{end}}
 {{else}}{{template "empty" .Start}}{{end}}
-{{end}}
-{{template "foot" .}}{{end}}
+{{end}}{{end}}
+
+{{define "home-about"}}<section class="card lay-note">
+<p>This list shows open sets on every matter you can see, soonest deadline first.</p>
+<p>To start a set, open a matter's Discovery tab and pick Start a set from a document.</p>
+</section>{{end}}
 
 {{/* hometab-row: dict R (homeRow), Ctx, CSRF. One open set: title and matter, status,
      the firm and client dates, the request strip, client answers and the next step. */}}

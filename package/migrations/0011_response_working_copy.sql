@@ -14,6 +14,7 @@ CREATE TABLE response_copies (
   version_at TIMESTAMPTZ NULL,
   final_pdf_file_id TEXT NULL REFERENCES core.files (id) ON DELETE RESTRICT,
   final_pdf_at TIMESTAMPTZ NULL,
+  final_pdf_version_id TEXT NOT NULL DEFAULT '',
   read_status TEXT NOT NULL DEFAULT 'made' CHECK (read_status IN ('made', 'read', 'failed')),
   read_message TEXT NOT NULL DEFAULT '',
   last_read_at TIMESTAMPTZ NULL,
@@ -46,6 +47,7 @@ CREATE TABLE response_answer_sources (
   source TEXT NOT NULL CHECK (source IN ('document', 'imported')),
   file_id TEXT NULL REFERENCES core.files (id) ON DELETE RESTRICT,
   file_version_id TEXT NOT NULL DEFAULT '',
+  file_version_number INTEGER NOT NULL DEFAULT 0,
   edited_by TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL
 );
@@ -68,3 +70,8 @@ CREATE TABLE response_imports (
 );
 
 CREATE INDEX response_imports_set_idx ON response_imports (set_id, created_at DESC);
+
+-- When staff last edited a supplement's firm text directly, so supplemental document
+-- read-back never overwrites a newer manual edit.
+ALTER TABLE supplements
+  ADD COLUMN firm_text_updated_at TIMESTAMPTZ NULL;

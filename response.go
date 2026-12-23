@@ -34,8 +34,10 @@ type responseRow struct {
 }
 
 // ResultStatus is the status key the read-back result is drawn with.
-func (r responseRow) ResultStatus() string {
-	switch r.Result {
+func (r responseRow) ResultStatus() string { return resultStatus(r.Result) }
+
+func resultStatus(res string) string {
+	switch res {
 	case readSaved:
 		return stDone
 	case readKept, readUnread:
@@ -44,7 +46,7 @@ func (r responseRow) ResultStatus() string {
 	return stNone
 }
 
-var sourceWords = map[string]string{
+var responseSourceWords = map[string]string{
 	"firm":           "Firm answer",
 	"client":         "Client's answer",
 	"not_applicable": "Client said not applicable",
@@ -67,34 +69,47 @@ type matterFile struct {
 
 // responseView is the response page's data and getResponse's answer.
 type responseView struct {
-	SetID          string           `json:"set_id"`
-	Title          string           `json:"title"`
-	Status         string           `json:"status"`
-	StatusWord     string           `json:"status_word"`
-	Served         bool             `json:"served"`
-	ServedAt       *time.Time       `json:"served_at,omitempty"`
-	PartyRole      string           `json:"party_role"`
-	Copy           *workingCopy     `json:"working_copy"`
-	EditorPath     string           `json:"editor_path,omitempty"`
-	Supplement     *workingCopy     `json:"supplemental_copy"`
-	Answers        []copyAnswer     `json:"read_back"`
-	Unread         []string         `json:"couldnt_read_back"`
-	Items          []responseRow    `json:"preview"`
-	Imports        []responseImport `json:"imports"`
-	Files          []matterFile     `json:"matter_files"`
-	HasSupplements bool             `json:"has_supplements"`
+	SetID             string           `json:"set_id"`
+	Title             string           `json:"title"`
+	Status            string           `json:"status"`
+	StatusWord        string           `json:"status_word"`
+	Served            bool             `json:"served"`
+	ServedAt          *time.Time       `json:"served_at,omitempty"`
+	PartyRole         string           `json:"party_role"`
+	Copy              *workingCopy     `json:"working_copy"`
+	EditorPath        string           `json:"editor_path,omitempty"`
+	Supplement        *workingCopy     `json:"supplemental_copy"`
+	SupplementAnswers []copyAnswer     `json:"supplemental_read_back"`
+	SupplementUnread  []string         `json:"supplemental_couldnt_read_back"`
+	Answers           []copyAnswer     `json:"read_back"`
+	Unread            []string         `json:"couldnt_read_back"`
+	Items             []responseRow    `json:"preview"`
+	Imports           []responseImport `json:"imports"`
+	Files             []matterFile     `json:"matter_files"`
+	HasSupplements    bool             `json:"has_supplements"`
 
 	CanServe bool `json:"can_serve"`
 
 	// Page only.
-	Actions []action       `json:"-"`
-	Steps   []responseStep `json:"-"`
-	Back    string         `json:"-"`
-	Ret     string         `json:"-"`
-	ReadAt  string         `json:"-"`
-	PDFAt   string         `json:"-"`
-	VerAt   string         `json:"-"`
-	Upload  string         `json:"-"`
+	Actions           []action              `json:"-"`
+	Steps             []responseStep        `json:"-"`
+	SupplementResults []supplementResultRow `json:"-"`
+	Back              string                `json:"-"`
+	Ret               string                `json:"-"`
+	ReadAt            string                `json:"-"`
+	PDFAt             string                `json:"-"`
+	VerAt             string                `json:"-"`
+	SupplementVerAt   string                `json:"-"`
+	SupplementReadAt  string                `json:"-"`
+	Upload            string                `json:"-"`
+}
+
+// supplementResultRow is one supplemental working copy read-back result shown on the page.
+type supplementResultRow struct {
+	Number string
+	Status string
+	Word   string
+	Note   string
 }
 
 // Response status keys, in order.
@@ -145,6 +160,24 @@ func (s *Server) buildResponseView(ctx context.Context, v viewer, set setRow, m 
 		return rv, err
 	} else if ok {
 		rv.Supplement = &sc
+		rv.SupplementVerAt = timeText(sc.VersionAt, loc)
+		rv.SupplementReadAt = timeText(sc.LastReadAt, loc)
+		if rv.SupplementAnswers, err = s.copyAnswers(ctx, sc.ID); err != nil {
+			return rv, err
+		}
+		for _, a := range rv.SupplementAnswers {
+			if a.Result == readUnread {
+				rv.SupplementUnread = append(rv.SupplementUnread, a.Number)
+			}
+			if a.Result != readUnchanged {
+				rv.SupplementResults = append(rv.SupplementResults, supplementResultRow{
+					Number: a.Number,
+					Status: resultStatus(a.Result),
+					Word:   resultWords[a.Result],
+					Note:   a.Message,
+				})
+			}
+		}
 	}
 	if rv.Answers == nil {
 		rv.Answers = []copyAnswer{}
@@ -152,10 +185,16 @@ func (s *Server) buildResponseView(ctx context.Context, v viewer, set setRow, m 
 	if rv.Unread == nil {
 		rv.Unread = []string{}
 	}
+	if rv.SupplementAnswers == nil {
+		rv.SupplementAnswers = []copyAnswer{}
+	}
+	if rv.SupplementUnread == nil {
+		rv.SupplementUnread = []string{}
+	}
 	switch {
 	case rv.Served:
 		rv.Status = respServed
-	case rv.Copy != nil && rv.Copy.FinalPDFFileID != "":
+	case rv.Copy != nil && rv.Copy.FinalPDFFileID != "" && (rv.Copy.FinalPDFVersionID == "" || rv.Copy.FinalPDFVersionID == rv.Copy.VersionID):
 		rv.Status = respPDF
 	case rv.Copy != nil:
 		rv.Status = respCopy
@@ -168,12 +207,16 @@ func (s *Server) buildResponseView(ctx context.Context, v viewer, set setRow, m 
 	if err != nil {
 		return rv, err
 	}
-	items, err := s.responseItems(ctx, set, rv.PartyRole, "", claims)
+	noObjections, err := s.noObjections(ctx, set.ID)
+	if err != nil {
+		return rv, err
+	}
+	items, err := s.responseItems(ctx, set, rv.PartyRole, "", claims, noObjections)
 	if err != nil {
 		return rv, err
 	}
 	for _, it := range items {
-		row := responseRow{responseItem: it, SourceWord: sourceWords[it.Source]}
+		row := responseRow{responseItem: it, SourceWord: responseSourceWords[it.Source]}
 		if a, ok := results[it.QuestionID]; ok && a.Result != readUnchanged {
 			row.Result, row.ResultWord, row.ResultNote = a.Result, resultWords[a.Result], a.Message
 		}
@@ -443,16 +486,20 @@ func (s *Server) readBackResponse(w http.ResponseWriter, r *http.Request, v view
 	s.done(w, r, http.StatusOK, sum)
 }
 
-// noteFinalPDF records the final PDF made from a working copy, so the response page can
-// show it. A PDF of any other file changes nothing.
-func (s *Server) noteFinalPDF(ctx context.Context, setID, sourceID, pdfID string) {
+// noteFinalPDF records the final PDF made from a working copy version, so the response
+// page can show it. If a newer version of the working copy was already read back, the
+// older conversion does not reinstate final-PDF readiness.
+func (s *Server) noteFinalPDF(ctx context.Context, setID, sourceID, srcVerID string, srcVerNum int, pdfID string) {
 	if s.c.DB == nil || pdfID == "" {
 		return
 	}
 	now := s.now()
 	if _, err := s.c.DB.ExecContext(ctx, `
-UPDATE response_copies SET final_pdf_file_id = $3, final_pdf_at = $4, updated_at = $4 WHERE set_id = $1 AND file_id = $2`,
-		setID, sourceID, pdfID, now); err != nil {
+UPDATE response_copies
+   SET final_pdf_file_id = $3, final_pdf_at = $4, final_pdf_version_id = $5, updated_at = $4
+ WHERE set_id = $1 AND file_id = $2
+   AND ($6 = 0 OR version_number <= $6)`,
+		setID, sourceID, pdfID, now, srcVerID, srcVerNum); err != nil {
 		s.logf("discovery: note final PDF: %v", err)
 	}
 }

@@ -74,8 +74,13 @@ type responseState struct {
 		Number string `json:"number"`
 		Result string `json:"result"`
 	} `json:"read_back"`
-	Unread  []string `json:"couldnt_read_back"`
-	Preview []struct {
+	SupplementReadBack []struct {
+		Number string `json:"number"`
+		Result string `json:"result"`
+	} `json:"supplemental_read_back"`
+	SupplementUnread []string `json:"supplemental_couldnt_read_back"`
+	Unread           []string `json:"couldnt_read_back"`
+	Preview          []struct {
 		Number string `json:"number"`
 		Answer string `json:"answer"`
 		Source string `json:"source"`
@@ -154,10 +159,27 @@ SELECT COUNT(*) FROM firm_answers fa JOIN response_answer_sources src ON src.fir
 		t.Fatal("the saved version lost the edit")
 	}
 
+	// An earlier document read-back whose processing finished after a newer version's
+	// timestamp must not block the newer document version from loading.
+	if _, err := k.ModuleDB("discovery").Exec(`
+UPDATE firm_answers SET created_at = now() + interval '1 hour'
+ WHERE question_id = $1 AND version_number = 2`, qid); err != nil {
+		t.Fatal(err)
+	}
+	body = k.currentDOCX(coretest.Staff, fid)
+	v3 := rewriteDOCX(t, body, func(doc string) string {
+		return strings.Replace(doc, ">Firm answer, edited in the document.<", ">Version three edit.<", 1)
+	})
+	k.version(coretest.Attorney, fid, "", "set-responses.docx", v3)
+	k.DeliverEvents()
+	if n := k.moduleCount(`SELECT COUNT(*) FROM firm_answers WHERE question_id = $1 AND version_number = 3 AND answer_text = 'Version three edit.'`, qid); n != 1 {
+		t.Fatal("newer document version was blocked by an earlier document read-back's timestamp")
+	}
+
 	// A firm answer saved after a version stands: the version's edit is reported, not loaded.
 	body = k.currentDOCX(coretest.Staff, fid)
 	later := rewriteDOCX(t, body, func(doc string) string {
-		return strings.Replace(doc, ">Firm answer, edited in the document.<", ">An older edit.<", 1)
+		return strings.Replace(doc, ">Version three edit.<", ">An older edit.<", 1)
 	})
 	k.version(coretest.Attorney, fid, "", "set-responses.docx", later)
 	k.want(k.do(coretest.Staff, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/firm-answer", matter, map[string]any{
@@ -182,7 +204,7 @@ SELECT COUNT(*) FROM firm_answers fa JOIN response_answer_sources src ON src.fir
 	if len(st.Unread) != 1 || st.Unread[0] != "1" {
 		t.Fatalf("couldn't read back list %v", st.Unread)
 	}
-	if n := k.moduleCount(`SELECT COUNT(*) FROM firm_answers WHERE question_id = $1`, qid); n != 3 {
+	if n := k.moduleCount(`SELECT COUNT(*) FROM firm_answers WHERE question_id = $1`, qid); n != 4 {
 		t.Fatalf("an unreadable answer changed the firm answers: %d versions", n)
 	}
 
@@ -195,4 +217,61 @@ SELECT COUNT(*) FROM firm_answers fa JOIN response_answer_sources src ON src.fir
 	}
 	// Read the document again on demand.
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/response/read-back", matter, map[string]any{}), http.StatusOK)
+
+	// Editing the working copy after a final PDF was made invalidates the stale final PDF.
+	pdfID := k.file(coretest.Staff, matter, "final-response.pdf", minimalPDF(), nil)
+	if _, err := k.ModuleDB("discovery").Exec(`
+UPDATE response_copies SET final_pdf_file_id = $2, final_pdf_at = now()
+ WHERE file_id = $1`, fid, pdfID); err != nil {
+		t.Fatal(err)
+	}
+	if st := k.responseState(coretest.Staff, matter, setID); st.Status != "final_pdf" {
+		t.Fatalf("expected final_pdf before new edit, got %+v", st)
+	}
+	// Re-reading the same version keeps the final PDF intact.
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/response/read-back", matter, map[string]any{}), http.StatusOK)
+	if st := k.responseState(coretest.Staff, matter, setID); st.Status != "final_pdf" {
+		t.Fatalf("re-reading same version cleared final_pdf: %+v", st)
+	}
+	// Saving a new version of the working copy clears the stale final PDF.
+	k.version(coretest.Attorney, fid, "", "set-responses.docx", v3)
+	k.DeliverEvents()
+	if st := k.responseState(coretest.Staff, matter, setID); st.Status != "working_copy" {
+		t.Fatalf("new working copy version did not invalidate final_pdf: %+v", st)
+	}
+
+	// Supplemental working copy read-back preserves a newer manual supplement edit.
+	k.shareWithClient(matter, setID)
+	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter, map[string]any{"answer": "Client base."}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/submit", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/serve", matter, nil), http.StatusOK)
+	var sup map[string]any
+	k.decode(k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, map[string]any{
+		"question_id": qid, "answer_text": "Original supplement text.",
+	}), http.StatusCreated), &sup)
+	supID := str(sup["id"])
+	var supExp map[string]any
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/export-supplemental", matter, nil), http.StatusCreated), &supExp)
+	supFID := str(supExp["file_id"])
+	k.DeliverEvents()
+	supDoc := k.currentDOCX(coretest.Staff, supFID)
+	supEdited := rewriteDOCX(t, supDoc, func(doc string) string {
+		return strings.Replace(doc, ">Original supplement text.<", ">Older supplemental doc edit.<", 1)
+	})
+	k.version(coretest.Attorney, supFID, "", "supplemental-answers.docx", supEdited)
+	k.want(k.do(coretest.Staff, "PATCH", "/api/sets/"+setID+"/supplements/"+supID, matter, map[string]any{
+		"firm_text": "Newer manual supplement edit.",
+	}), http.StatusOK)
+	k.DeliverEvents()
+	if n := k.moduleCount(`SELECT COUNT(*) FROM supplements WHERE id = $1 AND firm_text = 'Newer manual supplement edit.'`, supID); n != 1 {
+		t.Fatal("older supplemental document edit overwrote newer manual supplement edit")
+	}
+	st = k.responseState(coretest.Staff, matter, setID)
+	if len(st.SupplementReadBack) != 1 || st.SupplementReadBack[0].Result != "kept_newer" {
+		t.Fatalf("supplemental read-back state missing conflict: %+v", st.SupplementReadBack)
+	}
+	supPage := k.want(k.do(coretest.Staff, "GET", "/sets/"+setID+"/response", matter, nil), http.StatusOK).Body
+	if !strings.Contains(supPage, "Supplemental answers working copy") || !strings.Contains(supPage, "Kept the newer firm answer") {
+		t.Fatal("response page does not display supplemental read-back conflict")
+	}
 }

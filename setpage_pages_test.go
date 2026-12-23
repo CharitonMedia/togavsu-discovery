@@ -113,6 +113,25 @@ func TestNextSetAction(t *testing.T) {
 }
 
 // Only requests with no answer, no file and no not-applicable mark are open, in order.
+func TestAttentionFilterKeepsLockedRequestsWithFlags(t *testing.T) {
+	for _, test := range []struct {
+		status   string
+		comeBack bool
+		want     bool
+	}{
+		{status: "needs_attention", want: true},
+		{status: "fail", want: true},
+		{status: "pass", comeBack: true, want: true},
+		{status: "pass"},
+	} {
+		q := questionRow{AnswerState: "locked", ValidationStatus: test.status, ComeBack: test.comeBack}
+		card := requestCard{questionRow: q, Status: questionStatus(q)}
+		if got := cardMatches(card, filterAttention); got != test.want {
+			t.Errorf("locked answer with status %q and come back %t: got %t, want %t", test.status, test.comeBack, got, test.want)
+		}
+	}
+}
+
 func TestOpenItems(t *testing.T) {
 	q := func(id, num, answer, plain, exact string) questionRow {
 		return questionRow{ID: id, Number: num, ClientAnswer: answer, PlainText: plain, ExactText: exact, ItemType: "interrogatory"}

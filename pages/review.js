@@ -67,10 +67,42 @@
       }
     });
 
-    // Try to keep what the person typed if they leave with the browser controls.
+    var stageSubmitting = false;
+    document.addEventListener('submit', function (ev) {
+      var form = ev.target;
+      if (ev.defaultPrevented || !form.closest('.page-actions') ||
+          !/\/(review-done|attorney-approve)$/.test(new URL(form.action).pathname)) {
+        return;
+      }
+      ev.preventDefault();
+      if (stageSubmitting) {
+        return;
+      }
+      stageSubmitting = true;
+      saveDirty().then(function (results) {
+        if (results.every(Boolean)) {
+          HTMLFormElement.prototype.submit.call(form);
+        } else {
+          stageSubmitting = false;
+        }
+      });
+    });
+
+    // Browsers can cancel foreground requests on navigation. Keep the current text
+    // in this tab before attempting any network save.
+    window.addEventListener('beforeunload', function (ev) {
+      for (var i = 0; i < forms.length; i++) {
+        if ((dirty(forms[i]) || forms[i].reviewSave) && !storeDraft(forms[i])) {
+          ev.preventDefault();
+          ev.returnValue = '';
+          break;
+        }
+      }
+    });
     window.addEventListener('pagehide', function () {
       for (var i = 0; i < forms.length; i++) {
         if (dirty(forms[i]) || forms[i].reviewSave) {
+          storeDraft(forms[i]);
           saveCurrent(forms[i], true);
         }
       }
@@ -124,6 +156,65 @@
       }
     }
     return false;
+  }
+
+  function draftKey(form) {
+    var user = form.closest('[data-review]').getAttribute('data-review-user');
+    var names = Array.from(fields(form), function (field) { return field.name; });
+    return user && names.length ? JSON.stringify(['discovery-review', user, new URL(form.action).pathname, names]) : '';
+  }
+
+  function storeDraft(form) {
+    var key = draftKey(form);
+    if (!key) {
+      return !dirty(form);
+    }
+    try {
+      var values = Array.from(fields(form), function (field) { return field.value; });
+      var baseline = Array.from(fields(form), function (field) { return field.getAttribute('data-saved-value'); });
+      window.sessionStorage.setItem(key, JSON.stringify({ values: values, baseline: baseline, inFlight: form.reviewInFlight }));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function restoreDraft(form) {
+    var key = draftKey(form);
+    if (!key) {
+      return;
+    }
+    try {
+      var saved = JSON.parse(window.sessionStorage.getItem(key));
+      if (!saved) {
+        return;
+      }
+      var fs = fields(form);
+      if (!Array.isArray(saved.values) || !Array.isArray(saved.baseline) ||
+          saved.values.length !== fs.length || saved.baseline.length !== fs.length) {
+        window.sessionStorage.removeItem(key);
+        return;
+      }
+      var matches = function (values) {
+        return Array.from(fs).every(function (field, i) { return field.value === values[i]; });
+      };
+      if (matches(saved.values)) {
+        window.sessionStorage.removeItem(key);
+        return;
+      }
+      if (!matches(saved.baseline) && (!Array.isArray(saved.inFlight) ||
+          saved.inFlight.length !== fs.length || !matches(saved.inFlight))) {
+        window.sessionStorage.removeItem(key);
+        say(form, 'The answer changed after this tab’s draft. The saved version is shown.', true);
+        return;
+      }
+      for (var i = 0; i < fs.length; i++) {
+        fs[i].value = saved.values[i];
+      }
+      say(form, 'Unsaved changes restored in this tab.');
+    } catch (err) {
+      // Some frames do not allow browser storage.
+    }
   }
 
   // The form's fields without _return, so the endpoint answers with JSON.
@@ -182,6 +273,7 @@
   }
 
   function send(form, submitted, leaving) {
+    form.reviewInFlight = Array.from(fields(form), function (field) { return submitted.get(field.name); });
     say(form, 'Saving');
     return fetch(form.action, {
       method: 'POST',
@@ -200,6 +292,14 @@
       });
     }).then(function (out) {
       markSaved(form, submitted);
+      var key = draftKey(form);
+      if (key && !dirty(form)) {
+        try {
+          window.sessionStorage.removeItem(key);
+        } catch (err) {
+          // The server already saved the text.
+        }
+      }
       var now = new Date();
       var time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
       say(form, dirty(form) ? 'Unsaved changes' : 'Saved ' + time);
@@ -207,11 +307,14 @@
     }).catch(function (err) {
       say(form, 'Not saved: ' + err.message + '. Use the button to try again.', true);
       return null;
+    }).finally(function () {
+      form.reviewInFlight = null;
     });
   }
 
   function setupForm(form) {
     markSaved(form);
+    restoreDraft(form);
     var auto = form.querySelectorAll('[data-autosave]');
     for (var i = 0; i < auto.length; i++) {
       auto[i].addEventListener('blur', function () {

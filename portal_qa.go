@@ -182,8 +182,8 @@ func (s *Server) listSetAsks(w http.ResponseWriter, r *http.Request, v viewer) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": forClient(v, asks)})
 }
 
-// inboxAsks is the firm's questions: one matter when matter_id is given (behind the
-// matter's wall), else every matter the viewer can see. status is open (the default),
+// inboxAsks is the firm's questions: one matter when matter_id is given (when the
+// viewer may see it), else every matter the viewer can see. status is open (the default),
 // done or all.
 func (s *Server) inboxAsks(ctx context.Context, v viewer, matterID, status string) ([]clientAsk, map[string]coreMatter, error) {
 	matters := map[string]coreMatter{}
@@ -339,7 +339,7 @@ func (s *Server) inboxData(r *http.Request, v viewer) (map[string]any, *coreMatt
 		if len(g.Sets) == zero || g.Sets[len(g.Sets)-one].ID != a.SetID {
 			g.Sets = append(g.Sets, inboxSet{ID: a.SetID, Title: a.SetTitle, Href: pageLink(ctxTok, "/sets/"+a.SetID)})
 		}
-		it := inboxItem{clientAsk: a, Asked: stamp(a.created, loc), Replied: stamp(a.replied, loc), Closed: stamp(a.done, loc),
+		it := inboxItem{clientAsk: a, Asked: portalStamp(a.created, loc), Replied: portalStamp(a.replied, loc), Closed: portalStamp(a.done, loc),
 			Request: a.QuestionText}
 		if a.Reply != nil {
 			it.ReplyText = *a.Reply

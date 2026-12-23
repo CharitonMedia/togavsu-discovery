@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
 
 // Deadline, reminder and notice settings on the Setup screen. They are module settings,
@@ -78,29 +76,10 @@ var (
 	manifestSet  []settingSpec
 )
 
-// installableManifest is the manifest as the pinned core installs it: the parts
-// package/pending.yaml holds back (such as slice A's file_items) taken out, so the
-// strict parser reads it.
-func installableManifest() ([]byte, error) {
-	files, err := Files()
-	if err != nil {
-		return nil, err
-	}
-	ip, err := modulekit.Installable(files)
-	if err != nil {
-		return nil, err
-	}
-	return ip.Files[modulekit.ManifestFile], nil
-}
-
 // manifestSettings is the settings the module's manifest declares.
 func manifestSettings() []settingSpec {
 	manifestOnce.Do(func() {
-		b, err := installableManifest()
-		if err != nil {
-			return
-		}
-		m, err := modulekit.ParseManifest(b)
+		m, err := installedManifest()
 		if err != nil {
 			return
 		}
@@ -237,12 +216,17 @@ func notifyIDs(value string) []string {
 	return out
 }
 
-// namesForIDs names user ids through the core's user directory, falling back to the id.
-func (s *Server) namesForIDs(ctx context.Context, tok string, ids []string) []string {
+// setupUserNames names user ids through the core's user directory, falling back to the id.
+func (s *Server) setupUserNames(ctx context.Context, tok string, ids []string) []string {
 	if len(ids) == zero {
 		return nil
 	}
-	names := s.userNames(ctx, tok)
+	names := map[string]string{}
+	if users, err := listAll[dirUser](ctx, s, "/api/v1/user-directory", nil, tok); err == nil {
+		for _, u := range users {
+			names[u.ID] = u.Name
+		}
+	}
 	out := make([]string, zero, len(ids))
 	for _, id := range ids {
 		if n := strings.TrimSpace(names[id]); n != "" {

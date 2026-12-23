@@ -45,7 +45,7 @@ type portalTime struct {
 // Set reports whether there is a time.
 func (t portalTime) Set() bool { return t.ISO != "" }
 
-func stamp(t time.Time, loc *time.Location) portalTime {
+func portalStamp(t time.Time, loc *time.Location) portalTime {
 	if t.IsZero() {
 		return portalTime{}
 	}
@@ -78,16 +78,17 @@ type portalQuestionFields struct {
 
 // portalExtras is what the client side keeps beside build 1's question rows.
 type portalExtras struct {
-	na      map[string]string
-	saved   map[string]time.Time
-	uploads map[string][]portalUpload
-	asks    map[string][]clientAsk
-	noObj   bool // the set's No objections needed switch
+	na           map[string]string
+	saved        map[string]time.Time
+	uploads      map[string][]portalUpload
+	asks         map[string][]clientAsk
+	supplements  []supplementRow
+	noObjections bool
 }
 
 func (e portalExtras) fields(q questionRow) portalQuestionFields {
 	reason, na := e.na[q.ID]
-	f := portalQuestionFields{NotApplicable: na, NotApplicableReason: reason, Objected: portalObjected(q, e.noObj),
+	f := portalQuestionFields{NotApplicable: na, NotApplicableReason: reason, Objected: portalObjected(q, e.noObjections),
 		Uploads: e.uploads[q.ID], Asks: e.asks[q.ID]}
 	if f.Objected {
 		f.ObjectedReason = objectionReason(q.ObjectionText)
@@ -104,15 +105,15 @@ func (e portalExtras) fields(q questionRow) portalQuestionFields {
 	return f
 }
 
-// loadPortalExtras reads Not applicable reasons, last save times, uploads and questions
-// to the attorney for every request in a set.
-func (s *Server) loadPortalExtras(ctx context.Context, set setRow) (portalExtras, error) {
+// loadPortalExtras reads Not applicable reasons, last save times, documents, supplements
+// and questions to the attorney for every request in a set.
+func (s *Server) loadPortalExtras(ctx context.Context, v viewer, set setRow) (portalExtras, error) {
 	e := portalExtras{na: map[string]string{}, saved: map[string]time.Time{}, uploads: map[string][]portalUpload{}, asks: map[string][]clientAsk{}}
-	noObj, err := s.noObjections(ctx, set.ID)
+	noObjections, err := s.noObjections(ctx, set.ID)
 	if err != nil {
 		return e, err
 	}
-	e.noObj = noObj
+	e.noObjections = noObjections
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT q.id, q.not_applicable_reason, q.client_answer_files, (SELECT MAX(h.created_at) FROM answer_history h WHERE h.question_id = q.id)
   FROM questions q WHERE q.set_id = $1 ORDER BY q.sort_order`, set.ID)
@@ -146,11 +147,16 @@ SELECT q.id, q.not_applicable_reason, q.client_answer_files, (SELECT MAX(h.creat
 		return e, err
 	}
 	rows, err = s.c.DB.QueryContext(ctx, `
-SELECT file_id, question_id, name, supplement, uploaded_at FROM client_uploads WHERE set_id = $1 ORDER BY uploaded_at, file_id`, set.ID)
+SELECT u.file_id, u.question_id, u.name, u.supplement AND EXISTS (
+  SELECT 1 FROM supplements s WHERE s.set_id = u.set_id AND s.question_id = u.question_id
+    AND s.answer_files @> jsonb_build_array(jsonb_build_object('file_id', u.file_id))
+), u.uploaded_at
+FROM client_uploads u WHERE u.set_id = $1 ORDER BY u.uploaded_at, u.file_id`, set.ID)
 	if err != nil {
 		return e, err
 	}
-	listed := map[string]bool{}
+	type questionFile struct{ questionID, fileID string }
+	listed := map[questionFile]bool{}
 	for rows.Next() {
 		var u portalUpload
 		var qid string
@@ -170,7 +176,7 @@ SELECT file_id, question_id, name, supplement, uploaded_at FROM client_uploads W
 		if !kept {
 			continue
 		}
-		listed[u.FileID] = true
+		listed[questionFile{qid, u.FileID}] = true
 		u.UploadedAt = u.at.UTC().Format(time.RFC3339)
 		e.uploads[qid] = append(e.uploads[qid], u)
 	}
@@ -181,16 +187,37 @@ SELECT file_id, question_id, name, supplement, uploaded_at FROM client_uploads W
 	// A file put on an answer before uploads were listed shows without a time.
 	for _, qid := range order {
 		for _, f := range onAnswer[qid] {
-			if !listed[f.FileID] {
-				e.uploads[qid] = append(e.uploads[qid], portalUpload{FileID: f.FileID, Name: f.Name})
+			key := questionFile{qid, f.FileID}
+			if listed[key] {
+				continue
 			}
+			listed[key] = true
+			e.uploads[qid] = append(e.uploads[qid], portalUpload{FileID: f.FileID, Name: f.Name})
+		}
+	}
+	e.supplements, err = s.loadSupplements(ctx, set.ID, false)
+	if err != nil {
+		return e, err
+	}
+	// A supplement can attach an existing matter file without a separate upload.
+	for _, sp := range e.supplements {
+		at, _ := time.Parse(time.RFC3339, sp.CreatedAt)
+		for _, f := range sp.Files {
+			key := questionFile{sp.QuestionID, f.FileID}
+			if listed[key] {
+				continue
+			}
+			listed[key] = true
+			e.uploads[sp.QuestionID] = append(e.uploads[sp.QuestionID], portalUpload{
+				FileID: f.FileID, Name: f.Name, Supplement: true, UploadedAt: sp.CreatedAt, at: at,
+			})
 		}
 	}
 	asks, err := s.loadAsks(ctx, askFilter{SetID: set.ID, All: true})
 	if err != nil {
 		return e, err
 	}
-	for _, a := range asks {
+	for _, a := range forClient(v, asks) {
 		e.asks[a.QuestionID] = append(e.asks[a.QuestionID], a)
 	}
 	return e, nil
@@ -212,9 +239,8 @@ type portalAskView struct {
 }
 
 type portalSupplementView struct {
-	Text  string
-	Files []answerFile
-	At    portalTime
+	Text string
+	At   portalTime
 }
 
 // portalRequestView is one request card on the client's page and receipt.
@@ -268,11 +294,7 @@ type portalView struct {
 // answer, Not applicable reason, files, questions to the attorney and answer check,
 // and the overview counts by type with what's left.
 func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, set setRow) (portalView, error) {
-	e, err := s.loadPortalExtras(ctx, set)
-	if err != nil {
-		return portalView{}, err
-	}
-	sups, err := s.loadSupplements(ctx, set.ID, false)
+	e, err := s.loadPortalExtras(ctx, v, set)
 	if err != nil {
 		return portalView{}, err
 	}
@@ -284,11 +306,14 @@ func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, s
 		ReceiptHref:  pageLink(ctxTok, "/client/sets/"+set.ID+"/receipt"),
 		SetsHref:     pageLink(ctxTok, "/client/sets")}
 	if set.SubmittedAt.Valid {
-		pv.SubmittedAt = stamp(set.SubmittedAt.Time, loc)
+		pv.SubmittedAt = portalStamp(set.SubmittedAt.Time, loc)
 	}
-	due, err := s.portalDue(ctx, set)
+	due, err := s.clientDueDate(ctx, set.ID)
 	if err != nil {
 		return portalView{}, err
+	}
+	if due == "" && set.ResponseDeadline.Valid {
+		due = set.ResponseDeadline.Time.Format(time.DateOnly)
 	}
 	pv.Due = newDeadline(due, now)
 	if pv.Submitted {
@@ -322,23 +347,23 @@ func (s *Server) buildPortalView(ctx context.Context, v viewer, ctxTok string, s
 		rv.SupplementURL = apiLink(ctxTok, "/sets/"+set.ID+"/supplements", false)
 		rv.Return = "/client/sets/" + set.ID + "#" + rv.Anchor
 		if t, ok := e.saved[q.ID]; ok {
-			rv.Saved = stamp(t, loc)
+			rv.Saved = portalStamp(t, loc)
 		}
 		for _, u := range f.Uploads {
-			rv.Files = append(rv.Files, portalFileView{Name: u.Name, At: stamp(u.at, loc), Supplement: u.Supplement})
+			rv.Files = append(rv.Files, portalFileView{Name: u.Name, At: portalStamp(u.at, loc), Supplement: u.Supplement})
 		}
 		for _, a := range f.Asks {
-			av := portalAskView{Text: a.Text, Asked: stamp(a.created, loc)}
+			av := portalAskView{Text: a.Text, Asked: portalStamp(a.created, loc)}
 			if a.Reply != nil {
 				av.Reply = *a.Reply
-				av.Replied = stamp(a.replied, loc)
+				av.Replied = portalStamp(a.replied, loc)
 			}
 			rv.Asks = append(rv.Asks, av)
 		}
-		for _, sp := range sups {
-			if sp.QuestionID == q.ID {
+		for _, sp := range e.supplements {
+			if sp.QuestionID == q.ID && sp.Text != "" {
 				at, _ := time.Parse(time.RFC3339, sp.CreatedAt)
-				rv.Supplements = append(rv.Supplements, portalSupplementView{Text: sp.Text, Files: sp.Files, At: stamp(at, loc)})
+				rv.Supplements = append(rv.Supplements, portalSupplementView{Text: sp.Text, At: portalStamp(at, loc)})
 			}
 		}
 		rv.CheckTone, rv.CheckMessage, rv.CheckMissing = portalCheck(q, rv.NA)
@@ -475,7 +500,7 @@ func (s *Server) receiptAPI(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	e, err := s.loadPortalExtras(ctx, set)
+	e, err := s.loadPortalExtras(ctx, v, set)
 	if err != nil {
 		s.fail(w, r, err)
 		return

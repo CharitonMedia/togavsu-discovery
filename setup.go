@@ -147,7 +147,7 @@ func (s *Server) setupSettingsPage(w http.ResponseWriter, r *http.Request, v vie
 	var notify []string
 	for _, sv := range views {
 		if sv.Key == "notices" {
-			notify = s.namesForIDs(ctx, v.Token, notifyIDs(sv.Values()["notify_on_submit"]))
+			notify = s.setupUserNames(ctx, v.Token, notifyIDs(sv.Values()["notify_on_submit"]))
 		}
 	}
 	s.page(w, r, v, "setup-settings", setupHead("Deadline, reminder and notice settings", "Change these on the core's Modules tab. Mark each group checked once you have looked."), nil,

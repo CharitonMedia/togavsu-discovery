@@ -83,6 +83,7 @@ func TestMatterbarPagesDraw(t *testing.T) {
 func TestInfoBarDraws(t *testing.T) {
 	// Draw the bar as it is before slice K2's /checklists page is registered.
 	saved := routeGroups
+	defer func() { routeGroups = saved }()
 	routeGroups = nil
 	for _, g := range saved {
 		if g.Name != "checklists" {

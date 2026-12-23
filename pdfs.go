@@ -102,11 +102,20 @@ func (s *Server) finalPDF(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
+	var srcVerID string
+	var srcVerNum int
+	if vs, err := s.versions(ctx, v.Token, in.FileID); err == nil {
+		for _, fv := range vs {
+			if fv.Number > srcVerNum {
+				srcVerID, srcVerNum = fv.ID, fv.Number
+			}
+		}
+	}
 	pdf, err := s.convertToPDF(ctx, v.Token, in.FileID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.noteFinalPDF(ctx, set.ID, in.FileID, pdf.ID) // the response page shows the final PDF
+	s.noteFinalPDF(ctx, set.ID, in.FileID, srcVerID, srcVerNum, pdf.ID) // the response page shows the final PDF
 	s.done(w, r, http.StatusCreated, map[string]any{"file_id": pdf.ID, "source_file_id": in.FileID})
 }

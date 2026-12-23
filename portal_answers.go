@@ -26,9 +26,10 @@ type portalSave struct {
 	Answer *string
 	// NA marks (true) or clears (false) Not applicable. When nil, the mark stays unless the
 	// answer text changes: typing a new answer means the request applies.
-	NA     *bool
-	Reason string
-	Files  json.RawMessage
+	NA         *bool
+	Reason     string
+	Files      json.RawMessage
+	Attachment *answerFile
 }
 
 // savePortalAnswer saves one client answer in a transaction: a locked answer is refused,
@@ -75,7 +76,26 @@ SELECT client_answer, client_answer_files, validation_status, answer_state, not_
 	if in.Files != nil {
 		files = in.Files
 	}
-	changed := prev != answer || (in.Files != nil && string(in.Files) != string(prevFiles)) || reason != prevReason
+	if in.Attachment != nil {
+		current, err := parseAnswerFiles(files)
+		if err != nil {
+			return saveAnswerResult{}, err
+		}
+		found := false
+		for _, f := range current {
+			if f.FileID == in.Attachment.FileID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			files, err = json.Marshal(append(current, *in.Attachment))
+			if err != nil {
+				return saveAnswerResult{}, err
+			}
+		}
+	}
+	changed := prev != answer || string(files) != string(prevFiles) || reason != prevReason
 	hasText := strings.TrimSpace(answer) != ""
 	if !changed {
 		return saveAnswerResult{Found: true, Changed: false, NeedsCheck: hasText && !reason.Valid && !prevStatus.Valid}, tx.Commit()
@@ -147,13 +167,9 @@ RETURNING uploaded_at`, fileID, setID, qid, name, supplement, by, s.now()).Scan(
 // Objected requests. A request the firm objected to in review is the firm's to handle:
 // the client sees why in plain words and can't answer or upload there.
 
-// portalObjected reports whether the firm put an objection on a request. Slice E (firm
-// review) owns objections; this reads the objection text it saves.
-// noObj is the set's No objections needed switch (slice B): with it on, firm review
-// hides the objection picker and the response leaves objection text out, so nothing
-// locks.
-func portalObjected(q questionRow, noObj bool) bool {
-	return !noObj && strings.TrimSpace(q.ObjectionText) != ""
+// portalObjected reports whether the firm is relying on an objection to this request.
+func portalObjected(q questionRow, noObjections bool) bool {
+	return !noObjections && strings.TrimSpace(q.ObjectionText) != ""
 }
 
 // portalClientLock refuses a client's change to an objected request. Firm users are
@@ -162,17 +178,9 @@ func (s *Server) portalClientLock(ctx context.Context, v viewer, set setRow, q q
 	if v.firm() || !portalObjected(q, false) {
 		return nil
 	}
-	noObj, err := s.noObjections(ctx, set.ID)
-	if err != nil {
+	noObjections, err := s.noObjections(ctx, set.ID)
+	if err != nil || noObjections {
 		return err
-	}
-	return portalLock(v, q, noObj)
-}
-
-// portalLock is the lock itself: a client on a request the firm objected to.
-func portalLock(v viewer, q questionRow, noObj bool) error {
-	if v.firm() || !portalObjected(q, noObj) {
-		return nil
 	}
 	return conflict("Your lawyer's office will handle this question.")
 }
@@ -207,27 +215,6 @@ func objectionReason(text string) string {
 		}
 	}
 	return strings.Join(out, " ")
-}
-
-// Due dates. The client's due date is slice A's second deadline, "Client answers due".
-// A set without one (answers received, a checklist) counts from the firm due date.
-
-// portalClientDue is the set's client due date (YYYY-MM-DD), or "" when it has none.
-func (s *Server) portalClientDue(ctx context.Context, set setRow) (string, error) {
-	return s.clientDueDate(ctx, set.ID)
-}
-
-// portalDue is the date the client pages count from: the client due date, else the
-// set's firm due date.
-func (s *Server) portalDue(ctx context.Context, set setRow) (string, error) {
-	d, err := s.portalClientDue(ctx, set)
-	if err != nil || d != "" {
-		return d, err
-	}
-	if set.ResponseDeadline.Valid {
-		return set.ResponseDeadline.Time.Format(time.DateOnly), nil
-	}
-	return "", nil
 }
 
 // Autosave.

@@ -41,6 +41,93 @@ func (k *kit) questionIDs(matter, setID string) []string {
 	return ids
 }
 
+func TestPortalListsSharedAttachmentOnEachRequest(t *testing.T) {
+	k := installed(t)
+	matter, setID, first := k.readyRogSet()
+	ids := k.questionIDs(matter, setID)
+	if len(ids) < 2 {
+		t.Fatalf("need two questions, have %d", len(ids))
+	}
+	second := ids[1]
+	k.shareWithClient(matter, setID)
+	api := "/api/sets/" + setID
+	var upload struct {
+		FileID string `json:"file_id"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "POST", api+"/questions/"+first+"/files", matter,
+		&form{fileName: "shared-statement.pdf", data: []byte("%PDF-1.4 synthetic statement")}), http.StatusCreated), &upload)
+	if upload.FileID == "" {
+		t.Fatal("upload returned no file ID")
+	}
+	k.want(k.do(coretest.ClientRole, "PUT", api+"/questions/"+second+"/answer", matter,
+		map[string]any{"answer": "See the same statement.", "files": []string{upload.FileID}}), http.StatusOK)
+	var view struct {
+		Questions []struct {
+			ID      string `json:"id"`
+			Uploads []struct {
+				FileID string `json:"file_id"`
+			} `json:"uploads"`
+		} `json:"questions"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", api+"/client", matter, nil), http.StatusOK), &view)
+	counts := map[string]int{}
+	for _, q := range view.Questions {
+		for _, file := range q.Uploads {
+			if file.FileID == upload.FileID {
+				counts[q.ID]++
+			}
+		}
+	}
+	if counts[first] != 1 || counts[second] != 1 {
+		t.Fatalf("attachment counts by question: %v, want one each for %s and %s", counts, first, second)
+	}
+}
+
+func TestMergeRequestsKeepsNotApplicableResponse(t *testing.T) {
+	k := installed(t)
+	matter, setID, first := k.readyRogSet()
+	ids := k.questionIDs(matter, setID)
+	if len(ids) < 2 {
+		t.Fatalf("need two questions, have %d", len(ids))
+	}
+	second := ids[1]
+	k.shareWithClient(matter, setID)
+	api := "/api/sets/" + setID
+	const (
+		reason = "I never held that job."
+		answer = "My records are at home."
+	)
+	k.want(k.do(coretest.ClientRole, "POST", api+"/questions/"+first+"/autosave", matter,
+		map[string]any{"answer": "Superseded answer."}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "PUT", api+"/questions/"+first+"/not-applicable", matter,
+		map[string]any{"not_applicable": true, "reason": reason}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "POST", api+"/questions/"+second+"/autosave", matter,
+		map[string]any{"answer": answer}), http.StatusOK)
+	var merged struct {
+		ID string `json:"id"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "POST", api+"/questions/merge", matter,
+		map[string]any{"question_ids": []string{first, second}}), http.StatusOK), &merged)
+	var view struct {
+		Questions []struct {
+			ID            string `json:"id"`
+			Answer        string `json:"answer"`
+			NotApplicable bool   `json:"not_applicable"`
+		} `json:"questions"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", api+"/client", matter, nil), http.StatusOK), &view)
+	for _, q := range view.Questions {
+		if q.ID == merged.ID {
+			want := "Not applicable: " + reason + "\n\n" + answer
+			if q.Answer != want || q.NotApplicable {
+				t.Fatalf("merged response = %q (not applicable: %t), want %q", q.Answer, q.NotApplicable, want)
+			}
+			return
+		}
+	}
+	t.Fatalf("merged request %q is missing from the client view", merged.ID)
+}
+
 // MOD-DSC-25 A client answers Not applicable with a reason, uploads three files to one
 // request, and the receipt lists them with times. The page's whole-form autosave is the
 // kit's shape; an unchanged save writes no history row and a changed one writes one.
@@ -112,6 +199,9 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 
 	// Three statements for one request.
 	names := []string{"statement-jan.pdf", "statement-feb.pdf", "statement-mar.pdf"}
+	const answerWithFiles = "I kept these three statements."
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/autosave", matter,
+		map[string]any{"answer": answerWithFiles}), http.StatusOK)
 	for _, n := range names {
 		r := k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/files", matter,
 			&form{fileName: n, data: []byte("%PDF-1.4 synthetic " + n)}), http.StatusCreated)
@@ -144,6 +234,9 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 	}
 	if ups, _ := view.Questions[1]["uploads"].([]any); len(ups) != 3 {
 		t.Fatalf("uploads on the second question: %#v", view.Questions[1]["uploads"])
+	}
+	if view.Questions[1]["answer"] != answerWithFiles {
+		t.Fatalf("upload changed the saved answer: %#v", view.Questions[1])
 	}
 
 	// Send: the form comes back on the receipt.
@@ -189,6 +282,20 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 			t.Errorf("the receipt page lacks %q", want)
 		}
 	}
+	var review struct {
+		Question map[string]any   `json:"question"`
+		Item     map[string]any   `json:"item"`
+		History  []map[string]any `json:"history"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "GET", "/api/sets/"+setID+"/questions/"+first+"/review", matter, nil), http.StatusOK), &review)
+	if str(review.Question["not_applicable_reason"]) != "Nobody helped me answer." || review.Item["answered"] != true ||
+		len(review.History) == 0 || str(review.History[0]["not_applicable_reason"]) != "Nobody helped me answer." {
+		t.Fatalf("firm review omitted the not-applicable answer or history: %+v", review)
+	}
+	firmPage := k.want(k.do(coretest.Staff, "GET", "/sets/"+setID+"/review?q="+first, matter, nil), http.StatusOK).Body
+	if !strings.Contains(firmPage, "Not applicable: Nobody helped me answer.") {
+		t.Fatal("the firm review page omitted the not-applicable reason")
+	}
 	exported := k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/export", matter, nil), http.StatusCreated)
 	var export map[string]any
 	k.decode(exported, &export)
@@ -205,15 +312,70 @@ func TestMODDSC25NotApplicableUploadsReceipt(t *testing.T) {
 
 	// Supplement after service keeps working, and its upload lists as sent after the answers.
 	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/serve", matter, nil), http.StatusOK)
-	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/files?supplement=1", matter,
+	uploaded := k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+second+"/files?supplement=1", matter,
 		&form{fileName: "statement-apr.pdf", data: []byte("%PDF-1.4 april")}), http.StatusCreated)
 	if k.moduleCount(`SELECT COUNT(*) FROM client_uploads WHERE question_id = $1 AND supplement`, second) != 1 {
 		t.Fatal("the supplement upload isn't listed")
 	}
-	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, map[string]any{"question_id": second, "answer_text": "April too."}), http.StatusCreated)
 	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
-	if !strings.Contains(page, "statement-apr.pdf") || !strings.Contains(page, "April too.") || !strings.Contains(page, "Add something new to this answer") {
-		t.Fatal("the page after service lacks the supplement or its upload")
+	if strings.Contains(page, "statement-apr.pdf") {
+		t.Fatal("an unattached upload appeared as a sent supplement")
+	}
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter,
+		map[string]any{"question_id": second, "answer_text": "April too.", "files": []string{str(uploaded.JSON["file_id"])}}), http.StatusCreated)
+	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
+	if strings.Count(page, `class="portal-file-name">statement-apr.pdf</span>`) != 1 ||
+		!strings.Contains(page, "April too.") || !strings.Contains(page, "Add something new to this answer") {
+		t.Fatal("the page after service must show the supplement and list its upload once")
+	}
+}
+
+func TestPortalListsFileOnlySupplementFromMatter(t *testing.T) {
+	k := installed(t)
+	matter, setID, qid := k.readyRogSet()
+	k.shareWithClient(matter, setID)
+	api := "/api/sets/" + setID
+	k.want(k.do(coretest.ClientRole, "POST", api+"/submit", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Attorney, "POST", api+"/serve", matter, nil), http.StatusOK)
+	const name = "existing-statement.pdf"
+	fileID := k.file(coretest.Attorney, matter, name, []byte("%PDF-1.4 synthetic statement"),
+		map[string]any{"shared_with_client": true})
+	k.want(k.do(coretest.ClientRole, "POST", api+"/supplements", matter,
+		map[string]any{"question_id": qid, "files": []string{fileID}}), http.StatusCreated)
+	if n := k.moduleCount(`SELECT COUNT(*) FROM client_uploads WHERE file_id = $1`, fileID); n != 0 {
+		t.Fatalf("file-only supplement has %d upload rows, want zero", n)
+	}
+	var receipt struct {
+		Requests []struct {
+			QuestionID string `json:"question_id"`
+			Files      []struct {
+				FileID     string `json:"file_id"`
+				Name       string `json:"name"`
+				UploadedAt string `json:"uploaded_at"`
+				Supplement bool   `json:"supplement"`
+			} `json:"files"`
+		} `json:"requests"`
+	}
+	k.decode(k.want(k.do(coretest.ClientRole, "GET", api+"/receipt", matter, nil), http.StatusOK), &receipt)
+	found := false
+	for _, q := range receipt.Requests {
+		if q.QuestionID != qid {
+			continue
+		}
+		if len(q.Files) != 1 || q.Files[0].FileID != fileID || q.Files[0].Name != name || !q.Files[0].Supplement {
+			t.Fatalf("supplement files in receipt: %+v", q.Files)
+		}
+		if _, err := time.Parse(time.RFC3339, q.Files[0].UploadedAt); err != nil {
+			t.Fatalf("supplement time: %v", err)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("receipt lacks the supplemented question")
+	}
+	page := k.want(k.do(coretest.ClientRole, "GET", "/client/sets/"+setID, matter, nil), http.StatusOK).Body
+	if !strings.Contains(page, `class="portal-file-name">`+name+`</span>`) || strings.Contains(page, "What you added after sending") {
+		t.Fatal("file-only supplement should appear as a document, without an empty text entry")
 	}
 }
 

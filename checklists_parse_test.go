@@ -1,15 +1,23 @@
 package discovery
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
+var checklistTestMax = int64(fallbackChecklistUploadMB) << megabyteShift
+
 func TestChecklistTextParser(t *testing.T) {
 	src := "\ufeffDivorce intake documents\r\n\r\nTax returns for the last three years | Your last three tax returns\n  Bank statements since January 2026  \n\nPay stubs |   \nA list of vehicles | \n"
-	c, err := parseChecklistFile("divorce.txt", []byte(src))
+	c, err := parseChecklistFile("divorce.txt", []byte(src), checklistTestMax)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,10 +45,10 @@ func TestChecklistTextRefusals(t *testing.T) {
 		"long title": {strings.Repeat("x", checklistTitleMax+one) + "\nItem\n", "a.txt", "title is too long", 1},
 		"too many":   {"T\n" + strings.Repeat("item\n", checklistMaxItems+one), "a.txt", "at most", checklistMaxItems + 2},
 		"long item":  {"T\n" + strings.Repeat("y", checklistItemMax+one) + "\n", "a.txt", "too long", 2},
-		"huge file":  {strings.Repeat("z", checklistFileMax+one), "a.txt", "too large", 0},
+		"huge file":  {strings.Repeat("z", int(checklistTestMax)+one), "a.txt", "too large", 0},
 	}
 	for name, tc := range cases {
-		_, err := parseChecklistFile(tc.name, []byte(tc.src))
+		_, err := parseChecklistFile(tc.name, []byte(tc.src), checklistTestMax)
 		var ce *checklistError
 		if !errors.As(err, &ce) {
 			t.Errorf("%s: want a checklist error, got %v", name, err)
@@ -50,7 +58,7 @@ func TestChecklistTextRefusals(t *testing.T) {
 			t.Errorf("%s: got line %d %q, want line %d with %q", name, ce.Line, err.Error(), tc.line, tc.msg)
 		}
 	}
-	if _, err := parseChecklistFile("LIST.TXT", []byte("T\nI\n")); err != nil {
+	if _, err := parseChecklistFile("LIST.TXT", []byte("T\nI\n"), checklistTestMax); err != nil {
 		t.Errorf("an upper-case extension: %v", err)
 	}
 }
@@ -69,7 +77,7 @@ export const checklist = {
   ],
 } as const;
 `
-	c, err := parseChecklistFile("dissolution.ts", []byte(src))
+	c, err := parseChecklistFile("dissolution.ts", []byte(src), checklistTestMax)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +90,7 @@ export const checklist = {
 	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("got %+v\nwant %+v", c, want)
 	}
-	def, err := parseChecklistFile("d.ts", []byte(`export default { title: 'Short', items: ['One', 'Two'] }`))
+	def, err := parseChecklistFile("d.ts", []byte(`export default { title: 'Short', items: ['One', 'Two'] }`), checklistTestMax)
 	if err != nil || def.Title != "Short" || len(def.Items) != 2 {
 		t.Fatalf("export default: %+v %v", def, err)
 	}
@@ -124,7 +132,7 @@ func TestChecklistTSRefusals(t *testing.T) {
 		"empty file":    {"// only a comment\n", 0, "The file is empty"},
 	}
 	for name, tc := range cases {
-		_, err := parseChecklistFile("c.ts", []byte(tc.src))
+		_, err := parseChecklistFile("c.ts", []byte(tc.src), checklistTestMax)
 		var ce *checklistError
 		if !errors.As(err, &ce) {
 			t.Errorf("%s: want a refusal, got %v", name, err)
@@ -138,9 +146,66 @@ func TestChecklistTSRefusals(t *testing.T) {
 
 // The refusal reaches the person as a 422 that names the line.
 func TestChecklistRefusalAnswer(t *testing.T) {
-	_, err := parseChecklistFile("c.ts", []byte("export default {\n  title: run(),\n  items: []\n}"))
+	_, err := parseChecklistFile("c.ts", []byte("export default {\n  title: run(),\n  items: []\n}"), checklistTestMax)
 	status, body := statusOf(checklistRefusal(err))
 	if status != 422 || body["line"] != 2 || !strings.HasPrefix(body["message"].(string), "Line 2: ") {
 		t.Fatalf("%d %+v", status, body)
+	}
+}
+
+// Both upload limits come from module settings, falling back to their manifest defaults.
+func TestChecklistUploadLimitSettings(t *testing.T) {
+	var mu sync.Mutex
+	vals := map[string]string{
+		"checklist_upload_max_mb":   "2",
+		"local_rules_upload_max_mb": "3",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/modules/"+ID+"/settings" {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		var rows []map[string]string
+		for k, v := range vals {
+			rows = append(rows, map[string]string{"key": k, "value": v})
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(rows)
+	}))
+	defer srv.Close()
+
+	s := New(Config{Core: srv.URL, Token: "tok", HTTP: srv.Client()})
+	ctx := context.Background()
+	if got := s.uploadLimitBytes(ctx, "checklist_upload_max_mb", fallbackChecklistUploadMB); got != int64(2)<<megabyteShift {
+		t.Fatalf("checklist limit = %d, want 2 MiB", got)
+	}
+	if got := s.uploadLimitBytes(ctx, "local_rules_upload_max_mb", fallbackRulesUploadMB); got != int64(3)<<megabyteShift {
+		t.Fatalf("local rules limit = %d, want 3 MiB", got)
+	}
+	if got := s.uploadLimitBytes(ctx, "missing_key", fallbackRulesUploadMB); got != int64(fallbackRulesUploadMB)<<megabyteShift {
+		t.Fatalf("fallback limit = %d, want 64 MiB", got)
+	}
+
+	// A checklist over 1 MiB passes when checklist_upload_max_mb is 2, and is refused at 1.
+	big := []byte("Big checklist\n" + strings.Repeat(strings.Repeat("a", 6000)+"\n", 200))
+	req := httptest.NewRequest(http.MethodPost, "/api/checklists/preview?name=big.txt", bytes.NewReader(big))
+	req.Header.Set("Content-Type", "text/plain")
+	rec := httptest.NewRecorder()
+	s.previewChecklist(rec, req, viewer{UserID: "u1"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview at 2 MiB limit: %d %s", rec.Code, rec.Body.String())
+	}
+
+	mu.Lock()
+	vals["checklist_upload_max_mb"] = "1"
+	mu.Unlock()
+	req2 := httptest.NewRequest(http.MethodPost, "/api/checklists/preview?name=big.txt", bytes.NewReader(big))
+	req2.Header.Set("Content-Type", "text/plain")
+	rec2 := httptest.NewRecorder()
+	s.previewChecklist(rec2, req2, viewer{UserID: "u1"})
+	if rec2.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("preview at 1 MiB limit: %d %s, want 413", rec2.Code, rec2.Body.String())
 	}
 }

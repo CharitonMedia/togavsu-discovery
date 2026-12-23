@@ -103,6 +103,9 @@
 
   var lastSaved = new WeakMap();
   var pendingSaves = new WeakMap();
+  var inFlightAnswers = new WeakMap();
+  var pendingUploads = new Map();
+  var failedUploads = new Map();
 
   function formBody(form) {
     var data = new FormData(form);
@@ -113,6 +116,77 @@
       }
     });
     return out.toString();
+  }
+
+  function draftKey(form) {
+    var user = form.closest('[data-portal]').getAttribute('data-portal-user');
+    return user && JSON.stringify(['discovery-client-answer', user, new URL(form.action).pathname]);
+  }
+
+  function answerSnapshot(body) {
+    var fields = new URLSearchParams(body);
+    var na = fields.get('not_applicable') === 'true';
+    return JSON.stringify([fields.get('answer') || '', na, na ? (fields.get('not_applicable_reason') || '').trim() : '']);
+  }
+
+  function clearAnswerDraft(form) {
+    var key = draftKey(form);
+    if (key) {
+      try {
+        window.sessionStorage.removeItem(key);
+      } catch (err) {
+        // Some frames do not allow tab storage.
+      }
+    }
+  }
+
+  function storeAnswerDraft(form) {
+    var values = answerSnapshot(formBody(form));
+    var baseline = answerSnapshot(lastSaved.get(form));
+    if (values === baseline && !pendingSaves.has(form)) {
+      clearAnswerDraft(form);
+      return true;
+    }
+    var key = draftKey(form);
+    if (!key) {
+      return false;
+    }
+    try {
+      window.sessionStorage.setItem(key, JSON.stringify({ values: values, baseline: baseline, inFlight: inFlightAnswers.get(form) }));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function restoreAnswerDraft(form) {
+    var key = draftKey(form);
+    if (!key) {
+      return;
+    }
+    try {
+      var draft = JSON.parse(window.sessionStorage.getItem(key));
+      if (!draft) {
+        return;
+      }
+      var saved = answerSnapshot(lastSaved.get(form));
+      if (saved === draft.values) {
+        window.sessionStorage.removeItem(key);
+      } else if (saved === draft.baseline || saved === draft.inFlight) {
+        var values = JSON.parse(draft.values);
+        if (Array.isArray(values) && values.length === 3) {
+          form.elements.namedItem('answer').value = values[0];
+          form.querySelector('[data-portal-na]').checked = values[1];
+          form.elements.namedItem('not_applicable_reason').value = values[2];
+          say(form, 'Your unsaved answer was restored in this tab.', false);
+        }
+      } else {
+        window.sessionStorage.removeItem(key);
+        say(form, 'The saved answer changed. This tab’s older draft was not applied.', true);
+      }
+    } catch (err) {
+      // Some frames do not allow tab storage.
+    }
   }
 
   function say(form, text, isError) {
@@ -185,20 +259,28 @@
         sr.textContent = label;
       }
     }
-    var chips = document.querySelectorAll('.portal-overview .chips a[href="#' + anchor + '"]');
-    for (var j = 0; j < chips.length; j++) {
-      var item = chips[j].closest('li');
-      if (status === 'done' && item) {
-        item.parentNode.removeChild(item);
-      } else {
-        chips[j].className = 'chip st-' + status;
-      }
+    var list = document.querySelector('[data-portal-todo]');
+    if (!list) {
+      return;
     }
-    var left = document.querySelectorAll('.portal-overview .chips li').length;
+    var chip = list.querySelector('a[href="#' + anchor + '"]');
+    if (chip) {
+      chip.closest('li').hidden = status === 'done';
+      chip.className = 'chip st-' + status;
+      chip.querySelector('.sr').textContent = ': ' + (words[status] || words.none);
+    }
+    var left = list.querySelectorAll('li:not([hidden])').length;
+    list.hidden = left === 0;
+    var outstanding = left + (left === 1 ? ' question still needs an answer' : ' questions still need an answer');
     var intro = document.querySelector('.portal-overview .todo-intro');
     if (intro) {
       intro.textContent = left === 0 ? 'Every question has an answer. Look them over, then send them at the end of the page.' :
-        left + (left === 1 ? ' question still needs an answer:' : ' questions still need an answer:');
+        outstanding + ':';
+    }
+    var sendTodo = document.querySelector('[data-portal-send-todo]');
+    if (sendTodo) {
+      sendTodo.hidden = left === 0;
+      sendTodo.textContent = outstanding + '. You can send now and add more later, or finish them first.';
     }
   }
 
@@ -217,12 +299,14 @@
       return Promise.resolve(false);
     }
     if (!opts.force && lastSaved.get(form) === body) {
+      clearAnswerDraft(form);
       return Promise.resolve(true);
     }
     var url = form.getAttribute('action');
     var headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() };
     say(form, 'Saving…', false);
-    var pending = fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'same-origin', keepalive: !!opts.keepalive })
+    inFlightAnswers.set(form, answerSnapshot(body));
+    var pending = fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'same-origin', keepalive: !!opts.keepalive && body.length <= 64 * 1024 })
       .then(function (res) {
         return res.json().then(function (j) {
           if (!res.ok || !j.saved_at) {
@@ -230,6 +314,7 @@
           }
           lastSaved.set(form, body);
           if (formBody(form) === body) {
+            clearAnswerDraft(form);
             showSaved(form, j);
           } else {
             say(form, 'Changes waiting to save.', false);
@@ -243,6 +328,7 @@
       })
       .then(function (saved) {
         pendingSaves.delete(form);
+        inFlightAnswers.delete(form);
         return saved;
       });
     pendingSaves.set(form, pending);
@@ -265,6 +351,7 @@
     }
     for (var i = 0; i < forms.length; i++) {
       lastSaved.set(forms[i], formBody(forms[i]));
+      restoreAnswerDraft(forms[i]);
       forms[i].addEventListener('submit', function (ev) {
         ev.preventDefault();
         save(ev.currentTarget, { force: true });
@@ -306,8 +393,15 @@
       var sendButton = send.querySelector('button[type="submit"]');
       var sendStatus = send.querySelector('[data-portal-send-status]');
       function confirmAnswers() {
-        return saveAll({}).then(function (results) {
+        return Promise.all([saveAll({}), Promise.all(Array.from(pendingUploads.values()))]).then(function (work) {
+          var results = work[0];
           if (!results.every(Boolean)) {
+            return false;
+          }
+          if (pendingUploads.size) {
+            return confirmAnswers();
+          }
+          if (failedUploads.size) {
             return false;
           }
           return Array.prototype.every.call(forms, function (form) {
@@ -327,14 +421,24 @@
             send.submit();
           } else {
             sendButton.disabled = false;
-            sendStatus.textContent = 'Check the answers that could not save, then try sending again.';
+            sendStatus.textContent = 'Check any answers that could not save, and retry or remove failed uploads before sending.';
           }
         });
       });
     }
-    window.addEventListener('pagehide', function () { saveAll({ keepalive: true }); });
+    window.addEventListener('beforeunload', function (ev) {
+      if (!Array.prototype.map.call(forms, storeAnswerDraft).every(Boolean)) {
+        ev.preventDefault();
+        ev.returnValue = '';
+      }
+    });
+    window.addEventListener('pagehide', function () {
+      Array.prototype.forEach.call(forms, storeAnswerDraft);
+      saveAll({ keepalive: true });
+    });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') {
+        Array.prototype.forEach.call(forms, storeAnswerDraft);
         saveAll({ keepalive: true });
       }
     });
@@ -365,7 +469,15 @@
         return fetch(supURL, {
           method: 'POST', credentials: 'same-origin', body: body,
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() }
-        }).then(function () { j.supplement = true; return j; });
+        }).then(function (res) {
+          if (!res.ok) {
+            return res.json().catch(function () { return {}; }).then(function (problem) {
+              throw new Error(problem.message || 'The file uploaded, but the supplement did not send.');
+            });
+          }
+          j.supplement = true;
+          return j;
+        });
       });
   }
 
@@ -398,26 +510,71 @@
 
   function upload(box, files) {
     var status = box.querySelector('[data-portal-upload-status]');
+    var failures = box.querySelector('[data-portal-upload-failures]');
     var list = Array.prototype.slice.call(files || []);
     if (!list.length) {
       return;
     }
-    var sent = 0;
-    function next(i) {
-      if (i >= list.length) {
-        status.textContent = sent === 1 ? 'Sent 1 file.' : 'Sent ' + sent + ' files.';
-        return;
-      }
-      status.textContent = 'Sending ' + list[i].name + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : '') + '\u2026';
-      sendFile(box, list[i]).then(function (j) {
+    var prior = pendingUploads.get(box) || Promise.resolve();
+    var batch = prior.then(async function () {
+      var failed = failedUploads.get(box) || new Map();
+      failures.textContent = '';
+      failures.hidden = true;
+      var sent = 0;
+      for (var i = 0; i < list.length; i++) {
+        var file = list[i];
+        // The picker creates a new File object when the client selects a failed file again.
+        var key = JSON.stringify([file.name, file.size, file.lastModified, file.type]);
+        status.textContent = 'Sending ' + file.name + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : '') + '\u2026';
+        var result;
+        try {
+          result = await sendFile(box, file);
+        } catch (err) {
+          failed.set(key, { name: file.name, message: err.message });
+          continue;
+        }
+        failed.delete(key);
         sent++;
-        listFile(box, j);
-        next(i + 1);
-      }, function (err) {
-        status.textContent = list[i].name + ': ' + err.message;
-      });
-    }
-    next(0);
+        listFile(box, result);
+      }
+      if (failed.size) {
+        failedUploads.set(box, failed);
+        status.textContent = 'Some files were not sent. Choose them again to retry, or remove them from this list.';
+        failed.forEach(function (failure, key) {
+          var item = document.createElement('li');
+          item.textContent = failure.name + ': ' + failure.message + ' ';
+          var remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'btn btn-secondary';
+          remove.textContent = 'Remove failed upload';
+          remove.setAttribute('aria-label', 'Remove failed upload: ' + failure.name);
+          remove.addEventListener('click', function () {
+            failed.delete(key);
+            var next = item.nextElementSibling || item.previousElementSibling;
+            item.remove();
+            if (next) {
+              next.querySelector('button').focus();
+            } else {
+              failedUploads.delete(box);
+              failures.hidden = true;
+              status.textContent = 'No failed uploads remaining.';
+              box.querySelector('input[data-portal-file]').focus();
+            }
+          });
+          item.appendChild(remove);
+          failures.appendChild(item);
+        });
+        failures.hidden = false;
+      } else {
+        failedUploads.delete(box);
+        status.textContent = sent === 1 ? 'Sent 1 file.' : 'Sent ' + sent + ' files.';
+      }
+    }).finally(function () {
+      if (pendingUploads.get(box) === batch) {
+        pendingUploads.delete(box);
+      }
+    });
+    pendingUploads.set(box, batch);
   }
 
   function setupUploads() {

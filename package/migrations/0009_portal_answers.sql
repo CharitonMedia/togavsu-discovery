@@ -25,7 +25,7 @@ CREATE INDEX client_uploads_set_idx ON client_uploads (set_id, question_id, uplo
 CREATE TABLE client_questions (
   id TEXT PRIMARY KEY,
   set_id TEXT NOT NULL REFERENCES sets (id) ON DELETE CASCADE,
-  question_id TEXT NOT NULL REFERENCES questions (id) ON DELETE CASCADE,
+  question_id TEXT NOT NULL REFERENCES questions (id) ON DELETE NO ACTION,
   matter_id TEXT NOT NULL REFERENCES core.matters (id) ON DELETE RESTRICT,
   client_text TEXT NOT NULL,
   asked_by TEXT NOT NULL DEFAULT '',

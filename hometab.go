@@ -11,8 +11,8 @@ import (
 )
 
 // Home tab and widget (slice J owns this file). Home lists every open set on the
-// matters the viewer can see (the core's walls decide which), soonest firm deadline
-// first, in four groups: Overdue, Due in the next 7 days, Later and No deadline yet.
+// matters the viewer can see, soonest firm deadline first, in four groups: Overdue,
+// Due in the next 7 days, Later and No deadline yet.
 // The widget is the same list cut to the sets due in widget_due_days. GET /api/home
 // answers the same list as JSON with the same filters, for agents.
 

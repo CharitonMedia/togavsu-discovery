@@ -15,7 +15,7 @@ import (
 )
 
 // responseTestServer is a server on a scratch schema with the tables the response
-// export reads, and a synthetic firm response template through the test seam.
+// export reads, and the shipped response template through the test seam.
 func responseTestServer(t *testing.T, extra string) (*Server, *sql.DB) {
 	t.Helper()
 	db := openTemplateDB(t)
@@ -30,9 +30,7 @@ func responseTestServer(t *testing.T, extra string) (*Server, *sql.DB) {
 	if _, err := db.Exec(`
 CREATE TABLE privilege_entries (id TEXT PRIMARY KEY, set_id TEXT, question_id TEXT, description TEXT, basis TEXT, created_at TIMESTAMPTZ);
 CREATE TABLE questions (id TEXT PRIMARY KEY, set_id TEXT, number TEXT, sort_order INT, client_answer_files JSONB NOT NULL DEFAULT '[]'` + extra + `);
-CREATE TABLE firm_answers (id TEXT PRIMARY KEY, question_id TEXT, version_number INT, answer_text TEXT, authored_by TEXT, created_at TIMESTAMPTZ);
-CREATE TABLE sets (id TEXT PRIMARY KEY, no_objections BOOLEAN NOT NULL DEFAULT false);
-INSERT INTO sets VALUES ('s1', false)`); err != nil {
+CREATE TABLE firm_answers (id TEXT PRIMARY KEY, question_id TEXT, version_number INT, answer_text TEXT, authored_by TEXT, created_at TIMESTAMPTZ)`); err != nil {
 		t.Fatal(err)
 	}
 	return s, db
@@ -77,7 +75,7 @@ func editDocument(t *testing.T, docx []byte, edit func(string) string) []byte {
 // deletions) reads back as the new answer, and the other answers read as exported.
 func TestResponseReadBackRoundTrip(t *testing.T) {
 	s, _ := responseTestServer(t, "")
-	body, err := s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false)
+	body, err := s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +131,22 @@ func TestResponseReadBackRoundTrip(t *testing.T) {
 	if _, ok := read.Bookmarks[answerBookmark("2")]; ok {
 		t.Fatal("a removed bookmark still read")
 	}
+	// An unclosed bookmark (missing bookmarkEnd) is also left out instead of swallowing
+	// the rest of the document.
+	unclosed := editDocument(t, body, func(doc string) string {
+		m := regexp.MustCompile(`<w:bookmarkStart w:id="(\d+)" w:name="dsc_a_2"/>`).FindStringSubmatch(doc)
+		if m == nil {
+			t.Fatal("dsc_a_2 bookmarkStart not found")
+		}
+		return strings.Replace(doc, `<w:bookmarkEnd w:id="`+m[1]+`"/>`, "", 1)
+	})
+	read, err = readDOCX(unclosed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := read.Bookmarks[answerBookmark("2")]; ok {
+		t.Fatalf("an unclosed bookmark still read: %q", got)
+	}
 	if _, err := readDOCX([]byte("not a docx")); err == nil {
 		t.Fatal("a non-DOCX read")
 	}
@@ -147,7 +161,7 @@ INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q9','s1','9',9)`
 	}
 	set := sampleSet
 	set.Questions = append(append([]questionRow(nil), sampleSet.Questions...), questionRow{ID: "q9", Number: "9", ExactText: "Anything else?"})
-	items, err := s.responseItems(context.Background(), set, "", "", nil)
+	items, err := s.responseItems(context.Background(), set, "", "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,20 +174,29 @@ INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q9','s1','9',9)`
 	if items[3].Answer != noAnswerText || items[3].Source != "none" {
 		t.Errorf("item 9 %+v", items[3])
 	}
-}
 
-// The response honors slice B's No objections needed switch and prints slice D's Not
-// applicable reason; with the switch off and no reason the export is as before.
-func TestResponseHonorsNoObjectionsAndNotApplicable(t *testing.T) {
-	s, db := responseTestServer(t, "")
-	if _, err := db.Exec(`UPDATE sets SET no_objections = true WHERE id = 's1'`); err != nil {
+	// An explicitly emptied firm answer does not resurrect the client's answer.
+	if _, err := db.Exec(`INSERT INTO firm_answers VALUES ('f2','q1',2,'','u1',now())`); err != nil {
 		t.Fatal(err)
 	}
+	items, err = s.responseItems(context.Background(), set, "", "", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items[0].Answer != "" || items[0].Source != "firm" {
+		t.Errorf("emptied firm answer resurrected client text: %+v", items[0])
+	}
+}
+
+// The export honors no_objections and Not applicable reasons: no objection text when
+// answered without objections, and "Not applicable:" with the client's reason.
+func TestResponseHonorsNoObjectionsAndNotApplicable(t *testing.T) {
+	s, _ := responseTestServer(t, "")
 	set := sampleSet
 	set.Questions = append([]questionRow(nil), sampleSet.Questions...)
 	set.Questions[2].ClientAnswer = ""
 	set.Questions[2].NotApplicableReason = "Nothing happened then."
-	body, err := s.buildResponseDOCX(context.Background(), "", set, sampleMatter, "Petitioner", false)
+	body, err := s.buildResponseDOCX(context.Background(), "", set, sampleMatter, "Petitioner", false, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,18 +208,18 @@ func TestResponseHonorsNoObjectionsAndNotApplicable(t *testing.T) {
 		t.Fatalf("no Not applicable line:\n%s", text)
 	}
 
-	// With the switch off and no reason the export is the same as before.
-	plain, _ := responseTestServer(t, "")
-	body, err = plain.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false)
+	// With objections enabled and no Not applicable reason, the objection text prints.
+	body, err = s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if text := docxPlainText(body); !strings.Contains(text, "overly broad") || strings.Contains(text, "Not applicable") {
-		t.Fatalf("export changed with the switch off:\n%s", text)
+		t.Fatalf("export missing expected objection text:\n%s", text)
 	}
 }
 
-// Supplemental answers are bookmarked too, so their edits can come back.
+// Supplemental answers are bookmarked too, so their edits can come back, while generated
+// file lists sit outside the bookmark so read-back never duplicates them into firm_text.
 func TestSupplementalExportBookmarks(t *testing.T) {
 	lines := []string{"QUESTION 1:", "State your name.", "SUPPLEMENTAL ANSWER:", markAnswer("1", "New name\nsince May"), ""}
 	read, err := readDOCX(buildMarkedDOCX(lines))
@@ -208,5 +231,66 @@ func TestSupplementalExportBookmarks(t *testing.T) {
 	}
 	if !strings.Contains(read.Text(), "SUPPLEMENTAL ANSWER:\nNew name\nsince May") {
 		t.Fatalf("text %q", read.Text())
+	}
+
+	s, db := responseTestServer(t, "")
+	if _, err := db.Exec(`
+CREATE TABLE supplements (id TEXT PRIMARY KEY, set_id TEXT, question_id TEXT, answer_text TEXT, answer_files JSONB NOT NULL DEFAULT '[]', created_by TEXT, created_at TIMESTAMPTZ, firm_text TEXT, firm_notes TEXT NOT NULL DEFAULT '', reviewed_at TIMESTAMPTZ, reviewed_by TEXT);
+INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q1','s1','1',1);
+INSERT INTO supplements (id, set_id, question_id, answer_text, answer_files, created_by, created_at, reviewed_at)
+VALUES ('sup1','s1','q1','Updated name.','[{"file_id":"f1","name":"id-card.pdf"}]','u1',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	body, err := s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := docxPlainText(body)
+	if !strings.Contains(text, "Updated name.") || !strings.Contains(text, "id-card.pdf") {
+		t.Fatalf("supplemental export missing answer or file list:\n%s", text)
+	}
+	read, err = readDOCX(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := normalAnswer(read.Bookmarks[answerBookmark("1")]); got != "Updated name." {
+		t.Fatalf("supplement bookmark should hold only editable answer text, got %q", got)
+	}
+
+	// Upload-only supplements still get an editable empty bookmark while keeping the
+	// generated file list outside it.
+	if _, err := db.Exec(`
+INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q2','s1','2',2);
+INSERT INTO supplements (id, set_id, question_id, answer_text, answer_files, created_by, created_at, reviewed_at)
+VALUES ('sup2','s1','q2','','[{"file_id":"f2","name":"statement.pdf"}]','u1',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	body, err = s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := docxPlainText(body); !strings.Contains(text, "statement.pdf") {
+		t.Fatalf("upload-only supplemental export missing file list:\n%s", text)
+	}
+	read, err = readDOCX(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := read.Bookmarks[answerBookmark("2")]
+	if !ok || normalAnswer(got) != "" {
+		t.Fatalf("upload-only supplement bookmark = (%q, %v), want empty tracked bookmark", got, ok)
+	}
+
+	// An explicitly emptied firm override (firm_text = '') must not fall back to the
+	// client's original supplement text on the next export.
+	if _, err := db.Exec(`UPDATE supplements SET firm_text = '' WHERE id = 'sup1'`); err != nil {
+		t.Fatal(err)
+	}
+	body, err = s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := docxPlainText(body); strings.Contains(text, "Updated name.") {
+		t.Fatalf("explicitly emptied supplemental firm_text resurrected client text:\n%s", text)
 	}
 }

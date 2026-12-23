@@ -32,6 +32,7 @@ func TestMODDSC26ObjectedRequestLocked(t *testing.T) {
 	}
 	for _, r := range []coretest.Resp{
 		k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+qid+"/autosave", matter, map[string]any{"answer": "Trying anyway"}),
+		k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter, map[string]any{"answer": "Trying anyway"}),
 		k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/not-applicable", matter, map[string]any{"not_applicable": true, "reason": "x"}),
 		k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+qid+"/files", matter, &form{fileName: "x.pdf", data: []byte("%PDF-1.4 x")}),
 	} {
@@ -49,6 +50,32 @@ func TestMODDSC26ObjectedRequestLocked(t *testing.T) {
 	}
 	// Staff still work on it: the lock is the client's.
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+qid+"/autosave", matter, map[string]any{"answer": "Firm note for the record"}), http.StatusOK)
+
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/no-objections", matter, map[string]any{"no_objections": true}), http.StatusOK)
+	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
+	if !strings.Contains(page, "/questions/"+qid+"/autosave") || strings.Contains(page, legal) {
+		t.Fatal("the switch should open the answer box while keeping the prior objection private")
+	}
+	r = k.want(k.do(coretest.ClientRole, "GET", "/api/sets/"+setID+"/client", matter, nil), http.StatusOK)
+	k.decode(r, &view)
+	if view.Questions[0]["objected"] == true || strings.Contains(r.Body, legal) {
+		t.Fatal("the client API still reports an objection with the switch enabled")
+	}
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/questions/"+qid+"/autosave", matter,
+		map[string]any{"answer": "Avery Sample, 1 Test Lane, Testcounty"}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter,
+		map[string]any{"answer": "Avery Sample, 2 Test Lane, Testcounty"}), http.StatusOK)
+
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/submit", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/serve", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/no-objections", matter, map[string]any{"no_objections": false}), http.StatusOK)
+	supplement := map[string]any{"question_id": qid, "answer_text": "I also lived on Example Street."}
+	r = k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, supplement), http.StatusConflict)
+	if !strings.Contains(r.Body, "Your lawyer's office will handle this question.") {
+		t.Fatalf("supplement should be blocked by the objection: %s", r.Body)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/no-objections", matter, map[string]any{"no_objections": true}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, supplement), http.StatusCreated)
 }
 
 // MOD-DSC-27 Ask your attorney creates a Q&A item and notifies; Reply shows on the
@@ -122,6 +149,15 @@ func TestMODDSC27AskReplyDone(t *testing.T) {
 		t.Fatalf("empty reply: %d %s", r.Code, r.Body)
 	}
 	k.want(k.do(coretest.Staff, "POST", "/api/questions/"+askID+"/reply", matter, map[string]any{"reply": "Yes, list every job since 2020."}), http.StatusOK)
+	questions := k.questionIDs(matter, setID)
+	if len(questions) < 2 {
+		t.Fatalf("need two questions to merge, have %d", len(questions))
+	}
+	var merged struct {
+		ID string `json:"id"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/merge", matter,
+		map[string]any{"question_ids": []string{qid, questions[1]}}), http.StatusOK), &merged)
 	page = k.want(k.Client.Do("GET", at("/client/sets/"+setID, tok), nil), http.StatusOK).Body
 	if !strings.Contains(page, "Yes, list every job since 2020.") || !strings.Contains(page, "Your lawyer's office replied") {
 		t.Fatal("the reply doesn't show on the client's request")
@@ -132,6 +168,9 @@ func TestMODDSC27AskReplyDone(t *testing.T) {
 	k.decode(k.want(k.do(coretest.ClientRole, "GET", "/api/sets/"+setID+"/asks", matter, nil), http.StatusOK), &mine)
 	if len(mine.Data) != 1 || str(mine.Data[0]["reply_text"]) != "Yes, list every job since 2020." || mine.Data[0]["replied_by"] != nil {
 		t.Fatalf("client's questions: %#v", mine.Data)
+	}
+	if merged.ID == "" || str(mine.Data[0]["id"]) != askID || str(mine.Data[0]["question_id"]) != merged.ID {
+		t.Fatalf("Q&A was not moved to merged request %q: %#v", merged.ID, mine.Data)
 	}
 
 	// Mark done clears it from the open inbox; the reply stays on the request.
@@ -144,6 +183,32 @@ func TestMODDSC27AskReplyDone(t *testing.T) {
 	if len(inbox.Data) != 1 || inbox.Data[0]["done_at"] == nil {
 		t.Fatalf("done list: %#v", inbox.Data)
 	}
+	for _, who := range []string{coretest.ClientRole, coretest.Staff} {
+		var embedded struct {
+			Questions []struct {
+				ID   string           `json:"id"`
+				Asks []map[string]any `json:"asks"`
+			} `json:"questions"`
+		}
+		k.decode(k.want(k.do(who, "GET", "/api/sets/"+setID+"/client", matter, nil), http.StatusOK), &embedded)
+		var asks []map[string]any
+		for _, q := range embedded.Questions {
+			if q.ID == merged.ID {
+				asks = q.Asks
+				break
+			}
+		}
+		if len(asks) != 1 || str(asks[0]["id"]) != askID || str(asks[0]["reply_text"]) != "Yes, list every job since 2020." ||
+			asks[0]["replied_at"] == nil || asks[0]["done_at"] == nil {
+			t.Fatalf("%s embedded Q&A: %#v", who, asks)
+		}
+		for _, key := range []string{"replied_by", "done_by"} {
+			value, present := asks[0][key]
+			if (who == coretest.ClientRole && present) || (who == coretest.Staff && str(value) == "") {
+				t.Errorf("%s embedded Q&A has %s=%v (present=%t)", who, key, value, present)
+			}
+		}
+	}
 	html = k.want(k.do(coretest.Staff, "GET", "/questions?matter_id="+matter, matter, nil), http.StatusOK).Body
 	if strings.Contains(html, "Does this include my old job?") {
 		t.Error("a done question is still on the open inbox page")
@@ -152,25 +217,6 @@ func TestMODDSC27AskReplyDone(t *testing.T) {
 		t.Error("the reply left the client's request after Mark done")
 	}
 
-	// A question on a walled matter stays behind the wall.
-	walled := k.Walled
-	k.Wall(walled, k.Attorney)
-	wfid, _ := k.publishMD(coretest.Attorney, walled, "wall-ask.pdf", k.fixture("served-1-rogs-only.md"))
-	wset := str(k.startSet(coretest.Attorney, walled, wfid, "requests_received")["id"])
-	wq := k.questionIDs(walled, wset)[0]
-	k.shareWithClient(walled, wset)
-	r = k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+wset+"/questions/"+wq+"/ask", walled, map[string]any{"text": "Walled question"}), http.StatusCreated)
-	var wa map[string]any
-	k.decode(r, &wa)
-	if r := k.do(coretest.Staff, "POST", "/api/questions/"+str(wa["id"])+"/reply", matter, map[string]any{"reply": "x"}); r.Code != http.StatusNotFound {
-		t.Fatalf("staff off the wall replied: %d %s", r.Code, r.Body)
-	}
-	k.decode(k.want(k.do(coretest.Staff, "GET", "/api/questions", "", nil), http.StatusOK), &inbox)
-	for _, a := range inbox.Data {
-		if str(a["client_text"]) == "Walled question" {
-			t.Fatal("staff off the wall see a walled question")
-		}
-	}
 }
 
 // MOD-DSC-35 (client side): every client page comes through the core with the phone

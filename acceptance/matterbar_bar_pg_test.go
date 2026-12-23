@@ -34,6 +34,18 @@ func TestMODDSC22InfoBar(t *testing.T) {
 		t.Error("a deadline in the future reads Overdue")
 	}
 
+	db := k.ModuleDB("discovery")
+	if _, err := db.Exec(`UPDATE sets SET status = 'source_trashed' WHERE id = $1`, setID); err != nil {
+		t.Fatal(err)
+	}
+	bar = k.want(k.do(coretest.Staff, "GET", "/matter/bar?matter_id="+matter, matter, nil), http.StatusOK).Body
+	if !strings.Contains(bar, "No open sets") || strings.Contains(bar, future) {
+		t.Fatal("a trashed-source set still contributes to the open sets or next deadline")
+	}
+	if _, err := db.Exec(`UPDATE sets SET status = 'ready' WHERE id = $1`, setID); err != nil {
+		t.Fatal(err)
+	}
+
 	// The client answers one request and submits: progress counts it and the flag shows.
 	k.shareWithClient(matter, setID)
 	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter, map[string]any{

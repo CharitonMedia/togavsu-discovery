@@ -159,14 +159,8 @@ func (s *Server) uploadAnswerFile(w http.ResponseWriter, r *http.Request, v view
 	}
 	out := map[string]any{"file_id": f.ID, "name": f.Name, "uploaded_at": at.UTC().Format(time.RFC3339)}
 	if !supplement {
-		files, err := s.answerFiles(ctx, q.ID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		files = append(files, answerFile{FileID: f.ID, Name: f.Name})
-		raw, _ := json.Marshal(files)
-		res, err := s.saveClientAnswer(ctx, set.ID, q.ID, q.ClientAnswer, raw, v.UserID)
+		res, err := s.savePortalAnswer(ctx, set.ID, q.ID,
+			portalSave{Attachment: &answerFile{FileID: f.ID, Name: f.Name}}, v.UserID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -337,6 +331,9 @@ func (s *Server) addSupplement(w http.ResponseWriter, r *http.Request, v viewer)
 	if err == nil {
 		err = clientMay(v, set)
 	}
+	if err == nil {
+		err = s.portalClientLock(ctx, v, set, q)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -408,6 +405,7 @@ func (s *Server) patchSupplement(w http.ResponseWriter, r *http.Request, v viewe
 	res, err := s.c.DB.ExecContext(ctx, `
 UPDATE supplements SET
   firm_text = CASE WHEN $3 THEN NULLIF(btrim($4), '') ELSE firm_text END,
+  firm_text_updated_at = CASE WHEN $3 THEN $8 ELSE firm_text_updated_at END,
   firm_notes = CASE WHEN $5 THEN $6 ELSE firm_notes END,
   reviewed_at = CASE WHEN $7 THEN COALESCE(reviewed_at, $8) ELSE reviewed_at END,
   reviewed_by = CASE WHEN $7 THEN COALESCE(reviewed_by, $9) ELSE reviewed_by END
@@ -484,7 +482,7 @@ func (s *Server) clientSetView(w http.ResponseWriter, r *http.Request, v viewer)
 		s.fail(w, r, err)
 		return
 	}
-	extra, err := s.loadPortalExtras(ctx, set)
+	extra, err := s.loadPortalExtras(ctx, v, set)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -513,7 +511,7 @@ func (s *Server) clientSetView(w http.ResponseWriter, r *http.Request, v viewer)
 	if set.ResponseDeadline.Valid {
 		out["response_deadline"] = set.ResponseDeadline.Time.Format("2006-01-02")
 	}
-	due, err := s.portalClientDue(r.Context(), set)
+	due, err := s.clientDueDate(ctx, set.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

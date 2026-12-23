@@ -3,9 +3,15 @@ package discovery
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/CharitonMedia/togavsu-discovery/internal/modkit"
 )
 
 // Synthetic local rules for the Testcounty Circuit Court, with a table of contents the
@@ -77,8 +83,18 @@ func TestSplitLocalRulesOtherShapes(t *testing.T) {
 	if len(got) != 1 || got[0].Heading != "" || !strings.HasPrefix(got[0].Text, "A party who wants more time") {
 		t.Errorf("a long first line becomes the text: %+v", got)
 	}
+	plainInts := "Local Rules of Testcounty\n\n1. Scope\nThese rules apply to civil actions.\n\n2. Discovery\nDepositions require ten days notice.\n"
+	got = splitLocalRules(plainInts)
+	if len(got) != 2 || got[0].Number != "1" || got[0].Heading != "Scope" || got[0].Text != "These rules apply to civil actions." ||
+		got[1].Number != "2" || got[1].Heading != "Discovery" || got[1].Text != "Depositions require ten days notice." ||
+		!reflect.DeepEqual(got[1].Topics, []string{topicDiscovery}) {
+		t.Errorf("plain-text integer headings: %+v", got)
+	}
 	if got := splitLocalRules("No numbered rules here.\nJust prose."); got != nil {
 		t.Errorf("prose split into %+v", got)
+	}
+	if got := splitLocalRules("2026 Local Rules\nNo numbered rules here.\nJust prose."); got != nil {
+		t.Errorf("prose with leading year split into %+v", got)
 	}
 }
 
@@ -116,5 +132,136 @@ func TestParseRulesTextAIAndFallback(t *testing.T) {
 	rules, by, err = s.parseRulesText(context.Background(), "tok", "Circuit Court", testRulesMD)
 	if err == nil || by != "rules" || len(rules) != 4 {
 		t.Fatalf("fallback: by %s err %v rules %d", by, err, len(rules))
+	}
+}
+
+// Concurrent reparses for the same court must not duplicate rules, and a slow parse of
+// an older upload must not overwrite rules from a newer upload.
+func TestParseRuleCourtConcurrencyAndStaleSource(t *testing.T) {
+	db := openEventDB(t)
+	suf := modkit.RandomHex()[:8]
+	userID := "u-" + suf
+	courtID := "court-" + suf
+	oldFile := "f-old-" + suf
+	newFile := "f-new-" + suf
+	if _, err := db.Exec(`INSERT INTO core.users (id) VALUES ($1)`, userID); err != nil {
+		t.Fatal(err)
+	}
+	for _, fid := range []string{oldFile, newFile} {
+		if _, err := db.Exec(`INSERT INTO core.files (id) VALUES ($1)`, fid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fileBody := map[string]string{
+		oldFile: "1. Scope\nOld scope.\n\n2. Discovery\nOld discovery.\n",
+		newFile: "1. Newest\nNewest rule text.\n",
+	}
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for fid, body := range fileBody {
+			switch r.URL.Path {
+			case "/api/v1/files/" + fid:
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"id":"` + fid + `","current_version_id":"v1"}`))
+				return
+			case "/api/v1/files/" + fid + "/versions":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":[{"id":"v1","number":1}]}`))
+				return
+			case "/api/v1/files/" + fid + "/versions/v1/download":
+				w.Header().Set("Content-Type", "text/plain")
+				_, _ = w.Write([]byte(body))
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer core.Close()
+
+	t0 := time.Date(2026, time.December, 1, 10, 0, 0, 0, time.UTC)
+	if _, err := db.Exec(`INSERT INTO local_rule_courts (id, court, court_key, county_id, county_name, source_file_id, source_name, source_kind, status, created_by, created_at, updated_at)
+VALUES ($1,'Circuit Court','circuit court','','',$2,'old.txt','text','waiting',$3,$4,$4)`, courtID, oldFile, userID, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Two concurrent reparses enter the commit phase together and leave 2 rules, not 4.
+	var mu sync.Mutex
+	entered := 0
+	bothIn := make(chan struct{})
+	s := &Server{c: Config{
+		DB:    db,
+		Core:  core.URL,
+		Token: "tok",
+		HTTP:  core.Client(),
+		Now:   time.Now,
+		AICall: func(ctx context.Context, tok, task, matterID string, input map[string]any) (string, error) {
+			mu.Lock()
+			entered++
+			if entered == 2 {
+				close(bothIn)
+			}
+			mu.Unlock()
+			<-bothIn
+			return "", errors.New("fallback to rules")
+		},
+	}}
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, errs[i] = s.parseRuleCourt(context.Background(), "tok", courtID)
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent parse %d: %v", i, err)
+		}
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM local_rules WHERE court_id = $1`, courtID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("after concurrent reparses: %d rules, want 2", count)
+	}
+
+	// 2. A slow parse of oldFile does not overwrite rules after newFile replaces it.
+	oldStarted := make(chan struct{})
+	releaseOld := make(chan struct{})
+	s.c.AICall = func(ctx context.Context, tok, task, matterID string, input map[string]any) (string, error) {
+		prompt, _ := input["prompt"].(string)
+		if strings.Contains(prompt, "Old scope.") {
+			close(oldStarted)
+			<-releaseOld
+		}
+		return "", errors.New("fallback to rules")
+	}
+	oldDone := make(chan error, 1)
+	go func() {
+		_, err := s.parseRuleCourt(context.Background(), "tok", courtID)
+		oldDone <- err
+	}()
+	<-oldStarted
+
+	// Simulate a newer upload replacing the source file and parsing it while old parse runs.
+	if _, err := db.Exec(`UPDATE local_rule_courts SET source_file_id = $2, source_name = 'new.txt', status = 'waiting', parsed_by = '', message = '', updated_at = $3 WHERE id = $1`,
+		courtID, newFile, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.parseRuleCourt(context.Background(), "tok", courtID); err != nil {
+		t.Fatalf("parse newer upload: %v", err)
+	}
+	close(releaseOld)
+	if err := <-oldDone; err != nil {
+		t.Fatalf("stale parse returned error: %v", err)
+	}
+	got, err := s.loadRuleCourt(context.Background(), courtID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SourceFileID != newFile || len(got.Rules) != 1 || got.Rules[0].Heading != "Newest" {
+		t.Fatalf("stale parse overwrote newer upload: %+v", got)
 	}
 }

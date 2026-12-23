@@ -27,16 +27,17 @@ type importedAnswer struct {
 }
 
 var (
-	itemWords   = `(?:interrogator(?:y|ies)|requests?\s+for\s+(?:the\s+)?production(?:\s+of\s+documents)?|requests?\s+for\s+admissions?|requests?|questions?|rogs?|rfps?|rfas?)`
-	numberWords = `(\d+[a-z]?(?:\s*(?:to|through|thru|-|\x{2013})\s*\d+[a-z]?)?)`
-	headingRE   = regexp.MustCompile(`(?i)^` + itemWords + `\s*(nos?\.?|numbers?|#)?\s*` + numberWords + `\s*([:.)])?\s*(.*)$`)
-	answerRE    = regexp.MustCompile(`(?i)^(?:supplemental\s+|amended\s+)?(?:answer|response)(?:\s+to\s+` + itemWords + `\s*(?:nos?\.?|numbers?|#)?\s*` + numberWords + `)?\s*[:.]\s*(.*)$`)
-	objectionRE = regexp.MustCompile(`(?i)^objections?\s*[:.]\s*(.*)$`)
-	stopRE      = regexp.MustCompile(`(?i)^(?:respectfully submitted|certificate of service|exhibit\s+\S+\s*:\s*privilege log)`)
-	subjectToRE = regexp.MustCompile(`(?i)^subject to and without waiving`)
-	withheldRE  = regexp.MustCompile(`(?i)^information responsive to this .* is withheld under a claim of privilege`)
-	rangeRE     = regexp.MustCompile(`(?i)\s*(?:to|through|thru|-|\x{2013})\s*`)
-	mdLeadRE    = regexp.MustCompile(`^(?:#+|>+|[-*]\s+)\s*`)
+	itemWords         = `(?:interrogator(?:y|ies)|requests?\s+for\s+(?:the\s+)?production(?:\s+of\s+documents)?|requests?\s+for\s+admissions?|requests?|questions?|rogs?|rfps?|rfas?)`
+	numberWords       = `(\d+[a-z]?(?:\s*(?:to|through|thru|-|\x{2013})\s*\d+[a-z]?)?)`
+	headingRE         = regexp.MustCompile(`(?i)^` + itemWords + `\s*(nos?\.?|numbers?|#)?\s*` + numberWords + `\s*([:.)])?\s*(.*)$`)
+	answerRE          = regexp.MustCompile(`(?i)^(?:supplemental\s+|amended\s+)?(?:answer|response)(?:\s+to\s+` + itemWords + `\s*(?:nos?\.?|numbers?|#)?\s*` + numberWords + `)?\s*[:.]\s*(.*)$`)
+	objectionRE       = regexp.MustCompile(`(?i)^objections?\s*[:.]\s*(.*)$`)
+	stopRE            = regexp.MustCompile(`(?i)^(?:respectfully submitted|certificate of service|exhibit\s+\S+\s*:\s*privilege log)`)
+	subjectToRE       = regexp.MustCompile(`(?i)^subject to and without waiving`)
+	subjectToClauseRE = regexp.MustCompile(`(?i)^subject to and without waiving[^:\n]*:\s*`)
+	withheldRE        = regexp.MustCompile(`(?i)^information responsive to this .* is withheld under a claim of privilege`)
+	rangeRE           = regexp.MustCompile(`(?i)\s*(?:to|through|thru|-|\x{2013})\s*`)
+	mdLeadRE          = regexp.MustCompile(`^(?:#+|>+|[-*]\s+)\s*`)
 )
 
 // numberKey is a request number as imports match it: "3 - 5" and "3 to 5" are both 3to5.
@@ -110,6 +111,12 @@ func parseImportedText(text string) []importedAnswer {
 		case inAnswer:
 			cur.Answer = append(cur.Answer, line)
 		case inObjection:
+			if rest, ok := stripSubjectTo(line); ok {
+				inAnswer, inObjection, cur.Marked = true, false, true
+				if rest != "" {
+					cur.Answer = append(cur.Answer, rest)
+				}
+			}
 			// Objection text isn't an answer.
 		default:
 			cur.Body = append(cur.Body, line)
@@ -122,16 +129,41 @@ func parseImportedText(text string) []importedAnswer {
 	return out
 }
 
+// stripSubjectTo removes a leading "Subject to and without waiving ..., <party> states:"
+// clause and returns any substantive answer text that follows it on the same line.
+func stripSubjectTo(line string) (string, bool) {
+	if !subjectToRE.MatchString(line) {
+		return line, false
+	}
+	if loc := subjectToClauseRE.FindStringIndex(line); loc != nil {
+		return strings.TrimSpace(line[loc[one]:]), true
+	}
+	return "", true
+}
+
 // answerText is the item's answer. With an answer label it is the lines after it; in
 // Discovery's export layout (no label) it is the lines after the request text, the
 // objection and the subject-to line, up to the privilege line.
 func (it importedAnswer) answerText(q questionRow) string {
 	if it.Marked {
 		lines := it.Answer
-		if len(lines) > zero && subjectToRE.MatchString(lines[zero]) {
-			lines = lines[one:]
+		if len(lines) > zero {
+			if rest, ok := stripSubjectTo(lines[zero]); ok {
+				if rest != "" {
+					lines = append([]string{rest}, lines[one:]...)
+				} else {
+					lines = lines[one:]
+				}
+			}
 		}
-		return joinAnswer(lines)
+		var keep []string
+		for _, l := range lines {
+			if withheldRE.MatchString(l) {
+				break
+			}
+			keep = append(keep, l)
+		}
+		return joinAnswer(keep)
 	}
 	lines := it.Body
 	exact := squash(q.ExactText)
@@ -147,7 +179,15 @@ func (it importedAnswer) answerText(q questionRow) string {
 	objection := squash(q.ObjectionText)
 	for len(lines) > zero {
 		l := squash(lines[zero])
-		if l == "" || (objection != "" && strings.Contains(objection, l)) || subjectToRE.MatchString(lines[zero]) {
+		if l == "" || (objection != "" && strings.Contains(objection, l)) {
+			lines = lines[one:]
+			continue
+		}
+		if rest, ok := stripSubjectTo(lines[zero]); ok {
+			if rest != "" {
+				lines = append([]string{rest}, lines[one:]...)
+				break
+			}
 			lines = lines[one:]
 			continue
 		}
@@ -270,13 +310,13 @@ func (s *Server) importOnFile(ctx context.Context, target string) func(questionR
 			err := s.c.DB.QueryRowContext(ctx, `
 SELECT firm_text, answer_text FROM supplements WHERE question_id = $1 ORDER BY created_at DESC LIMIT 1`, q.ID).Scan(&firm, &text)
 			if err == nil {
-				if firm.Valid && strings.TrimSpace(firm.String) != "" {
+				if firm.Valid {
 					return firm.String
 				}
 				return text
 			}
 		}
-		if a := s.latestFirmAnswer(ctx, q.ID); strings.TrimSpace(a) != "" {
+		if a, ok := s.latestFirmAnswerRecord(ctx, q.ID); ok {
 			return a
 		}
 		return q.ClientAnswer
@@ -385,6 +425,34 @@ VALUES ($1,$2,$3,$4,$5,'preview',$6,$7,$8,$9)`, id, set.ID, f.ID, f.Name, target
 	return s.loadImport(ctx, set.ID, id)
 }
 
+func importOnFileTx(ctx context.Context, tx *sql.Tx, target, qid, clientAns string) (string, error) {
+	if target == importSupplements {
+		var firm sql.NullString
+		var text string
+		err := tx.QueryRowContext(ctx, `
+SELECT firm_text, answer_text FROM supplements WHERE question_id = $1 ORDER BY created_at DESC LIMIT 1`, qid).Scan(&firm, &text)
+		if err == nil {
+			if firm.Valid {
+				return firm.String, nil
+			}
+			return text, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+	}
+	var ans string
+	err := tx.QueryRowContext(ctx, `
+SELECT answer_text FROM firm_answers WHERE question_id = $1 ORDER BY version_number DESC LIMIT 1`, qid).Scan(&ans)
+	if err == nil {
+		return ans, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	return clientAns, nil
+}
+
 // loadImportAnswers loads the chosen matches: new firm answer versions marked as
 // imported, or, once the set is served, supplements in the firm's words, reviewed by
 // the person who loaded them. An answer the same as what's on file is skipped.
@@ -401,11 +469,33 @@ func (s *Server) loadImportAnswers(ctx context.Context, v viewer, set setRow, ri
 	if status != "preview" {
 		return zero, conflict("this import was already loaded or discarded")
 	}
+	var servedAt sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT served_at FROM sets WHERE id = $1 FOR SHARE`, set.ID).Scan(&servedAt); err != nil {
+		return zero, err
+	}
+	currentTarget := importAnswers
+	if servedAt.Valid {
+		currentTarget = importSupplements
+	}
+	if ri.Target != currentTarget {
+		return zero, conflict("this set was served after the preview was made; preview the document again to load supplements")
+	}
 	now := s.now()
 	loaded := zero
 	for i, m := range ri.Matches {
 		if !(pick[m.QuestionID] || (all && m.Differs)) || !m.Differs {
 			continue
+		}
+		var clientAns string
+		if err := tx.QueryRowContext(ctx, `SELECT client_answer FROM questions WHERE id = $1 FOR UPDATE`, m.QuestionID).Scan(&clientAns); err != nil {
+			return zero, err
+		}
+		curOnFile, err := importOnFileTx(ctx, tx, ri.Target, m.QuestionID, clientAns)
+		if err != nil {
+			return zero, err
+		}
+		if normalAnswer(curOnFile) != normalAnswer(m.OnFile) {
+			return zero, conflict("request " + m.Number + " changed on file after this preview was made; preview the document again before loading")
 		}
 		if ri.Target == importSupplements {
 			if _, err := tx.ExecContext(ctx, `

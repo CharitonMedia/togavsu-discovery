@@ -164,12 +164,41 @@ SELECT COUNT(*) FROM firm_answers fa JOIN response_answer_sources src ON src.fir
 		t.Fatalf("the response doesn't use the imported answer: %+v", st.Preview[1])
 	}
 
+	// A preview made before service cannot be loaded once the set is served, and a preview
+	// whose baseline answer changed on file is refused with 409 so newer edits stand.
+	r = k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/response/imports/upload", matter,
+		&form{fileName: "prior-before-serve.docx", data: prior}), http.StatusCreated)
+	var stale importPreview
+	k.decode(r, &stale)
+	if stale.Target != "answers" {
+		t.Fatalf("pre-serve preview target %q", stale.Target)
+	}
+	r = k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/response/imports/upload", matter,
+		&form{fileName: "prior-stale-baseline.docx", data: prior}), http.StatusCreated)
+	var staleBaseline importPreview
+	k.decode(r, &staleBaseline)
+	k.want(k.do(coretest.Staff, "PUT", "/api/sets/"+setID+"/questions/"+q3+"/firm-answer", matter, map[string]any{
+		"answer": "Newer manual correction for Q3.",
+	}), http.StatusOK)
+	if r := k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/response/imports/"+staleBaseline.ID+"/load", matter, map[string]any{"question_ids": []string{q3}}); r.Code != http.StatusConflict {
+		t.Fatalf("loading stale baseline preview: %d %s", r.Code, r.Body)
+	}
+	if n := k.moduleCount(`SELECT COUNT(*) FROM firm_answers WHERE question_id = $1 AND answer_text = 'Sample Holdings LLC.'`, q3); n != 0 {
+		t.Fatal("stale preview overwrote newer manual firm answer")
+	}
+
 	// After service, a supplement imported from a PDF (Doc Tender's Markdown copy) goes
 	// into the supplements in the firm's words.
 	k.shareWithClient(matter, setID)
 	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+q1+"/answer", matter, map[string]any{"answer": "Dale Sample."}), http.StatusOK)
 	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/submit", matter, nil), http.StatusOK)
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/serve", matter, nil), http.StatusOK)
+	if r := k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/response/imports/"+stale.ID+"/load", matter, map[string]any{"all": true}); r.Code != http.StatusConflict {
+		t.Fatalf("loading a pre-serve preview after serve: %d %s", r.Code, r.Body)
+	}
+	if n := k.moduleCount(`SELECT COUNT(*) FROM firm_answers WHERE question_id = $1 AND answer_text = 'Sample Holdings LLC.'`, q3); n != 0 {
+		t.Fatal("a stale pre-serve preview wrote an original firm answer after service")
+	}
 	pdf, _ := k.publishMD(coretest.Staff, matter, "supplemental-answers.pdf", strings.Join([]string{
 		"# DEFENDANT'S SUPPLEMENTAL ANSWERS",
 		"**INTERROGATORY NO. 3:** Identify every business entity.",

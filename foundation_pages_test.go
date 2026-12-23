@@ -75,6 +75,15 @@ func samplePages(t *testing.T) map[string]pageData {
 func drawPage(t *testing.T, key string, data any) string {
 	t.Helper()
 	name, _, _ := strings.Cut(key, "/")
+	// A page with a layout draws its panels in the manifest's order (layouts.go).
+	if pd, ok := data.(pageData); ok && pd.Screen == nil {
+		sc, err := fallbackScreen(name, pd)
+		if err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		pd.Screen = sc
+		data = pd
+	}
 	var buf bytes.Buffer
 	if err := pages.ExecuteTemplate(&buf, name, data); err != nil {
 		t.Fatalf("%s: %v", key, err)

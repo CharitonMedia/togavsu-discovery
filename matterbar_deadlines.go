@@ -210,7 +210,7 @@ var (
 		method string
 		re     *regexp.Regexp
 	}{
-		{methodElectronic, regexp.MustCompile(`(?i)\b(electronic(ally)?|e-?mail|e-?fil(ed|ing)|e-?serv(ed|ice))\b`)},
+		{methodElectronic, regexp.MustCompile(`(?i)\b((by|via)\s+(e-?mail|electronic mail|electronic service)|(?:served|sent|delivered)\s+electronically|e-?serv(ed|ice)|electronic service)\b`)},
 		{methodFax, regexp.MustCompile(`(?i)\b(fax|facsimile|telecop(y|ier))\b`)},
 		{methodHand, regexp.MustCompile(`(?i)\b(hand[- ]deliver(ed|y)?|by hand|personal(ly)? (service|served|deliver(ed|y)))\b`)},
 		{methodMail, regexp.MustCompile(`(?i)\b(u\.?\s?s\.? mail|first[- ]class mail|regular mail|certified mail|postage (pre-?)?paid|by mail|mailed|mail(ing)? (to|upon))\b`)},
@@ -238,7 +238,7 @@ func normalMethod(s string) string {
 	switch s {
 	case "us_mail", "u.s. mail", "postal", "post", "first_class_mail", "certified_mail":
 		return methodMail
-	case "email", "e-mail", "efile", "e-filing", "electronic_mail", "electronic service":
+	case "email", "e-mail", "electronic_mail", "electronic service":
 		return methodElectronic
 	case "hand_delivery", "personal", "in_person":
 		return methodHand
@@ -270,6 +270,7 @@ type setDeadlineRow struct {
 	PickedBy         sql.NullString
 	PickedAt         sql.NullTime
 	FirmCalculated   sql.NullTime
+	LegacyFirmDue    sql.NullTime
 	FirmOverride     sql.NullTime
 	FirmOverrideBy   sql.NullString
 	FirmOverrideAt   sql.NullTime
@@ -312,12 +313,12 @@ func (s *Server) loadSetDeadlines(ctx context.Context, setID string) (setDeadlin
 	err := s.c.DB.QueryRowContext(ctx, `
 SELECT s.id, s.matter_id, s.direction, s.title, s.created_by, s.deadline_id, s.date_served, s.response_deadline,
        d.set_id, d.received_on, d.service_method, d.basis, d.basis_needs_pick, d.basis_picked_by, d.basis_picked_at,
-       d.firm_calculated, d.firm_override, d.firm_override_by, d.firm_override_at,
+       d.firm_calculated, d.legacy_firm_due, d.firm_override, d.firm_override_by, d.firm_override_at,
        d.client_calculated, d.client_override, d.client_override_by, d.client_override_at, d.client_deadline_id, d.client_due_date
   FROM sets s LEFT JOIN set_deadlines d ON d.set_id = s.id WHERE s.id = $1`, setID).Scan(
 		&d.SetID, &d.MatterID, &d.Direction, &d.Title, &d.CreatedBy, &d.DeadlineID, &d.Served, &d.Due,
 		&rowID, &d.Received, &method, &basis, &needs, &d.PickedBy, &d.PickedAt,
-		&d.FirmCalculated, &d.FirmOverride, &d.FirmOverrideBy, &d.FirmOverrideAt,
+		&d.FirmCalculated, &d.LegacyFirmDue, &d.FirmOverride, &d.FirmOverrideBy, &d.FirmOverrideAt,
 		&d.ClientCalculated, &d.ClientOverride, &d.ClientOverrideBy, &d.ClientOverrideAt, &d.ClientDeadlineID, &d.ClientDue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, notFound()
@@ -341,7 +342,10 @@ func (d setDeadlineRow) input() deadlineInput {
 // ensureDeadlineRow makes the set's set_deadlines row if it has none (a set started
 // before this table).
 func (s *Server) ensureDeadlineRow(ctx context.Context, setID string) error {
-	_, err := s.c.DB.ExecContext(ctx, `INSERT INTO set_deadlines (set_id, updated_at) VALUES ($1, $2) ON CONFLICT (set_id) DO NOTHING`, setID, s.now())
+	_, err := s.c.DB.ExecContext(ctx, `
+INSERT INTO set_deadlines (set_id, legacy_firm_due, updated_at)
+SELECT id, CASE WHEN date_served IS NULL THEN response_deadline END, $2 FROM sets WHERE id = $1
+ON CONFLICT (set_id) DO NOTHING`, setID, s.now())
 	return err
 }
 
@@ -377,8 +381,7 @@ UPDATE set_deadlines SET service_method = $2, basis = $3, basis_needs_pick = $4,
 }
 
 // recomputeDeadlines works a set's deadlines out from what is stored, saves them on the
-// set and its row, and moves the core deadlines to match. A set with neither date (or
-// one of answers received) is left as it is.
+// set and its row, and moves the core deadlines to match.
 func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (setDeadlineRow, error) {
 	d, err := s.loadSetDeadlines(ctx, setID)
 	if err != nil {
@@ -387,16 +390,31 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 	if d.Direction != "requests_received" {
 		return d, nil
 	}
-	res := calcDeadlines(d.input(), s.deadlineRules(ctx))
+	rules := s.deadlineRules(ctx)
+	res := calcDeadlines(d.input(), rules)
+	if res.Firm.IsZero() {
+		// Older sets can have a firm response deadline without a service or received
+		// date. Keep that date and derive the client default from it.
+		res.Firm = nullDate(d.LegacyFirmDue)
+		if res.Firm.IsZero() {
+			res.Firm = nullDate(d.Due)
+		}
+		if !res.Firm.IsZero() {
+			res.ClientCalculated = clientDueFrom(res.Firm, rules)
+			if res.Client.IsZero() {
+				res.Client = res.ClientCalculated
+			}
+		}
+	}
 	if res.Firm.IsZero() {
 		return d, nil
 	}
 	if err := s.ensureDeadlineRow(ctx, setID); err != nil {
 		return d, err
 	}
-	// The core deadlines move first, so a core that refuses leaves the set as it was and
-	// the next pass tries again.
-	if d.DeadlineID.Valid && d.DeadlineID.String != "" && dateText(nullDate(d.Due)) != dateText(res.Firm) {
+	// Reapply both dates on every recompute. A previous partial update may have
+	// changed the core calendar without updating the set's saved dates.
+	if d.DeadlineID.Valid && d.DeadlineID.String != "" {
 		if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(d.DeadlineID.String), tok,
 			map[string]any{"due_on": dateText(res.Firm)}, nil); err != nil {
 			return d, err
@@ -404,12 +422,13 @@ func (s *Server) recomputeDeadlines(ctx context.Context, tok, setID string) (set
 	}
 	if !res.Client.IsZero() {
 		if !d.ClientDeadlineID.Valid {
-			id, err := s.createDeadline(ctx, tok, d.MatterID, "Client answers due: "+d.Title, dateText(res.Client), d.CreatedBy)
+			id, err := s.createDeadline(ctx, tok, d.MatterID, "Client answers due: "+d.Title, dateText(res.Client), d.CreatedBy,
+				"discovery:client-deadline:"+setID)
 			if err != nil {
 				return d, err
 			}
 			d.ClientDeadlineID = sql.NullString{String: id, Valid: true}
-		} else if dateText(nullDate(d.ClientDue)) != dateText(res.Client) {
+		} else {
 			if err := s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(d.ClientDeadlineID.String), tok,
 				map[string]any{"due_on": dateText(res.Client)}, nil); err != nil {
 				return d, err
@@ -618,6 +637,15 @@ func (s *Server) overrideSetDeadline(w http.ResponseWriter, r *http.Request, v v
 		due = t.Format(time.DateOnly)
 	}
 	err = s.withSetProcLock(ctx, d.SetID, func(ctx context.Context) error {
+		if in.Which == "client" && due != nil {
+			current, err := s.loadSetDeadlines(ctx, d.SetID)
+			if err != nil {
+				return err
+			}
+			if !current.Due.Valid && !current.FirmOverride.Valid && !current.Received.Valid && !current.Served.Valid {
+				return unprocessable("set a firm response deadline before setting a client deadline", nil)
+			}
+		}
 		if err := s.ensureDeadlineRow(ctx, d.SetID); err != nil {
 			return err
 		}

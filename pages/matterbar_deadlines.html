@@ -3,7 +3,14 @@
 {{with .Data}}
 <p class="back-link"><a href="{{.Back}}">Back to the set</a></p>
 {{if .NeedsPick}}{{template "notice" (dict "Tone" "attention" "Title" "Pick the date the deadlines count from" "Text" "The certificate of service gives a different date from the day the document was received. Until you pick, the deadlines count from the certificate of service date.")}}{{end}}
-<section class="card matterbar-dates" aria-labelledby="matterbar-dates-title">
+{{end}}
+{{template "screen" .}}
+{{template "foot" .}}{{end}}
+
+{{/* Panels of the deadlines page (layout page deadlines). Each gets the pageData:
+     dates (the date the deadlines count from), firm and client (each deadline with
+     its change form). */}}
+{{define "matterbar-deadlines-dates"}}{{with .Data}}<section class="card matterbar-dates" aria-labelledby="matterbar-dates-title">
 <h2 id="matterbar-dates-title" class="card-title">Counted from</h2>
 <p class="card-sub">Response days: {{.ResponseDays}}.{{if .Method}} Served {{.Method}}.{{end}}{{if .Mail}} Mail service adds {{.MailDays}} days.{{end}} The client's answers are due {{.LeadDays}} days before the firm deadline.</p>
 {{if .Options}}<form method="post" action="{{prefix}}/api/sets/{{.SetID}}/deadlines/basis" class="matterbar-pick-form">
@@ -18,29 +25,33 @@
 {{end}}</fieldset>
 <div class="card-actions"><button type="submit" class="btn btn-primary">Count from this date</button></div>
 </form>{{else}}<p class="muted">No received date or certificate of service date yet.</p>{{end}}
-</section>
-{{range .Sides}}<section class="card matterbar-side" aria-labelledby="matterbar-side-{{.Key}}">
+</section>{{end}}{{end}}
+
+{{define "matterbar-deadlines-firm"}}{{range .Data.Sides}}{{if eq .Key "firm"}}{{template "matterbar-deadline-side" (dict "S" . "P" $)}}{{end}}{{end}}{{end}}
+
+{{define "matterbar-deadlines-client"}}{{range .Data.Sides}}{{if eq .Key "client"}}{{template "matterbar-deadline-side" (dict "S" . "P" $)}}{{end}}{{end}}{{end}}
+
+{{/* matterbar-deadline-side: S is one deadline (deadlinesPageSide), P the pageData. */}}
+{{define "matterbar-deadline-side"}}{{with .S}}<section class="card matterbar-side" aria-labelledby="matterbar-side-{{.Key}}">
 <h2 id="matterbar-side-{{.Key}}" class="card-title">{{.Title}}</h2>
 <p class="matterbar-side-due">{{template "deadline" .Due}}</p>
 {{if .Overridden}}<p class="matterbar-side-note">Changed by {{.ChangedBy}}{{if .ChangedAt}} on {{.ChangedAt}}{{end}}. The calculated date is {{if .Calculated}}{{.Calculated}}{{else}}not known yet{{end}}.</p>
-{{else if .Calculated}}<p class="matterbar-side-note">Calculated from the date above.</p>{{end}}
-<form method="post" action="{{prefix}}/api/sets/{{$.Data.SetID}}/deadlines/override" class="matterbar-override">
-{{template "ctx" $.Context}}
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
-<input type="hidden" name="_return" value="{{$.Data.Return}}">
+{{else if .Calculated}}<p class="matterbar-side-note">Calculated from the date the deadlines count from.</p>{{end}}
+<form method="post" action="{{prefix}}/api/sets/{{$.P.Data.SetID}}/deadlines/override" class="matterbar-override">
+{{template "ctx" $.P.Context}}
+<input type="hidden" name="csrf" value="{{$.P.CSRF}}">
+<input type="hidden" name="_return" value="{{$.P.Data.Return}}">
 <input type="hidden" name="which" value="{{.Key}}">
 {{template "field" (dict "ID" (printf "due-%s" .Key) "Name" "due_on" "Label" "New date" "Type" "date" "Value" .Value "Required" true)}}
 <div class="card-actions"><button type="submit" class="btn btn-secondary">Change the date</button></div>
 </form>
-{{if .Overridden}}<form method="post" action="{{prefix}}/api/sets/{{$.Data.SetID}}/deadlines/override" class="inline-form">
-{{template "ctx" $.Context}}
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
-<input type="hidden" name="_return" value="{{$.Data.Return}}">
+{{if .Overridden}}<form method="post" action="{{prefix}}/api/sets/{{$.P.Data.SetID}}/deadlines/override" class="inline-form">
+{{template "ctx" $.P.Context}}
+<input type="hidden" name="csrf" value="{{$.P.CSRF}}">
+<input type="hidden" name="_return" value="{{$.P.Data.Return}}">
 <input type="hidden" name="which" value="{{.Key}}">
 <input type="hidden" name="due_on" value="">
 <button type="submit" class="btn btn-secondary btn-small">Use the calculated date</button>
 </form>{{end}}
-</section>
+</section>{{end}}
 {{end}}
-{{end}}
-{{template "foot" .}}{{end}}

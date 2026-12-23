@@ -1,23 +1,38 @@
 {{define "review"}}{{template "head" .}}
-{{with .Data}}{{$d := .}}
-<div class="review" data-review data-set="{{.SetID}}">
+{{with .Data}}
+<div class="review" data-review data-set="{{.SetID}}" data-review-user="{{$.Viewer.UserID}}">
 <p class="back-link"><a href="{{.SetHref}}">Back to the set</a></p>
-<section class="card review-status" aria-labelledby="review-status-title">
-<h2 id="review-status-title" class="review-status-title">Where review stands</h2>
-<p class="review-stage">{{.Stage}}</p>
-{{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
-{{end}}</section>
 {{template "tabs" (dict "Label" "Show requests" "Tabs" .Filters)}}
-<div class="review-grid">
-{{template "review-list" .}}
-{{with .Current}}{{template "review-main" (dict "D" $d "C" . "Ctx" $.Context "CSRF" $.CSRF)}}
-{{template "review-panel" (dict "D" $d "C" . "Ctx" $.Context "CSRF" $.CSRF)}}{{else}}<div class="review-main">
-{{if .Total}}{{template "empty" (dict "Title" "Nothing in this filter" "Body" (printf "No requests are in %s right now. Show all requests to keep going." .FilterWord) "Action" (dict "Label" "Show all requests" "Href" .AllHref "Class" "btn btn-primary"))}}{{else}}{{template "empty" (dict "Title" "No requests to review yet" "Body" "Discovery hasn't read any numbered requests in this set. Open the set to check the document." "Action" (dict "Label" "Open the set" "Href" .SetHref "Class" "btn btn-primary"))}}{{end}}
-</div>{{end}}
-</div>
+{{template "screen" $}}
 </div>
 {{end}}
 {{template "foot" .}}{{end}}
+
+{{/* Panels of the review page (layout page review). Each gets the pageData. Main
+     column: requests (the list, drawn as the rail beside the others while it comes
+     first), status, request, history. Side column: notes, objection, privilege,
+     firm-answer. */}}
+{{define "review-status"}}{{with .Data}}<section class="card review-status" aria-labelledby="review-status-title">
+<h2 id="review-status-title" class="review-status-title">Where review stands</h2>
+<p class="review-stage">{{.Stage}}</p>
+{{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
+{{end}}</section>{{end}}{{end}}
+
+{{/* review-for: the request the review forms change, drawn above the panels when The
+     request and Notes are both hidden (layouts.go), so a form never edits a request the
+     page doesn't name. */}}
+{{define "review-for"}}{{with .Data}}{{with .Current}}<p class="review-for" id="review-for"><span class="review-for-label">Reviewing request {{.Question.Number}}</span>{{with .Question.PlainText}} <span class="review-for-text">{{.}}</span>{{end}}</p>{{end}}{{end}}{{end}}
+
+{{define "review-requests"}}{{template "review-list" .Data}}{{end}}
+
+{{define "review-request"}}{{with .Data}}{{$d := .}}{{with .Current}}{{template "review-main" (dict "D" $d "C" . "Ctx" $.Context "CSRF" $.CSRF)}}{{else}}<div class="review-main">
+{{if .Total}}{{template "empty" (dict "Title" "Nothing in this filter" "Body" (printf "No requests are in %s right now. Show all requests to keep going." .FilterWord) "Action" (dict "Label" "Show all requests" "Href" .AllHref "Class" "btn btn-primary"))}}{{else}}{{template "empty" (dict "Title" "No requests to review yet" "Body" "Discovery hasn't read any numbered requests in this set. Open the set to check the document." "Action" (dict "Label" "Open the set" "Href" .SetHref "Class" "btn btn-primary"))}}{{end}}
+</div>{{end}}{{end}}{{end}}
+
+{{define "review-history"}}{{with .Data}}{{with .Current}}<section class="card review-history" aria-labelledby="review-history-title">
+<h2 id="review-history-title" class="card-title">Answer history</h2>
+{{if .History}}{{template "review-versions" (dict "Versions" .History "Name" "client")}}{{else}}<p class="muted">The client hasn't saved an answer to this request.</p>{{end}}
+</section>{{end}}{{end}}{{end}}
 
 {{/* review-list: reviewPageData. The requests in the current filter, each with its
      status word and flags; the current one marked. */}}
@@ -31,7 +46,8 @@
 </nav>{{end}}
 
 {{/* review-main: dict D (reviewPageData), C (questionReview), Ctx, CSRF. The current
-     request: as served, the client's answer and files, the check and the history. */}}
+     request: the steps between requests, as served, the client's answer and files, and
+     the check. */}}
 {{define "review-main"}}{{with .C}}<div class="review-main" id="review-main">
 <nav class="review-steps" aria-label="Move between requests">
 {{if $.D.PrevHref}}<a class="btn btn-secondary btn-small" href="{{$.D.PrevHref}}" data-review-prev rel="prev">Previous<span class="sr">: request {{$.D.PrevNumber}}</span> <kbd class="review-key" aria-hidden="true">k</kbd></a>{{else}}<span class="btn btn-secondary btn-small" aria-disabled="true">Previous</span>{{end}}
@@ -56,17 +72,13 @@
 {{if .Question.Hint}}<p class="request-hint"><span class="request-hint-label">What a full answer covers:</span> {{.Question.Hint}}</p>{{end}}
 <div class="request-answer">
 <p class="request-answer-label">Client's answer</p>
-{{if .Question.ClientAnswer}}<div class="kept-text" data-client-answer>{{.Question.ClientAnswer}}</div>{{else}}<p class="muted">No written answer.</p>{{end}}
+{{if .Question.NotApplicableReason}}<div class="kept-text" data-client-answer>Not applicable: {{.Question.NotApplicableReason}}</div>{{else if .Question.ClientAnswer}}<div class="kept-text" data-client-answer>{{.Question.ClientAnswer}}</div>{{else}}<p class="muted">No written answer.</p>{{end}}
 {{if .Files}}<p class="request-answer-label review-files-label">Files</p>
 <ul class="review-files">{{range .Files}}<li>{{or .Name .FileID}}</li>{{end}}</ul>{{end}}
 </div>
 {{if .Question.ValidationMessage}}{{template "notice" (dict "Tone" .Question.CheckTone "Title" "Answer check" "Text" .Question.CheckText)}}{{end}}
 </div>
 </article>
-<section class="card review-history" aria-labelledby="review-history-title">
-<h2 id="review-history-title" class="card-title">Answer history</h2>
-{{if .History}}{{template "review-versions" (dict "Versions" .History "Name" "client")}}{{else}}<p class="muted">The client hasn't saved an answer to this request.</p>{{end}}
-</section>
 </div>{{end}}{{end}}
 
 {{/* review-versions: dict Versions ([]reviewVersion, newest first), Name. Each version
@@ -74,7 +86,7 @@
 {{define "review-versions"}}<ol class="review-versions">
 {{range $i, $v := .Versions}}<li><details class="review-version"{{if eq $i 0}} open{{end}}>
 <summary>Version {{$v.Version}}, saved {{$v.When}}{{if $v.First}} <span class="muted">(first version)</span>{{else}} <span class="muted">({{$v.Added}} words added, {{$v.Removed}} removed)</span>{{end}}</summary>
-{{if $v.First}}<div class="kept-text review-diff">{{$v.Text}}</div>{{else}}<div class="kept-text review-diff">{{range $v.Diff}}{{if .Added}}<ins><span class="sr">Added: </span>{{.Text}}</ins>{{else if .Removed}}<del><span class="sr">Removed: </span>{{.Text}}</del>{{else}}{{.Text}}{{end}}{{end}}</div>{{end}}
+{{if $v.First}}<div class="kept-text review-diff">{{$v.DisplayText}}</div>{{else}}<div class="kept-text review-diff">{{range $v.Diff}}{{if .Added}}<ins><span class="sr">Added: </span>{{.Text}}</ins>{{else if .Removed}}<del><span class="sr">Removed: </span>{{.Text}}</del>{{else}}{{.Text}}{{end}}{{end}}</div>{{end}}
 </details></li>
 {{end}}</ol>{{end}}
 
@@ -84,11 +96,10 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="_return" value="{{.Return}}">{{end}}
 
-{{/* review-panel: dict D (reviewPageData), C (questionReview), Ctx, CSRF. Notes, come
-     back, the objection, privilege claims and the firm answer for the current request. */}}
-{{define "review-panel"}}{{$f := dict "Ctx" .Ctx "CSRF" .CSRF "Return" .D.Return}}{{$q := printf "sets/%s/questions/%s" .D.SetID .C.Question.ID}}{{with .C}}<aside class="review-panel" aria-labelledby="review-panel-title">
-<h2 id="review-panel-title" class="review-panel-title">Review request {{.Question.Number}}</h2>
-
+{{/* review-notes, review-objection, review-privilege, review-firm-answer: pageData.
+     The notes and come back mark, the objection, privilege claims and the firm answer
+     for the current request, each a panel of the side column. */}}
+{{define "review-notes"}}{{with .Data}}{{with .Current}}{{$f := dict "Ctx" $.Context "CSRF" $.CSRF "Return" $.Data.Return}}{{$q := printf "sets/%s/questions/%s" $.Data.SetID .Question.ID}}<h2 id="review-panel-title" class="review-panel-title">Review request {{.Question.Number}}</h2>
 <section class="card review-box" aria-labelledby="review-notes-label">
 <form method="post" action="{{prefix}}/api/{{$q}}/review" class="review-form" data-review-save>
 {{template "review-form-fields" $f}}
@@ -106,8 +117,9 @@
 <div class="review-actions"><button type="submit" class="btn btn-secondary btn-small" data-comeback-button>{{if .Question.ComeBack}}Clear the come back mark{{else}}Mark to come back to this{{end}} <kbd class="review-key" aria-hidden="true">c</kbd></button><span class="review-saved" role="status" data-review-saved></span></div>
 </form>
 </section>
+{{end}}{{end}}{{end}}
 
-<section class="card review-box" aria-labelledby="review-objection-title">
+{{define "review-objection"}}{{with .Data}}{{with .Current}}{{$f := dict "Ctx" $.Context "CSRF" $.CSRF "Return" $.Data.Return}}{{$q := printf "sets/%s/questions/%s" $.Data.SetID .Question.ID}}<section class="card review-box" aria-labelledby="review-objection-title">
 <h3 id="review-objection-title" class="review-box-title">Objection</h3>
 {{if .NoObjections}}<p class="muted">This set is marked no objections, so the response has no objection text.</p>{{else}}
 <form method="post" action="{{prefix}}/api/{{$q}}/review" class="review-form" data-review-save>
@@ -130,8 +142,9 @@
 <div class="review-actions"><button type="submit" class="btn btn-secondary btn-small">Save objection</button><span class="review-saved" role="status" data-review-saved></span></div>
 </form>{{end}}
 </section>
+{{end}}{{end}}{{end}}
 
-<section class="card review-box" aria-labelledby="review-privilege-title">
+{{define "review-privilege"}}{{with .Data}}{{with .Current}}{{$f := dict "Ctx" $.Context "CSRF" $.CSRF "Return" $.Data.Return}}{{$q := printf "sets/%s/questions/%s" $.Data.SetID .Question.ID}}<section class="card review-box" aria-labelledby="review-privilege-title">
 <h3 id="review-privilege-title" class="review-box-title">Privilege claims</h3>
 {{if .Claims}}<ul class="review-claims">
 {{range .Claims}}<li class="review-claim">
@@ -155,8 +168,9 @@
 <div class="review-actions"><button type="submit" class="btn btn-secondary btn-small">Add privilege claim</button></div>
 </form>
 </section>
+{{end}}{{end}}{{end}}
 
-<section class="card review-box" aria-labelledby="review-firm-label">
+{{define "review-firm-answer"}}{{with .Data}}{{with .Current}}{{$f := dict "Ctx" $.Context "CSRF" $.CSRF "Return" $.Data.Return}}{{$q := printf "sets/%s/questions/%s" $.Data.SetID .Question.ID}}<section class="card review-box" aria-labelledby="review-firm-label">
 <form method="post" action="{{prefix}}/api/{{$q}}/firm-answer" class="review-form" data-review-save data-firm-answer>
 {{template "review-form-fields" $f}}
 <div class="field">
@@ -171,4 +185,5 @@
 {{template "review-versions" (dict "Versions" .FirmVersions "Name" "firm")}}
 </details>{{end}}
 </section>
-</aside>{{end}}{{end}}
+{{end}}{{end}}{{end}}
+

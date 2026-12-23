@@ -1,11 +1,14 @@
 package discovery
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -133,12 +136,44 @@ func (s *Server) startDeadlines(ctx context.Context, v viewer, matterID, title s
 	res := calcDeadlines(deadlineInput{Received: received, Basis: basisReceived}, s.deadlineRules(ctx))
 	out := startDeadlines{Received: received, Firm: res.Firm, Client: res.Client,
 		FirmDue: dateText(res.Firm), ClientDue: dateText(res.Client)}
-	var err error
-	if out.FirmID, err = s.createDeadline(ctx, v.Token, matterID, "Discovery response: "+title, out.FirmDue, v.UserID); err != nil {
+	firmTitle := "Discovery response: " + title
+	clientTitle := "Client answers due: " + title
+	payload, err := json.Marshal(map[string]any{"items": []map[string]string{
+		{"matter_id": matterID, "title": firmTitle, "due_on": out.FirmDue, "responsible_user_id": v.UserID},
+		{"matter_id": matterID, "title": clientTitle, "due_on": out.ClientDue, "responsible_user_id": v.UserID},
+	}})
+	if err != nil {
 		return out, err
 	}
-	if out.ClientID, err = s.createDeadline(ctx, v.Token, matterID, "Client answers due: "+title, out.ClientDue, v.UserID); err != nil {
+	// Core creates the pair in one transaction and replays the same start request
+	// if its local set transaction needs to be retried.
+	key := sha256.Sum256([]byte("discovery:start-deadlines:" + matterID + ":" + f.ID))
+	resp, err := s.request(ctx, http.MethodPost, "/api/v1/deadlines:bulk", v.Token, map[string]string{
+		"Content-Type": "application/json", "Idempotency-Key": fmt.Sprintf("%x", key),
+	}, bytes.NewReader(payload))
+	if err != nil {
 		return out, err
+	}
+	defer resp.Body.Close()
+	var batch struct {
+		Data []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&batch); err != nil {
+		return out, err
+	}
+	for _, deadline := range batch.Data {
+		switch deadline.Title {
+		case firmTitle:
+			out.FirmID = deadline.ID
+		case clientTitle:
+			out.ClientID = deadline.ID
+		}
+	}
+	if out.FirmID == "" || out.ClientID == "" || out.FirmID == out.ClientID {
+		return out, errors.New("core did not return both discovery deadlines")
 	}
 	return out, nil
 }
@@ -166,21 +201,28 @@ func (s *Server) insertStartedSet(ctx context.Context, v viewer, id string, in c
 		}
 		due, deadlineID = dl.FirmDue, dl.FirmID
 	}
-	if _, err := s.c.DB.ExecContext(ctx, `
+	tx, err := s.c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
 INSERT INTO sets (id, matter_id, source_file_id, direction, set_type, type_override, status, title, response_deadline, deadline_id, created_by, created_at, updated_at)
 VALUES ($1,$2,$3,$4,'unknown',$5,'processing',$6,$7::date,$8,$9,$10,$10)`,
 		id, in.MatterID, in.FileID, in.Direction, overrideArg, title, due, deadlineID, v.UserID, now); err != nil {
 		return err
 	}
 	if in.Direction == "requests_received" {
-		if _, err := s.c.DB.ExecContext(ctx, `
+		if _, err := tx.ExecContext(ctx, `
 INSERT INTO set_deadlines (set_id, received_on, basis, firm_calculated, client_calculated, client_due_date, client_deadline_id, updated_at)
 VALUES ($1, $2::date, 'received', $3::date, $4::date, $4::date, $5, $6)`,
 			id, dateText(dl.Received), dateArg(dl.Firm), dateArg(dl.Client), dl.ClientID, now); err != nil {
 			return err
 		}
 	}
-	_, err := s.c.DB.ExecContext(ctx, `INSERT INTO set_texts (set_id, definitions, instructions, markdown_body, updated_at) VALUES ($1,'','',$2,$3)`,
-		id, md, now)
-	return err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO set_texts (set_id, definitions, instructions, markdown_body, updated_at) VALUES ($1,'','',$2,$3)`,
+		id, md, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

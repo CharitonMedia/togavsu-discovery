@@ -49,7 +49,15 @@ func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer,
 			return
 		}
 	}
-	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental)
+	noObjections := false
+	if !supplemental {
+		noObjections, err = s.noObjections(ctx, set.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental, noObjections)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -97,7 +105,7 @@ func partyRoleFromPosition(cp string) string {
 var errNoSupplements = &inputError{Status: http.StatusConflict, Code: "no_supplements",
 	Msg: "This set has no client supplements to export."}
 
-func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental bool) ([]byte, error) {
+func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental, noObjections bool) ([]byte, error) {
 	var bodyParts, exhibit []string
 	if supplemental {
 		sups, err := s.loadSupplements(ctx, set.ID, true)
@@ -105,37 +113,45 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			return nil, err
 		}
 		byQ := map[string][]string{}
+		byQFiles := map[string][]string{}
+		hasQ := map[string]bool{}
 		for _, sp := range sups {
+			hasQ[sp.QuestionID] = true
 			text := ""
 			if sp.FirmText != nil {
 				text = strings.TrimSpace(*sp.FirmText)
-			}
-			if text == "" {
+			} else {
 				text = strings.TrimSpace(sp.Text)
 			}
-			if produced := filesProduced(sp.Files); produced != "" {
-				text = strings.TrimSpace(text + "\n" + produced)
+			if text != "" {
+				byQ[sp.QuestionID] = append(byQ[sp.QuestionID], text)
 			}
-			byQ[sp.QuestionID] = append(byQ[sp.QuestionID], text)
+			if produced := filesProduced(sp.Files); produced != "" {
+				byQFiles[sp.QuestionID] = append(byQFiles[sp.QuestionID], produced)
+			}
 		}
-		if len(byQ) == zero {
+		if len(hasQ) == zero {
 			return nil, errNoSupplements
 		}
 		for _, q := range set.Questions {
-			texts, ok := byQ[q.ID]
-			if !ok {
+			if !hasQ[q.ID] {
 				continue
 			}
-			// The supplemental answer is bookmarked by number so edits in the editor
-			// can be read back (response_readback.go).
-			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", markAnswer(q.Number, strings.Join(texts, "\n\n")), "")
+			// Keep the editable supplemental text inside the bookmark (an empty bookmarked
+			// paragraph for upload-only supplements so staff can add text in the editor)
+			// and any generated produced-files line outside it.
+			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", markAnswer(q.Number, strings.Join(byQ[q.ID], "\n\n")))
+			for _, produced := range byQFiles[q.ID] {
+				bodyParts = append(bodyParts, produced)
+			}
+			bodyParts = append(bodyParts, "")
 		}
 	} else {
 		logNum, claims, err := s.setPrivilegeLog(ctx, tok, set)
 		if err != nil {
 			return nil, err
 		}
-		items, err := s.responseItems(ctx, set, role, logNum, claims)
+		items, err := s.responseItems(ctx, set, role, logNum, claims, noObjections)
 		if err != nil {
 			return nil, err
 		}
@@ -182,13 +198,14 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 	tmpl, err := s.firstTemplate(ctx, tok, kinds)
 	if isTemplateMissing(err) {
 		// No firm template: Discovery's plain layout, which is formatting only.
-		return markDOCXBookmarks(plainResponseDOCX(c, vals, plainLines(bodyParts), exhibit))
+		return markDOCXBookmarks(plainResponseDOCX(c, vals, bodyParts, exhibit))
 	}
 	if err != nil {
 		return nil, err
 	}
-	if supplemental && tmpl.Text != "" && !strings.Contains(tmpl.Text, "{{heading}}") {
-		// A text template from before the heading field: say so above the answers.
+	if supplemental && tmpl.Kind == "response" && !tmpl.hasField("heading") {
+		// Falling back to a responses template without {{heading}}: identify the document
+		// as supplemental above the answers so it is not mislabeled as the original.
 		bodyParts = append([]string{"SUPPLEMENTAL ANSWERS AND RESPONSES", ""}, bodyParts...)
 	}
 	vals["body"] = strings.Join(bodyParts, "\n")
@@ -196,18 +213,7 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 	if err != nil {
 		return nil, err
 	}
-	// Every layout carries the answer bookmarks, so edits to the working copy flow back.
 	return markDOCXBookmarks(out)
-}
-
-// plainLines splits body parts that hold more than one line into one line each, so a
-// long answer is several paragraphs in the plain layout, as it is in a template.
-func plainLines(parts []string) []string {
-	var out []string
-	for _, p := range parts {
-		out = append(out, strings.Split(p, "\n")...)
-	}
-	return out
 }
 
 // firstTemplate is the first of kinds the firm has loaded.
@@ -221,28 +227,6 @@ func (s *Server) firstTemplate(ctx context.Context, tok string, kinds []string) 
 		}
 	}
 	return templateBody{}, err
-}
-
-// opposingRoleOr is the other side's role, or the blank the attorney fills.
-func opposingRoleOr(role string) string {
-	if o := opposingRole(role); o != "" {
-		return o
-	}
-	return blankOpposing
-}
-
-// libraryTemplateText loads the firm's template of kind as text: a DOCX template's text,
-// or a text template as written. There is no fallback to text Discovery wrote: with no
-// firm template it refuses with the line to finish on the Setup screen.
-func (s *Server) libraryTemplateText(ctx context.Context, tok, kind string) (string, error) {
-	t, err := s.loadTemplate(ctx, tok, kind)
-	if err != nil {
-		return "", err
-	}
-	if t.DOCX != nil {
-		return docxPlainText(t.DOCX), nil
-	}
-	return t.Text, nil
 }
 
 // responseItem is one request as the response states it.
@@ -264,19 +248,10 @@ type responseItem struct {
 // client's, a Not applicable reason, or the documents produced; the objection text and
 // the subject-to line before it unless the set has no objections; and the privilege
 // line. logNum is the privilege log's exhibit number, or empty for a preview.
-func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum string, claims []setClaim) ([]responseItem, error) {
+func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum string, claims []setClaim, noObjections bool) ([]responseItem, error) {
 	claimed := map[string]bool{}
 	for _, c := range claims {
 		claimed[c.QuestionID] = true
-	}
-	// No objections needed (slice B's switch): no objection text goes into the response.
-	noObjections := false
-	if set.ID != "" {
-		on, err := s.noObjections(ctx, set.ID)
-		if err != nil && err != sql.ErrNoRows {
-			return nil, err
-		}
-		noObjections = on
 	}
 	if role == "" {
 		role = "the responding party"
@@ -288,25 +263,25 @@ func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum str
 			it.Objection = q.ObjectionText
 			it.SubjectTo = "Subject to and without waiving the foregoing objection, " + role + " states:"
 		}
-		it.Answer, it.Source = s.latestFirmAnswer(ctx, q.ID), "firm"
-		if strings.TrimSpace(it.Answer) == "" {
-			// A request the client marked Not applicable (slice D) prints its reason.
+		if firmAns, hasFirm := s.latestFirmAnswerRecord(ctx, q.ID); hasFirm {
+			it.Answer, it.Source = firmAns, "firm"
+		} else {
 			if reason := strings.TrimSpace(q.NotApplicableReason); reason != "" {
 				it.Answer, it.Source = "Not applicable: "+reason, "not_applicable"
 			} else {
 				it.Answer, it.Source = q.ClientAnswer, "client"
 			}
-		}
-		if strings.TrimSpace(it.Answer) == "" && q.ID != "" {
-			// An upload-only answer lists the documents produced.
-			files, err := s.answerFiles(ctx, q.ID)
-			if err != nil {
-				return nil, err
+			if strings.TrimSpace(it.Answer) == "" && q.ID != "" {
+				// An upload-only answer lists the documents produced.
+				files, err := s.answerFiles(ctx, q.ID)
+				if err != nil {
+					return nil, err
+				}
+				it.Answer, it.Source = filesProduced(files), "files"
 			}
-			it.Answer, it.Source = filesProduced(files), "files"
-		}
-		if strings.TrimSpace(it.Answer) == "" {
-			it.Answer, it.Source = noAnswerText, "none"
+			if strings.TrimSpace(it.Answer) == "" {
+				it.Answer, it.Source = noAnswerText, "none"
+			}
 		}
 		if claimed[q.ID] {
 			noun := "request"
@@ -327,12 +302,53 @@ func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum str
 // noAnswerText stands where a request has no answer at all.
 const noAnswerText = "[No answer provided.]"
 
-func (s *Server) latestFirmAnswer(ctx context.Context, qid string) string {
+// opposingRoleOr is the other side's role, or the blank the attorney fills.
+func opposingRoleOr(role string) string {
+	if o := opposingRole(role); o != "" {
+		return o
+	}
+	return blankOpposing
+}
+
+// activeTemplateFileID is the library file of the firm's active template of kind, or ""
+// when none is loaded. The answers received page reads the same lookup to decide
+// whether the letter and motion buttons show.
+func (s *Server) activeTemplateFileID(ctx context.Context, kind string) (string, error) {
+	var fileID string
+	err := s.c.DB.QueryRowContext(ctx, `
+SELECT file_id FROM templates WHERE kind = $1 AND active AND origin = 'firm'
+ ORDER BY updated_at DESC LIMIT 1`, kind).Scan(&fileID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return fileID, err
+}
+
+// libraryTemplateText loads the firm's template of kind as text: a DOCX template's text,
+// or a text template as written. There is no fallback to text Discovery wrote: with no
+// firm template it refuses with the line to finish on the Setup screen.
+func (s *Server) libraryTemplateText(ctx context.Context, tok, kind string) (string, error) {
+	t, err := s.loadTemplate(ctx, tok, kind)
+	if err != nil {
+		return "", err
+	}
+	if t.DOCX != nil {
+		return docxPlainText(t.DOCX), nil
+	}
+	return t.Text, nil
+}
+
+func (s *Server) latestFirmAnswerRecord(ctx context.Context, qid string) (string, bool) {
 	var ans string
 	err := s.c.DB.QueryRowContext(ctx, `SELECT answer_text FROM firm_answers WHERE question_id = $1 ORDER BY version_number DESC LIMIT 1`, qid).Scan(&ans)
-	if err == sql.ErrNoRows {
-		return ""
+	if err != nil {
+		return "", false
 	}
+	return ans, true
+}
+
+func (s *Server) latestFirmAnswer(ctx context.Context, qid string) string {
+	ans, _ := s.latestFirmAnswerRecord(ctx, qid)
 	return ans
 }
 

@@ -199,6 +199,33 @@ func TestProductionProducedList(t *testing.T) {
 		t.Fatal("a removed file is still on the request")
 	}
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+qid+"/attached-files/"+firmFile+"/remove", matter, nil), http.StatusNotFound)
+
+	// Merging two requests keeps and deduplicates firm-attached files on the merged request.
+	var qs struct {
+		Questions []struct {
+			ID string `json:"id"`
+		} `json:"questions"`
+	}
+	k.decode(k.want(k.do(coretest.Staff, "GET", "/api/sets/"+setID, matter, nil), http.StatusOK), &qs)
+	if len(qs.Questions) < 2 {
+		t.Fatalf("need two questions to test merge: %d", len(qs.Questions))
+	}
+	q1, q2 := qs.Questions[0].ID, qs.Questions[1].ID
+	sharedFile := k.file(coretest.Attorney, matter, "merge-shared.pdf", minimalPDF(), nil)
+	onlySecond := k.file(coretest.Attorney, matter, "merge-second.pdf", minimalPDF(), nil)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+q1+"/attached-files", matter, map[string]any{"file_id": sharedFile}), http.StatusCreated)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+q2+"/attached-files", matter, map[string]any{"file_id": sharedFile}), http.StatusCreated)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/"+q2+"/attached-files", matter, map[string]any{"file_id": onlySecond}), http.StatusCreated)
+	var merged map[string]any
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/questions/merge", matter, map[string]any{"question_ids": []string{q1, q2}}), http.StatusOK), &merged)
+	qid = str(merged["id"])
+	afterMerge := list()
+	if _, ok := afterMerge[sharedFile]; !ok {
+		t.Fatalf("merged request lost shared firm-attached file: %#v", afterMerge)
+	}
+	if _, ok := afterMerge[onlySecond]; !ok {
+		t.Fatalf("merged request lost second request's firm-attached file: %#v", afterMerge)
+	}
 }
 
 // The production screen: tick discoverable files, keep the prefix and next number the
@@ -433,4 +460,35 @@ func TestProductionRedactedCopyInProduction(t *testing.T) {
 	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body, "redact the file again") {
 		t.Fatalf("a trashed copy must stop the production: %d %s", r.Code, r.Body)
 	}
+}
+
+// Stamping an exhibit or creating a Bates production preserves an attorney_only source
+// file's restriction on the stamped derivative so staff cannot open it, while copies of
+// unrestricted files stay open to staff.
+func TestProductionPreservesAttorneyOnlySource(t *testing.T) {
+	k := installed(t)
+	w := k.world()
+	restricted := k.file(coretest.Attorney, w.Matter, "restricted-exhibit.pdf", minimalPDF(), map[string]any{"attorney_only": true})
+	k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/producibility/bulk", w.Matter, map[string]any{"file_ids": []string{restricted}, "status": "discoverable"}), http.StatusOK)
+
+	var asg map[string]any
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/exhibits", w.Matter, map[string]any{"file_id": restricted}), http.StatusCreated), &asg)
+	var stamped map[string]any
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/exhibits/"+str(asg["id"])+"/stamp", w.Matter, nil), http.StatusOK), &stamped)
+	stampedID := str(stamped["stamped_file_id"])
+	if r := k.As(coretest.Staff).Do("GET", "/api/v1/files/"+stampedID, nil); r.Code != http.StatusNotFound && r.Code != http.StatusForbidden {
+		t.Fatalf("staff opened stamped copy of attorney_only file: %d %s", r.Code, r.Body)
+	}
+	k.As(coretest.Attorney).Must(http.StatusOK, "GET", "/api/v1/files/"+stampedID, nil)
+
+	var prod map[string]any
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/productions", w.Matter, map[string]any{
+		"name": "Restricted production", "bates_prefix": "AO", "file_ids": []string{restricted},
+	}), http.StatusCreated), &prod)
+	item := prod["items"].([]any)[0].(map[string]any)
+	batesID := str(item["stamped_file_id"])
+	if r := k.As(coretest.Staff).Do("GET", "/api/v1/files/"+batesID, nil); r.Code != http.StatusNotFound && r.Code != http.StatusForbidden {
+		t.Fatalf("staff opened Bates copy of attorney_only file: %d %s", r.Code, r.Body)
+	}
+	k.As(coretest.Attorney).Must(http.StatusOK, "GET", "/api/v1/files/"+batesID, nil)
 }

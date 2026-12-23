@@ -349,7 +349,7 @@ func (s *Server) openSetsForBar(ctx context.Context, matterID string) ([]setList
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT s.id, s.title, s.status, COALESCE(to_char(s.response_deadline, 'YYYY-MM-DD'), ''), s.matter_id, s.direction = 'requests_received', COALESCE(d.basis_needs_pick, false)
   FROM sets s LEFT JOIN set_deadlines d ON d.set_id = s.id
- WHERE s.matter_id = $1 AND s.status NOT IN ('served', 'analyzed')
+ WHERE s.matter_id = $1 AND s.status NOT IN ('served', 'analyzed', 'source_trashed')
  ORDER BY s.response_deadline NULLS LAST, s.created_at`, matterID)
 	if err != nil {
 		return nil, nil, err

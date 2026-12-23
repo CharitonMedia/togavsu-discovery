@@ -1,6 +1,8 @@
 package discovery
 
 import (
+	"context"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -11,13 +13,46 @@ import (
 	"time"
 )
 
+func TestPortalPageAllowsSameOriginConnections(t *testing.T) {
+	page := portalSamplePages(t)["client"]
+	rec := httptest.NewRecorder()
+	(&Server{}).render(rec, http.StatusOK, "client", page)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("render returned status %d", rec.Code)
+	}
+	policy := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(policy, "default-src 'none';") || !strings.Contains(policy, "connect-src 'self';") {
+		t.Fatalf("unexpected portal content security policy: %q", policy)
+	}
+}
+
+func TestPortalKeepsOutstandingChipsWhenAllRequestsAreAnswered(t *testing.T) {
+	page := portalSamplePages(t)["client"]
+	view := page.Data.(portalView)
+	view.Todo = nil
+	view.Requests[1].Status = stDone
+	view.Strip.Cells[1].Status = stDone
+	page.Data = view
+	html := drawPage(t, "client", page)
+	for _, want := range []string{
+		"Every question has an answer.",
+		`<ul class="chips" data-portal-todo hidden>`,
+		`<li hidden><a class="chip st-done" href="#q-1">Question 1`,
+		`<p data-portal-send-todo hidden>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("portal lacks %q", want)
+		}
+	}
+}
+
 // portalSamplePages is every slice D page with data shaped like its handler's. The
 // foundation's samplePages adds them, so TestPagesDraw checks their markup and words.
 func portalSamplePages(t *testing.T) map[string]pageData {
 	t.Helper()
 	today := time.Date(2026, time.December, 19, 9, 0, 0, 0, time.UTC)
 	loc := time.FixedZone("CST", -6*3600)
-	at := stamp(today.Add(-2*time.Hour), loc)
+	at := portalStamp(today.Add(-2*time.Hour), loc)
 	client := viewer{UserID: "c1", Roles: []string{"client"}, Token: "ctx-token"}
 	staff := viewer{UserID: "u2", Roles: []string{"staff"}, Token: "ctx-token"}
 	reply := "Yes, include the joint account."
@@ -227,20 +262,14 @@ func TestObjectionReason(t *testing.T) {
 	if objectionReason("Custom firm objection.") != "Your lawyer is objecting to this question." {
 		t.Error("an unknown objection should read as the plain sentence alone")
 	}
-	if portalObjected(questionRow{ObjectionText: "  "}, false) || !portalObjected(questionRow{ObjectionText: "Vague."}, false) {
+	if portalObjected(questionRow{ObjectionText: "  "}, false) ||
+		!portalObjected(questionRow{ObjectionText: "Vague."}, false) ||
+		portalObjected(questionRow{ObjectionText: "Vague."}, true) {
 		t.Error("portalObjected")
 	}
-	if portalObjected(questionRow{ObjectionText: "Vague."}, true) {
-		t.Error("a set answered without objections has no objected request")
-	}
-	if portalLock(viewer{Roles: []string{"staff"}}, questionRow{ObjectionText: "Vague."}, false) != nil {
+	s := &Server{}
+	if s.portalClientLock(context.Background(), viewer{Roles: []string{"staff"}}, setRow{}, questionRow{ObjectionText: "Vague."}) != nil {
 		t.Error("staff were refused on an objected request")
-	}
-	if portalLock(viewer{Roles: []string{"client"}}, questionRow{ObjectionText: "Vague."}, false) == nil {
-		t.Error("a client may change an objected request")
-	}
-	if portalLock(viewer{Roles: []string{"client"}}, questionRow{ObjectionText: "Vague."}, true) != nil {
-		t.Error("a client was locked out on a set answered without objections")
 	}
 }
 

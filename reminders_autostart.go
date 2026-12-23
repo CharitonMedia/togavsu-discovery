@@ -81,7 +81,7 @@ func (s *Server) autoStartFromFile(ctx context.Context, fileID string) error {
 	f, err := s.getFile(ctx, "", fileID)
 	switch {
 	case isStatus(err, http.StatusNotFound), isStatus(err, http.StatusForbidden), isStatus(err, http.StatusUnprocessableEntity):
-		return nil // not a file Discovery can read: a category, or a walled matter's file
+		return nil // not a file Discovery can read: a category or an inaccessible file
 	case err != nil:
 		return err
 	}

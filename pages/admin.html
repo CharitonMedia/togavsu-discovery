@@ -1,8 +1,15 @@
-{{/* admin: /admin/library, build 1's admin page. setup-objections: the same screen
-     from the setup checklist. Both draw setup-objections-body. */}}
+{{/* admin: /admin/library, build 1's admin page (layout page library). setup-objections:
+     the same screen from the setup checklist. Both draw setup-objections-body. */}}
 {{define "admin"}}{{template "head" .}}
-{{template "setup-objections-body" .}}
+{{template "screen" .}}
 {{template "foot" .}}{{end}}
+
+{{/* Panels of Setup (layout page library). Each gets the pageData. */}}
+{{define "admin-objections"}}{{template "setup-objections-body" .}}{{end}}
+
+{{define "admin-about"}}<section class="card lay-note">
+<p>Objections here go into a response exactly as written. Staff pick them during firm review.</p>
+</section>{{end}}
 
 {{define "setup-objections"}}{{template "head" .}}
 {{template "setup-objections-body" .}}

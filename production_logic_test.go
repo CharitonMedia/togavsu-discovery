@@ -40,24 +40,30 @@ func TestBatesRangeAndTone(t *testing.T) {
 
 func TestFileFactsFill(t *testing.T) {
 	ff := fileFacts{
-		marks:    map[string]string{"f1": "discoverable"},
-		exhibits: map[string]exhibitFact{"f1": {ID: "a1", Number: "B"}},
-		produced: map[string]productionFact{"f1": {ID: "p1", Name: "First", Bates: "EX0001"}},
-		redacted: map[string]redactedCopy{"f1": {RedactedFileID: "f1r"}},
-		recs:     map[string]recFact{"f2": {ID: "r2", Status: "privileged"}},
+		marks:           map[string]string{"f1": "discoverable"},
+		exhibits:        map[string]exhibitFact{"f1": {ID: "a1", Number: "B"}},
+		clearedExhibits: map[string]bool{"f3": true},
+		produced:        map[string]productionFact{"f1": {ID: "p1", Name: "First", Bates: "EX0001"}},
+		redacted:        map[string]redactedCopy{"f1": {RedactedFileID: "f1r"}},
+		recs:            map[string]recFact{"f2": {ID: "r2", Status: "privileged"}},
 	}
 	a := producedFile{FileID: "f1"}
 	ff.fill(&a)
-	if a.Producibility != "discoverable" || a.ExhibitNumber != "B" || a.ExhibitID != "a1" || a.ProductionID != "p1" || a.Bates != "EX0001" || a.RedactedFileID != "f1r" || a.RecommendationID != "" {
+	if a.Producibility != "discoverable" || a.ExhibitNumber != "B" || a.ExhibitID != "a1" || a.ExhibitCleared || a.ProductionID != "p1" || a.Bates != "EX0001" || a.RedactedFileID != "f1r" || a.RecommendationID != "" {
 		t.Errorf("f1 facts %+v", a)
 	}
 	b := producedFile{FileID: "f2", Source: srcFirmAttached}
 	ff.fill(&b)
-	if b.Producibility != "unreviewed" || b.RecommendationID != "r2" || b.RecommendedWord() != "Privileged" || b.SourceWord() != "Attached by the firm" {
+	if b.Producibility != "unreviewed" || b.RecommendationID != "r2" || b.RecommendedWord() != "Privileged" || b.SourceWord() != "Attached by the firm" || b.ExhibitCleared {
 		t.Errorf("f2 facts %+v", b)
 	}
 	if b.StatusKey() != stNone || b.StatusWord() != "Not reviewed" {
 		t.Errorf("f2 badge %s %s", b.StatusKey(), b.StatusWord())
+	}
+	c := producedFile{FileID: "f3"}
+	ff.fill(&c)
+	if !c.ExhibitCleared || c.ExhibitNumber != "" {
+		t.Errorf("f3 cleared exhibit %+v", c)
 	}
 }
 

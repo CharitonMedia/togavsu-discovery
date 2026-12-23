@@ -22,20 +22,21 @@ const (
 
 // workingCopy is one response_copies row.
 type workingCopy struct {
-	ID             string     `json:"id"`
-	SetID          string     `json:"set_id"`
-	FileID         string     `json:"file_id"`
-	Kind           string     `json:"kind"`
-	VersionID      string     `json:"version_id"`
-	VersionNumber  int        `json:"version_number"`
-	VersionAt      *time.Time `json:"version_at"`
-	FinalPDFFileID string     `json:"final_pdf_file_id,omitempty"`
-	FinalPDFAt     *time.Time `json:"final_pdf_at,omitempty"`
-	ReadStatus     string     `json:"read_status"`
-	ReadMessage    string     `json:"read_message,omitempty"`
-	LastReadAt     *time.Time `json:"last_read_at"`
-	CreatedBy      string     `json:"created_by"`
-	CreatedAt      time.Time  `json:"created_at"`
+	ID                string     `json:"id"`
+	SetID             string     `json:"set_id"`
+	FileID            string     `json:"file_id"`
+	Kind              string     `json:"kind"`
+	VersionID         string     `json:"version_id"`
+	VersionNumber     int        `json:"version_number"`
+	VersionAt         *time.Time `json:"version_at"`
+	FinalPDFFileID    string     `json:"final_pdf_file_id,omitempty"`
+	FinalPDFAt        *time.Time `json:"final_pdf_at,omitempty"`
+	FinalPDFVersionID string     `json:"final_pdf_version_id,omitempty"`
+	ReadStatus        string     `json:"read_status"`
+	ReadMessage       string     `json:"read_message,omitempty"`
+	LastReadAt        *time.Time `json:"last_read_at"`
+	CreatedBy         string     `json:"created_by"`
+	CreatedAt         time.Time  `json:"created_at"`
 }
 
 // copyAnswer is one answer's read-back result.
@@ -58,13 +59,13 @@ const (
 type rowScanner interface{ Scan(...any) error }
 
 const copyColumns = `id, set_id, file_id, kind, version_id, version_number, version_at, COALESCE(final_pdf_file_id, ''),
-       final_pdf_at, read_status, read_message, last_read_at, created_by, created_at`
+       final_pdf_at, final_pdf_version_id, read_status, read_message, last_read_at, created_by, created_at`
 
 func scanCopy(r rowScanner) (workingCopy, error) {
 	var c workingCopy
 	var vAt, pdfAt, readAt sql.NullTime
 	if err := r.Scan(&c.ID, &c.SetID, &c.FileID, &c.Kind, &c.VersionID, &c.VersionNumber, &vAt, &c.FinalPDFFileID,
-		&pdfAt, &c.ReadStatus, &c.ReadMessage, &readAt, &c.CreatedBy, &c.CreatedAt); err != nil {
+		&pdfAt, &c.FinalPDFVersionID, &c.ReadStatus, &c.ReadMessage, &readAt, &c.CreatedBy, &c.CreatedAt); err != nil {
 		return workingCopy{}, err
 	}
 	c.VersionAt, c.FinalPDFAt, c.LastReadAt = timePtr(vAt), timePtr(pdfAt), timePtr(readAt)
@@ -238,13 +239,21 @@ func (s *Server) readBackCopy(ctx context.Context, tok, copyID string, force boo
 	if err != nil {
 		return sum, err
 	}
-	if c.VersionID == ver.ID && !force {
-		return sum, tx.Commit() // another delivery read it first
+	if !force && (c.VersionID == ver.ID || (c.VersionNumber > zero && ver.Number > zero && ver.Number < c.VersionNumber)) {
+		return sum, tx.Commit() // another delivery read this or a newer version first
 	}
 	if perr != nil {
+		failMsg := "This version isn't a DOCX Discovery can read."
+		if _, err := tx.ExecContext(ctx, `
+UPDATE response_copy_answers SET result = 'unread', message = $2, updated_at = $3 WHERE copy_id = $1`, c.ID, failMsg, now); err != nil {
+			return sum, err
+		}
 		if _, err := tx.ExecContext(ctx, `
 UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4, read_status = 'failed', read_message = $5,
-       last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, "This version isn't a DOCX Discovery can read.", now); err != nil {
+       final_pdf_file_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_file_id ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
+       final_pdf_at = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_at ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
+       final_pdf_version_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_version_id ELSE '' END WHEN version_id <> $2 THEN '' ELSE final_pdf_version_id END,
+       last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, failMsg, now); err != nil {
 			return sum, err
 		}
 		return sum, tx.Commit()
@@ -274,6 +283,9 @@ UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4
 	for _, q := range set.Questions {
 		a := copyAnswer{QuestionID: q.ID, Number: q.Number}
 		old, had := prev[q.ID]
+		if c.Kind == copySupplemental && !had {
+			continue
+		}
 		text, found := read.Bookmarks[answerBookmark(q.Number)]
 		switch {
 		case !found:
@@ -313,6 +325,9 @@ ON CONFLICT (copy_id, question_id) DO UPDATE SET number = $3, doc_text = $4, res
 	}
 	if _, err := tx.ExecContext(ctx, `
 UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4, read_status = 'read', read_message = $5,
+       final_pdf_file_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_file_id ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
+       final_pdf_at = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_at ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
+       final_pdf_version_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_version_id ELSE '' END WHEN version_id <> $2 THEN '' ELSE final_pdf_version_id END,
        last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, msg, now); err != nil {
 		return sum, err
 	}
@@ -321,19 +336,40 @@ UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4
 }
 
 // applyDocumentEdit saves one changed answer from the document. A firm answer saved
-// after the file version stands, and the edit is reported instead.
+// after the file version stands, and the edit is reported instead. Earlier read-backs
+// of this same working copy do not block a newer version of the document, even if the
+// earlier read-back finished after the newer version was saved.
 func (s *Server) applyDocumentEdit(ctx context.Context, tx *sql.Tx, c workingCopy, q questionRow, text string, ver coreVersion, verAt time.Time, editor string) (string, string, error) {
 	if c.Kind == copySupplemental {
-		return s.applySupplementEdit(ctx, tx, c, q, text)
+		return s.applySupplementEdit(ctx, tx, c, q, text, verAt)
 	}
-	var latest string
+	// Lock the question row (the same lock postFirmAnswer and saveFirmAnswer take) so
+	// reading the latest answer and inserting the next version serialize with manual edits.
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM questions WHERE id = $1 FOR UPDATE`, q.ID); err != nil {
+		return "", "", err
+	}
+	var latest, srcKind, srcFileID string
+	var srcVerNum int
 	var latestAt sql.NullTime
-	err := tx.QueryRowContext(ctx, `SELECT answer_text, created_at FROM firm_answers WHERE question_id = $1 ORDER BY version_number DESC LIMIT 1`, q.ID).Scan(&latest, &latestAt)
+	err := tx.QueryRowContext(ctx, `
+SELECT f.answer_text, f.created_at,
+       COALESCE(s.source, ''), COALESCE(s.file_id, ''), COALESCE(s.file_version_number, 0)
+  FROM firm_answers f
+  LEFT JOIN response_answer_sources s ON s.firm_answer_id = f.id
+ WHERE f.question_id = $1
+ ORDER BY f.version_number DESC LIMIT 1`, q.ID).Scan(&latest, &latestAt, &srcKind, &srcFileID, &srcVerNum)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", "", err
 	}
-	if latestAt.Valid && latestAt.Time.After(verAt) {
-		return readKept, "A firm answer was saved after this version of the document, so the document's edit was not loaded.", nil
+	fromSameDoc := srcKind == "document" && srcFileID == c.FileID
+	if latestAt.Valid {
+		if fromSameDoc {
+			if srcVerNum > zero && ver.Number > zero && srcVerNum > ver.Number {
+				return readKept, "A firm answer was saved after this version of the document, so the document's edit was not loaded.", nil
+			}
+		} else if latestAt.Time.After(verAt) {
+			return readKept, "A firm answer was saved after this version of the document, so the document's edit was not loaded.", nil
+		}
 	}
 	if latestAt.Valid && normalAnswer(latest) == text {
 		return readUnchanged, "", nil
@@ -343,34 +379,52 @@ func (s *Server) applyDocumentEdit(ctx context.Context, tx *sql.Tx, c workingCop
 		return "", "", err
 	}
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO response_answer_sources (firm_answer_id, source, file_id, file_version_id, edited_by, created_at)
-VALUES ($1,'document',$2,$3,$4,$5)`, id, c.FileID, ver.ID, editor, s.now()); err != nil {
+INSERT INTO response_answer_sources (firm_answer_id, source, file_id, file_version_id, file_version_number, edited_by, created_at)
+VALUES ($1,'document',$2,$3,$4,$5,$6)`, id, c.FileID, ver.ID, ver.Number, editor, s.now()); err != nil {
 		return "", "", err
 	}
 	return readSaved, "Saved as a new firm answer, edited in the document.", nil
 }
 
 // applySupplementEdit puts an edit to a supplemental copy into the firm's version of the
-// question's supplement. A question with several supplements is left for review.
-func (s *Server) applySupplementEdit(ctx context.Context, tx *sql.Tx, c workingCopy, q questionRow, text string) (string, string, error) {
-	var ids []string
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM supplements WHERE set_id = $1 AND question_id = $2`, c.SetID, q.ID)
+// question's supplement. A manual edit saved after the file version stands, and a
+// question with several supplements is left for review.
+func (s *Server) applySupplementEdit(ctx context.Context, tx *sql.Tx, c workingCopy, q questionRow, text string, verAt time.Time) (string, string, error) {
+	type supRow struct {
+		id        string
+		firmText  sql.NullString
+		updatedAt sql.NullTime
+	}
+	var sups []supRow
+	rows, err := tx.QueryContext(ctx, `
+SELECT id, firm_text, firm_text_updated_at
+  FROM supplements WHERE set_id = $1 AND question_id = $2 FOR UPDATE`, c.SetID, q.ID)
 	if err != nil {
 		return "", "", err
 	}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var sr supRow
+		if err := rows.Scan(&sr.id, &sr.firmText, &sr.updatedAt); err != nil {
 			rows.Close()
 			return "", "", err
 		}
-		ids = append(ids, id)
+		sups = append(sups, sr)
 	}
 	rows.Close()
-	if len(ids) != one {
+	if err := rows.Err(); err != nil {
+		return "", "", err
+	}
+	if len(sups) != one {
 		return readUnread, "Couldn't read back: this request has more than one supplement. Edit each one on the supplements list.", nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE supplements SET firm_text = $2 WHERE id = $1`, ids[zero], text); err != nil {
+	sr := sups[zero]
+	if sr.updatedAt.Valid && sr.updatedAt.Time.After(verAt) {
+		return readKept, "A firm supplement edit was saved after this version of the document, so the document's edit was not loaded.", nil
+	}
+	if sr.firmText.Valid && normalAnswer(sr.firmText.String) == text {
+		return readUnchanged, "", nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE supplements SET firm_text = $2 WHERE id = $1`, sr.id, text); err != nil {
 		return "", "", err
 	}
 	return readSaved, "Saved as the firm's version of the supplement, edited in the document.", nil

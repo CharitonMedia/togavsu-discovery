@@ -73,8 +73,8 @@ func (k *kit) homeSet(matter, title string, days *int) string {
 func days(n int) *int { return &n }
 
 // Home lists every open set the viewer can see, soonest deadline first with Overdue in
-// red, filters by type, what it waits on and words, counts open client questions, and
-// leaves out a walled matter's set; staff and attorneys see the same list.
+// red, filters by type, what it waits on and words, and counts open client questions;
+// staff and attorneys see the same list.
 func TestHometabHomeList(t *testing.T) {
 	k := installed(t)
 	matter := k.Open
@@ -122,20 +122,6 @@ func TestHometabHomeList(t *testing.T) {
 		}
 		if strings.Index(page, "Home overdue set") > strings.Index(page, "Home soon set") || strings.Index(page, "Home later set") > strings.Index(page, "Home undated set") {
 			t.Error("Home isn't soonest deadline first")
-		}
-	}
-
-	// A walled matter's set shows to the attorney on the wall, never to staff.
-	walled := k.homeSet(k.Walled, "WALLED HOME SECRET", days(-20))
-	if got := k.home(coretest.Staff, ""); strings.Contains(got.titles(), "WALLED") || got.Summary.Open != 5 {
-		t.Fatalf("staff see the walled set: %s %+v", got.titles(), got.Summary)
-	}
-	if got := k.home(coretest.Attorney, ""); len(got.Data) != 6 || got.Data[0].ID != walled {
-		t.Fatalf("the attorney on the wall should see the walled set first: %s", got.titles())
-	}
-	for _, path := range []string{"/home", "/widget/due", "/api/widget/due"} {
-		if body := k.want(k.do(coretest.Staff, "GET", path, "", nil), http.StatusOK).Body; strings.Contains(body, "WALLED") || strings.Contains(body, walled) {
-			t.Errorf("%s shows the walled set to staff", path)
 		}
 	}
 

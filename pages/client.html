@@ -3,7 +3,7 @@
      Send my answers at the end. pages/portal.js adds autosave, uploads and local times;
      without it every form still posts and comes back. */}}
 {{define "client"}}{{template "client-head" .}}
-{{with .Data}}<div class="portal" data-portal>
+{{with .Data}}<div class="portal" data-portal data-portal-user="{{$.Viewer.UserID}}">
 <p class="portal-crumb"><a href="{{.SetsHref}}">All your question lists</a></p>
 {{if .Submitted}}{{template "notice" (dict "Tone" "done" "Title" "Your answers are sent" "Text" "Your lawyer's office has your answers. If something changes, add it to the answer below.")}}
 <p><a class="btn btn-secondary" href="{{.ReceiptHref}}">See and print your receipt</a></p>
@@ -18,9 +18,12 @@
 {{if .Types}}<ul class="portal-types">
 {{range .Types}}<li>{{template "progress" .}}</li>
 {{end}}</ul>{{end}}
-{{if .Todo}}<p class="todo-intro">{{len .Todo}} {{if eq (len .Todo) 1}}question still needs{{else}}questions still need{{end}} an answer:</p>
-{{template "chips" .Todo}}
-{{else if .Requests}}{{if not .Submitted}}<p class="todo-intro">Every question has an answer. Look them over, then send them at the end of the page.</p>{{end}}{{end}}
+{{if or .Todo (and .Requests (not .Submitted))}}
+<p class="todo-intro">{{if .Todo}}{{len .Todo}} {{if eq (len .Todo) 1}}question still needs{{else}}questions still need{{end}} an answer:{{else}}Every question has an answer. Look them over, then send them at the end of the page.{{end}}</p>
+<ul class="chips" data-portal-todo{{if not .Todo}} hidden{{end}}>
+{{range .Strip.Cells}}<li{{if eq .Status "done"}} hidden{{end}}><a class="chip st-{{.Status}}" href="{{.Href}}">Question {{.Number}}<span class="sr">: {{.Word}}</span></a></li>
+{{end}}</ul>
+{{end}}
 </section>
 {{if .Instructions}}<details class="client-help portal-instructions" id="instructions">
 <summary>Read the instructions that came with the questions</summary>
@@ -31,8 +34,8 @@
 {{end}}
 {{if and .Requests (not .Submitted)}}<section class="card portal-send" id="portal-send" aria-labelledby="portal-send-title" tabindex="-1">
 <h2 id="portal-send-title" class="card-title">Send your answers</h2>
-{{if .Todo}}<p>{{len .Todo}} {{if eq (len .Todo) 1}}question still needs{{else}}questions still need{{end}} an answer. You can send now and add more later, or finish them first.</p>
-{{end}}<p>Once you send them, your answers lock and your lawyer's office gets them. You get a receipt to print or keep.</p>
+<p data-portal-send-todo{{if not .Todo}} hidden{{end}}>{{len .Todo}} {{if eq (len .Todo) 1}}question still needs{{else}}questions still need{{end}} an answer. You can send now and add more later, or finish them first.</p>
+<p>Once you send them, your answers lock and your lawyer's office gets them. You get a receipt to print or keep.</p>
 <form method="post" action="{{prefix}}/api/sets/{{.ID}}/submit" class="portal-send-form" data-portal-send>
 {{template "ctx" $.Context}}
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -115,6 +118,7 @@
 <p class="portal-drop-hint muted">On a computer you can also drag files here.</p>
 </div>
 <p class="portal-upload-status" role="status" aria-live="polite" data-portal-upload-status></p>
+<ul class="portal-file-list" data-portal-upload-failures hidden></ul>
 <noscript><p class="muted">Sending documents needs JavaScript turned on in your browser.</p></noscript>
 </div>{{end}}
 </section>{{end}}

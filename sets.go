@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -123,12 +124,22 @@ func (s *Server) createSet(w http.ResponseWriter, r *http.Request, v viewer) {
 	s.done(w, r, http.StatusCreated, setJSON(set))
 }
 
-func (s *Server) createDeadline(ctx context.Context, tok, matterID, title, due, responsible string) (string, error) {
+func (s *Server) createDeadline(ctx context.Context, tok, matterID, title, due, responsible, key string) (string, error) {
 	var out struct {
 		ID string `json:"id"`
 	}
-	body := map[string]any{"matter_id": matterID, "title": title, "due_on": due, "responsible_user_id": responsible}
-	if err := s.call(ctx, http.MethodPost, "/api/v1/deadlines", tok, body, &out); err != nil {
+	body, err := json.Marshal(map[string]string{"matter_id": matterID, "title": title, "due_on": due, "responsible_user_id": responsible})
+	if err != nil {
+		return "", err
+	}
+	resp, err := s.request(ctx, http.MethodPost, "/api/v1/deadlines", tok, map[string]string{
+		"Content-Type": "application/json", "Idempotency-Key": key,
+	}, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", err
 	}
 	return out.ID, nil
@@ -368,13 +379,14 @@ func (s *Server) reviewDone(w http.ResponseWriter, r *http.Request, v viewer) {
 	s.done(w, r, http.StatusOK, out)
 }
 
+// canApproveSet: attorneys, staff and admins approve the same way.
 func (v viewer) canApproveSet() bool {
-	return v.has("attorney") || v.admin()
+	return v.firm()
 }
 
 func (s *Server) attorneyApprove(w http.ResponseWriter, r *http.Request, v viewer) {
 	if !v.canApproveSet() {
-		s.fail(w, r, forbidden("only an attorney or admin may approve"))
+		s.fail(w, r, forbidden("only the firm's attorneys, staff and admins may approve"))
 		return
 	}
 	ctx := r.Context()
@@ -698,18 +710,20 @@ func (s *Server) mergeQuestions(w http.ResponseWriter, r *http.Request, v viewer
 	}
 	defer tx.Rollback()
 	type qrow struct {
-		id, number, exact, plain, itemType, answerType, hint, clientAns, ansState string
-		sort                                                                      int
-		sub, flags                                                                []byte
+		id, number, exact, itemType, answerType, hint, clientAns, ansState string
+		notApplicableReason                                                string
+		sort                                                               int
+		sub, flags                                                         []byte
 	}
 	var rows []qrow
 	for _, qid := range in.QuestionIDs {
 		var q qrow
 		err := tx.QueryRowContext(ctx, `
-SELECT id, number, sort_order, item_type, exact_text, plain_text, sub_parts, objection_flags, answer_type, validation_hint,
-       client_answer, answer_state
+SELECT id, number, sort_order, item_type, exact_text, sub_parts, objection_flags, answer_type, validation_hint,
+       client_answer, answer_state, COALESCE(not_applicable_reason, '')
   FROM questions WHERE id = $1 AND set_id = $2 FOR UPDATE`, qid, setID).Scan(
-			&q.id, &q.number, &q.sort, &q.itemType, &q.exact, &q.plain, &q.sub, &q.flags, &q.answerType, &q.hint, &q.clientAns, &q.ansState)
+			&q.id, &q.number, &q.sort, &q.itemType, &q.exact, &q.sub, &q.flags, &q.answerType, &q.hint,
+			&q.clientAns, &q.ansState, &q.notApplicableReason)
 		if err == sql.ErrNoRows {
 			s.fail(w, r, notFound())
 			return
@@ -727,7 +741,10 @@ SELECT id, number, sort_order, item_type, exact_text, plain_text, sub_parts, obj
 	state := "draft"
 	for _, q := range rows {
 		texts = append(texts, q.exact)
-		if strings.TrimSpace(q.clientAns) != "" {
+		// A reason applies to this source request, not the whole merged request.
+		if q.notApplicableReason != "" {
+			answers = append(answers, "Not applicable: "+q.notApplicableReason)
+		} else if strings.TrimSpace(q.clientAns) != "" {
 			answers = append(answers, q.clientAns)
 		}
 		if q.ansState == "locked" {
@@ -752,7 +769,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staff',$14,$14)`,
 		s.fail(w, r, err)
 		return
 	}
-	// Re-point history, firm answers, privilege and supplements before deleting rows.
+	// Re-point history, firm answers, privilege, supplements and client Q&A before deleting rows.
 	// Bump version_number by a per-source offset first so UNIQUE (question_id, version_number)
 	// does not collide while rows from several questions land on newID.
 	for i, q := range rows {
@@ -770,6 +787,18 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staff',$14,$14)`,
 			return
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE supplements SET question_id = $2 WHERE question_id = $1`, q.id, newID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE client_questions SET question_id = $2 WHERE question_id = $1`, q.id, newID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO request_files (question_id, file_id, matter_id, attached_by, attached_at)
+SELECT $2, file_id, matter_id, attached_by, attached_at
+  FROM request_files WHERE question_id = $1
+ON CONFLICT (question_id, file_id) DO NOTHING`, q.id, newID); err != nil {
 			s.fail(w, r, err)
 			return
 		}

@@ -250,6 +250,65 @@ func TestMatterbarDeadlinesWithoutCertificate(t *testing.T) {
 	if !strings.HasPrefix(cl.Title, "Client answers due") || cl.MatterID != w.Matter {
 		t.Fatalf("client deadline: %+v", cl)
 	}
+	// Before the deadline migration, a set without a certificate could have a
+	// firm deadline, but neither a basis date nor a client deadline row.
+	if _, err := k.ModuleDB("discovery").Exec(`DELETE FROM set_deadlines WHERE set_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	firmDue := d.Firm.Due
+	clientOverride := iso(received.AddDate(0, 0, 21))
+	db := k.ModuleDB("discovery")
+	before := k.matterDeadlineCount(w.Matter)
+	if _, err := db.Exec(`ALTER TABLE set_deadlines ADD CONSTRAINT test_refuse_client_deadline CHECK (client_deadline_id IS NULL) NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": clientOverride}), http.StatusBadGateway)
+	if _, err := db.Exec(`ALTER TABLE set_deadlines DROP CONSTRAINT test_refuse_client_deadline`); err != nil {
+		t.Fatal(err)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": clientOverride}), http.StatusOK)
+	if added := k.matterDeadlineCount(w.Matter) - before; added != 1 {
+		t.Fatalf("legacy override retry created %d client deadlines, want 1", added)
+	}
+	d = k.deadlines(coretest.Staff, w.Matter, id)
+	if d.Firm.Due != firmDue || d.Firm.Calculated != "" || k.coreDue(d.Firm.Deadline) != firmDue ||
+		d.Client.Due != clientOverride || d.Client.Deadline == "" || k.coreDue(d.Client.Deadline) != clientOverride {
+		t.Fatalf("client override without a basis date: %+v", d)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": ""}), http.StatusOK)
+	d = k.deadlines(coretest.Staff, w.Matter, id)
+	if d.Client.Due != iso(received.AddDate(0, 0, 25)) || k.coreDue(d.Client.Deadline) != d.Client.Due {
+		t.Fatalf("cleared client override without a basis date: %+v", d)
+	}
+	firmOverride := iso(received.AddDate(0, 0, 40))
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "firm", "due_on": firmOverride}), http.StatusOK)
+	d = k.deadlines(coretest.Staff, w.Matter, id)
+	if d.Firm.Due != firmOverride || k.coreDue(d.Firm.Deadline) != firmOverride {
+		t.Fatalf("firm override without a basis date: %+v", d)
+	}
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "firm", "due_on": ""}), http.StatusOK)
+	d = k.deadlines(coretest.Staff, w.Matter, id)
+	if d.Firm.Due != firmDue || d.Firm.Overridden || k.coreDue(d.Firm.Deadline) != firmDue ||
+		d.Client.Due != iso(received.AddDate(0, 0, 25)) || k.coreDue(d.Client.Deadline) != d.Client.Due {
+		t.Fatalf("cleared firm override did not restore the legacy date: %+v", d)
+	}
+	if _, err := db.Exec(`DELETE FROM set_deadlines WHERE set_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE sets SET response_deadline = NULL WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	rejected := k.want(k.do(coretest.Staff, "POST", "/api/sets/"+id+"/deadlines/override", w.Matter,
+		map[string]any{"which": "client", "due_on": clientOverride}), http.StatusUnprocessableEntity)
+	if !strings.Contains(rejected.Body, "set a firm response deadline") ||
+		k.modQuery(`SELECT COUNT(*) FROM set_deadlines WHERE set_id = $1`, id) != 0 {
+		t.Fatalf("dateless set should refuse the override before writing: %s", rejected.Body)
+	}
 	// Answers received have no deadlines to change.
 	afid, _ := k.publishMD(coretest.Attorney, w.Matter, "answers.pdf", k.fixture("answers-1.md"))
 	ans := str(k.startSet(coretest.Staff, w.Matter, afid, "answers_received")["id"])

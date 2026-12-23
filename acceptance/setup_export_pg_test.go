@@ -46,3 +46,56 @@ func TestSetupResponseExportLayouts(t *testing.T) {
 		t.Errorf("firm template export:\n%s", firm)
 	}
 }
+
+// Serving a production uses the firm's uploaded privilege_log DOCX template when present,
+// filling the caption, production title and privilege entries.
+func TestSetupPrivilegeLogTemplateOnServeProduction(t *testing.T) {
+	k := installed(t)
+	w := k.world()
+
+	k.loadTemplate("privilege_log", "Privilege Log.docx", templateDOCX(t,
+		"{{caption}}",
+		"EXAMPLE LAW LLC PRIVILEGE LOG",
+		"Production: {{title}}",
+		"{{body}}",
+		"{{signature_block}}",
+	))
+	if !done(k.setupLines(coretest.Staff)["template_privilege_log"]) {
+		t.Fatal("privilege_log line isn't Done after upload")
+	}
+
+	f1 := k.file(coretest.Attorney, w.Matter, "records.pdf", minimalPDF(), nil)
+	k.want(k.do(coretest.Admin, "POST", "/api/matters/"+w.Matter+"/producibility/bulk", w.Matter, map[string]any{
+		"file_ids": []string{f1}, "status": "discoverable",
+	}), http.StatusOK)
+	k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/privilege-log", w.Matter, map[string]any{
+		"description": "Email with counsel about strategy", "basis": "attorney-client",
+	}), http.StatusCreated)
+
+	var prod map[string]any
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/matters/"+w.Matter+"/productions", w.Matter, map[string]any{
+		"name": "First Production", "file_ids": []string{f1},
+	}), http.StatusCreated), &prod)
+	pid := str(prod["id"])
+
+	var served map[string]any
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/matters/"+w.Matter+"/productions/"+pid+"/serve", w.Matter, nil), http.StatusOK), &served)
+	logID := str(served["privilege_log_file_id"])
+	if logID == "" {
+		t.Fatalf("privilege_log_file_id missing: %v", served)
+	}
+	raw := k.downloadFile(coretest.Staff, logID)
+	if !strings.HasPrefix(raw, "PK") {
+		t.Fatalf("served privilege log is not a DOCX: %q", raw[:min(40, len(raw))])
+	}
+	text := docxLines(t, raw)
+	for _, want := range []string{"AVERY SAMPLE,", "EXAMPLE LAW LLC PRIVILEGE LOG", "Production: First Production",
+		"Email with counsel about strategy", "Basis: attorney-client."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("served privilege log missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "{{") {
+		t.Errorf("served privilege log has an unfilled merge field:\n%s", text)
+	}
+}

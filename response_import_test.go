@@ -73,6 +73,40 @@ func TestImportMatchesByNumberAndHighlights(t *testing.T) {
 	if strings.Join(extra.NotInDocument, ",") != "3" || strings.Join(extra.NotInSet, ",") != "9" {
 		t.Errorf("extra %+v", extra)
 	}
+
+	// An inline subject-to clause strips only the introductory clause and keeps the answer.
+	inlineDoc := strings.Join([]string{
+		"INTERROGATORY NO. 1: State your full name.",
+		"ANSWER: Subject to and without waiving the foregoing objection, Petitioner states: Avery Q. Sample.",
+		"QUESTION 2:",
+		"List every address where you lived since 2020.",
+		"Subject to and without waiving the foregoing objection, Petitioner states: 99 Main St.",
+		"Second line.",
+	}, "\n")
+	inlineMatches, _ := matchImport(importSet, inlineDoc, nil, onFileClient)
+	inlineBy := map[string]importMatch{}
+	for _, m := range inlineMatches {
+		inlineBy[m.Number] = m
+	}
+	if got := inlineBy["1"].Imported; got != "Avery Q. Sample." {
+		t.Errorf("inline marked subject-to = %q, want %q", got, "Avery Q. Sample.")
+	}
+	if got := inlineBy["2"].Imported; got != "99 Main St.\nSecond line." {
+		t.Errorf("inline unmarked subject-to = %q, want %q", got, "99 Main St.\nSecond line.")
+	}
+
+	// OBJECTION: followed by an unlabelled subject-to clause ends objection mode.
+	objDoc := strings.Join([]string{
+		"INTERROGATORY NO. 1: State your full name.",
+		"OBJECTION: Overly broad.",
+		"Subject to and without waiving the foregoing objection, Petitioner states:",
+		"Avery Sample.",
+		"Information responsive to this interrogatory is withheld under a claim of privilege; see Exhibit 1, Privilege Log.",
+	}, "\n")
+	objMatches, _ := matchImport(importSet, objDoc, nil, onFileClient)
+	if len(objMatches) != 1 || objMatches[0].Imported != "Avery Sample." {
+		t.Errorf("unlabelled subject-to after OBJECTION: = %+v", objMatches)
+	}
 }
 
 // Discovery's own export layout has no ANSWER: label: the answer is what follows the
@@ -203,7 +237,7 @@ func checkResponsePage(t *testing.T, key string, pd pageData) {
 // The response files follow the writing rules, comments included.
 func TestResponseCopyRules(t *testing.T) {
 	for _, f := range []string{"pages/response_page.html", "pages/response.css", "pages/response.js", "response.go", "response_docx.go",
-		"response_import.go", "response_readback.go", "response_diff.go", "response_marks.go", "routes_response.go",
+		"response_import.go", "response_readback.go", "response_diff.go", "routes_response.go",
 		"package/migrations/0011_response_working_copy.sql"} {
 		checkFileCopy(t, f)
 	}

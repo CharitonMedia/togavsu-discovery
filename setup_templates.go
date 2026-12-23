@@ -237,6 +237,28 @@ func (s *Server) loadTemplate(ctx context.Context, tok, kind string) (templateBo
 	return templateBody{Kind: kind, Text: string(b)}, nil
 }
 
+// hasField reports whether the template uses the named merge field.
+func (t templateBody) hasField(name string) bool {
+	if t.DOCX != nil {
+		fields, err := docxFields(t.DOCX)
+		if err != nil {
+			return false
+		}
+		for _, f := range fields {
+			if f == name {
+				return true
+			}
+		}
+		return false
+	}
+	for _, m := range mergeFieldRE.FindAllStringSubmatch(t.Text, -one) {
+		if m[one] == name {
+			return true
+		}
+	}
+	return false
+}
+
 // render fills the template. values are the merge fields; blocks are fields drawn as
 // Word markup on a line by themselves (the caption); extra paragraphs go at the end.
 // It returns the DOCX and its text.
