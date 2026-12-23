@@ -15,6 +15,7 @@ type route struct {
 	Path    string
 	Op      string   // operationId: unique, stable, and the name an agent's tool is built from
 	Query   []string // query parameters the endpoint reads
+	Headers []string // optional request headers the endpoint reads, such as Idempotency-Key
 	In      any      // the body's Go type: its json fields are the body's fields
 	Require []string // body fields the endpoint refuses to run without
 	Upload  bool     // the body is a file: multipart "file" field, or the raw bytes
@@ -175,6 +176,9 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, q := range rt.Query {
 			params = append(params, map[string]any{"name": q, "in": "query", "required": false, "schema": map[string]string{"type": "string"}})
+		}
+		for _, h := range rt.Headers {
+			params = append(params, map[string]any{"name": h, "in": "header", "required": false, "schema": map[string]string{"type": "string"}})
 		}
 		op := map[string]any{
 			"operationId": rt.Op,

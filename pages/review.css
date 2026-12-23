@@ -5,6 +5,8 @@
 
 .page-body:has(.review) { max-width: 92rem; }
 .review > * + * { margin-top: var(--space-4); }
+.review-for { margin: 0; font-weight: 650; max-width: var(--measure); }
+.review-for-text { font-weight: 400; color: var(--ink-2); }
 .review-status { padding: var(--space-4) var(--space-5); }
 .review-status-title { font-size: var(--text-small); color: var(--muted); font-weight: 600; margin: 0 0 var(--space-1); }
 .review-stage { margin: 0; font-weight: 600; max-width: var(--measure); }
