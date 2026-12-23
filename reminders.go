@@ -50,6 +50,9 @@ const (
 var (
 	// reminderTickMinutes is how often the module looks for reminders that are due.
 	reminderTickMinutes = (one << 6) - (one << 2) // 60
+	// reminderClaimStale is how long a sending claim may sit before a later check
+	// treats it as abandoned (for example after a crash) and recovers it.
+	reminderClaimStale = time.Duration((one<<4)-one) * time.Minute // 15m
 	// fallbackReminderDays is the reminder_days_before default, used when the setting
 	// can't be read.
 	fallbackReminderDays = []int{(one << 3) - one, one + one + one, one} // 7, 3, 1
@@ -243,9 +246,23 @@ type reminderSent struct {
 	Text       channelResult `json:"text"`
 }
 
-// runReminders sends every reminder due today in the firm's time zone.
+// runReminders sends every reminder due today in the firm's time zone, as the module.
 func (s *Server) runReminders(ctx context.Context) (reminderRun, error) {
+	return s.runRemindersFor(ctx, "")
+}
+
+// runRemindersFor sends every reminder due today. When viewerTok is non-empty (a manual
+// run from a firm user), only sets and deadline waivers on matters the viewer can see
+// are checked and returned.
+func (s *Server) runRemindersFor(ctx context.Context, viewerTok string) (reminderRun, error) {
 	run := reminderRun{Sent: []reminderSent{}}
+	var visible map[string]coreMatter
+	if viewerTok != "" {
+		var err error
+		if visible, err = s.visibleMatters(ctx, viewerTok); err != nil {
+			return run, err
+		}
+	}
 	conn, err := s.c.DB.Conn(ctx)
 	if err != nil {
 		return run, err
@@ -264,18 +281,18 @@ func (s *Server) runReminders(ctx context.Context) (reminderRun, error) {
 
 	// Deadlines of deleted sets that the core didn't mark waived at the time go again
 	// first, whatever the reminder settings say.
-	if run.WaiversWaiting, err = s.waiveOutstanding(ctx, "", ""); err != nil {
+	if run.WaiversWaiting, err = s.waiveOutstandingVisible(ctx, viewerTok, "", visible); err != nil {
 		s.logf("discovery: deadline waivers: %v", err)
 	}
 
 	rs := s.reminderSettingsNow(ctx)
-	today := dateIn(s.now(), s.firmLocation(ctx, ""))
+	today := dateIn(s.now(), s.firmLocation(ctx, viewerTok))
 	run.Today = dateText(today)
 	if len(rs.Days) == zero || (!rs.Email && !rs.Text) {
 		return run, nil
 	}
 	rows, err := s.c.DB.QueryContext(ctx, `
-SELECT s.id FROM sets s JOIN set_deadlines d ON d.set_id = s.id
+SELECT s.id, s.matter_id FROM sets s JOIN set_deadlines d ON d.set_id = s.id
  WHERE s.direction = 'requests_received' AND s.shared_at IS NOT NULL AND s.submitted_at IS NULL
    AND s.status IN ('shared', 'in_progress') AND NOT s.reminders_off
    AND d.client_due_date IS NOT NULL AND d.client_due_date >= $1::date
@@ -285,10 +302,15 @@ SELECT s.id FROM sets s JOIN set_deadlines d ON d.set_id = s.id
 	}
 	var ids []string
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, matterID string
+		if err := rows.Scan(&id, &matterID); err != nil {
 			rows.Close()
 			return run, err
+		}
+		if visible != nil {
+			if _, ok := visible[matterID]; !ok {
+				continue
+			}
 		}
 		ids = append(ids, id)
 	}
@@ -335,10 +357,10 @@ func (s *Server) reminderPlanFor(ctx context.Context, set setRow, rs reminderSet
 	if set.SharedAt.Valid {
 		p.Shared = dateIn(set.SharedAt.Time, loc)
 	}
-	// A day counts as sent once no channel waits on a retry.
+	// A day counts as sent once no channel waits on a retry or an unfinished send.
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT remind_on FROM set_reminders
- WHERE set_id = $1 AND email_status <> 'failed' AND text_status <> 'failed'`, set.ID)
+ WHERE set_id = $1 AND email_status NOT IN ('failed', 'sending') AND text_status NOT IN ('failed', 'sending')`, set.ID)
 	if err != nil {
 		return p, err
 	}
@@ -560,13 +582,17 @@ ON CONFLICT (set_id, remind_on) DO NOTHING`, setID, day, mark.DaysBefore, dateTe
 		}
 		return c, tx.Commit()
 	}
+	var claimedAt time.Time
 	if err := tx.QueryRowContext(ctx, `
-SELECT email_status, email_message, text_status, text_message FROM set_reminders
+SELECT email_status, email_message, text_status, text_message, sent_at FROM set_reminders
  WHERE set_id = $1 AND remind_on = $2::date FOR UPDATE`, setID, day).Scan(
-		&c.PrevEmail.Status, &c.PrevEmail.Message, &c.PrevText.Status, &c.PrevText.Message); err != nil {
+		&c.PrevEmail.Status, &c.PrevEmail.Message, &c.PrevText.Status, &c.PrevText.Message, &claimedAt); err != nil {
 		return c, err
 	}
-	c.Email, c.Text = c.PrevEmail.Status == chFailed, c.PrevText.Status == chFailed
+	now := s.now()
+	stale := !now.Before(claimedAt.Add(reminderClaimStale))
+	c.Email = c.PrevEmail.Status == chFailed || (c.PrevEmail.Status == chSending && stale)
+	c.Text = c.PrevText.Status == chFailed || (c.PrevText.Status == chSending && stale)
 	if !c.Email && !c.Text {
 		return c, tx.Commit()
 	}
@@ -576,8 +602,9 @@ UPDATE set_reminders
    SET email_status = CASE WHEN $3::boolean THEN 'sending' ELSE email_status END,
        text_status = CASE WHEN $4::boolean THEN 'sending' ELSE text_status END,
        items = CASE WHEN $5::boolean THEN items ELSE $6::jsonb END,
-       due_on = CASE WHEN $5::boolean THEN due_on ELSE $7::date END
- WHERE set_id = $1 AND remind_on = $2::date`, setID, day, c.Email, c.Text, reached, string(items), dateText(due)); err != nil {
+       due_on = CASE WHEN $5::boolean THEN due_on ELSE $7::date END,
+       sent_at = $8
+ WHERE set_id = $1 AND remind_on = $2::date`, setID, day, c.Email, c.Text, reached, string(items), dateText(due), now); err != nil {
 		return c, err
 	}
 	return c, tx.Commit()

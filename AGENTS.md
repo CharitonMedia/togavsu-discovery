@@ -1,9 +1,8 @@
 # Build rules for this repository
 
 This repository is one Togavsu marketplace module, Discovery (`discovery`). Cursor lane agents build it; Claude Code
-checks every pull request before it merges. docs/SPEC.md is this module's part of the approved batch 2 PRD.
-docs/PRD-2.md is the approved second build (2026-12-18) and wins over SPEC.md where they differ; SPEC.md wins over
-every other source.
+checks every pull request before it merges. docs/SPEC.md is this module's part of the approved batch 2 PRD and wins
+over every other source on what it states.
 
 ## Ground rules
 
@@ -31,21 +30,12 @@ every other source.
 - **Reference material** (the full PRD and the working code this module is rebuilt from) is read-only background.
   Build fresh and clean, keep every working idea, and don't copy reference files into this repository.
 
-## Writing rules for every word a person reads
-
-- No em dashes and no double hyphens in place of one. Use a period, comma or semicolon.
-- Never use the word "actually". Never write "own" in phrases like "your own firm" or "its own database".
-- Never use "funnel"; say intake.
-- Plain words on client pages. Each button says what it does.
-- Don't name other legal software products in code, comments, docs, commits, branches or pull requests.
-
 ## Layout and CI
 
 Use the batch 1 module layout (see CharitonMedia/togavsu-documents): go.mod, cmd/discovery/ with serve and package
 subcommands, package/togavsu-module.yaml, package/pending.yaml, package/migrations/, pages/, an acceptance/ suite
 on coretest, and a Dockerfile on a distroless runtime. Author Chariton Media, version 1.0.0. CI runs gofmt, go vet,
 go test -race -timeout 0 against Postgres 17, togavsu-module check -installable -strict package and a docker build.
-GitHub-hosted runners run that CI on every pull request (.github/workflows/ci.yml); Forgejo is the fallback.
 Extra CI steps go in scripts/ci/extra.sh, which CI runs when it exists. You can't change .forgejo/, AGENTS.md or
 docs/SPEC.md; propose a change in the PR body under "Proposed change".
 

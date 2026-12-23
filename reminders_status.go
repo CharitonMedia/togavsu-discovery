@@ -172,10 +172,10 @@ func (s *Server) setSetReminders(w http.ResponseWriter, r *http.Request, v viewe
 	s.done(w, r, http.StatusOK, st)
 }
 
-// runRemindersNow runs the reminder check now, the same one that runs every hour. A
+// runRemindersNow runs the reminder check now for matters the viewer can see. A
 // reminder already sent for today never goes again.
 func (s *Server) runRemindersNow(w http.ResponseWriter, r *http.Request, v viewer) {
-	run, err := s.runReminders(r.Context())
+	run, err := s.runRemindersFor(r.Context(), v.Token)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -252,7 +252,7 @@ func (s *Server) reminderPanelFor(ctx context.Context, set setRow, tok string) *
 		p.Toggle.Label, p.Toggle.Fields["reminders_off"] = "Turn reminders back on", "false"
 		p.OffLine = "No reminders go for this set until someone turns them back on."
 		if st.TurnedOffBy != "" && st.TurnedOffAt != nil {
-			names := s.namesForIDs(ctx, tok, []string{st.TurnedOffBy})
+			names := s.setupUserNames(ctx, tok, []string{st.TurnedOffBy})
 			p.OffLine = "Turned off by " + strings.Join(names, ", ") + " on " + st.TurnedOffAt.In(loc).Format("Jan 2, 2006 at 3:04 PM") + ". " + p.OffLine
 		}
 	}

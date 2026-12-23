@@ -368,9 +368,15 @@ VALUES ($1, $2, $3, $4, $5) ON CONFLICT (deadline_id) DO NOTHING`, id.String, se
 // the core takes, or whose deadline the core no longer has, leaves the table; one that
 // fails stays with its error for the next hourly check. It returns how many still wait.
 func (s *Server) waiveOutstanding(ctx context.Context, tok, setID string) (int, error) {
-	q, args := `SELECT deadline_id FROM deadline_waivers ORDER BY requested_at, deadline_id`, []any{}
+	return s.waiveOutstandingVisible(ctx, tok, setID, nil)
+}
+
+// waiveOutstandingVisible scopes waiveOutstanding to matters in visible when visible is
+// non-nil, so a viewer-triggered check touches only matters the viewer can see.
+func (s *Server) waiveOutstandingVisible(ctx context.Context, tok, setID string, visible map[string]coreMatter) (int, error) {
+	q, args := `SELECT deadline_id, matter_id FROM deadline_waivers ORDER BY requested_at, deadline_id`, []any{}
 	if setID != "" {
-		q, args = `SELECT deadline_id FROM deadline_waivers WHERE set_id = $1 ORDER BY requested_at, deadline_id`, []any{setID}
+		q, args = `SELECT deadline_id, matter_id FROM deadline_waivers WHERE set_id = $1 ORDER BY requested_at, deadline_id`, []any{setID}
 	}
 	rows, err := s.c.DB.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -378,10 +384,15 @@ func (s *Server) waiveOutstanding(ctx context.Context, tok, setID string) (int, 
 	}
 	var ids []string
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, matterID string
+		if err := rows.Scan(&id, &matterID); err != nil {
 			rows.Close()
 			return zero, err
+		}
+		if visible != nil {
+			if _, ok := visible[matterID]; !ok {
+				continue
+			}
 		}
 		ids = append(ids, id)
 	}
