@@ -3,10 +3,14 @@ package discovery
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"io"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/CharitonMedia/togavsu-discovery/internal/modkit"
 )
 
 // testDOCX is a firm template made of raw paragraphs, with a header part, as a word
@@ -247,5 +251,182 @@ func TestJoinAndCountWords(t *testing.T) {
 	}
 	if countWords(1, "attorney", "attorneys") != "1 attorney" || countWords(3, "attorney", "attorneys") != "3 attorneys" {
 		t.Error("countWords")
+	}
+}
+
+// Supplemental exports falling back to a firm responses DOCX without {{heading}} prepend
+// a supplemental header so the document is never mislabeled as the original response.
+func TestSupplementalDOCXFallbackHeading(t *testing.T) {
+	db := openEventDB(t)
+	suf := modkit.RandomHex()[:8]
+	userID := "u-" + suf
+	matterID := "m-" + suf
+	fileID := "f-" + suf
+	setID := "s-" + suf
+	qID := "q-" + suf
+	supID := "sp-" + suf
+	now := time.Date(2026, time.December, 19, 12, 0, 0, 0, time.UTC)
+
+	if _, err := db.Exec(`INSERT INTO core.users (id) VALUES ($1)`, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO core.matters (id) VALUES ($1)`, matterID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO core.files (id) VALUES ($1)`, fileID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO sets (id, matter_id, source_file_id, direction, set_type, status, title, created_by, created_at, updated_at)
+VALUES ($1,$2,$3,'requests_received','interrogatories','served','First Interrogatories',$4,$5,$5)`, setID, matterID, fileID, userID, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO questions (id, set_id, number, sort_order, item_type, exact_text, created_at, updated_at)
+VALUES ($1,$2,'1',1,'interrogatory','State every witness.',$3,$3)`, qID, setID, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO supplements (id, set_id, question_id, answer_text, created_by, created_at)
+VALUES ($1,$2,$3,'Additional witness: Pat Example.',$4,$5)`, supID, setID, qID, userID, now); err != nil {
+		t.Fatal(err)
+	}
+
+	set := setRow{
+		ID:       setID,
+		MatterID: matterID,
+		Title:    "First Interrogatories",
+		SetType:  "interrogatories",
+		Questions: []questionRow{{
+			ID:        qID,
+			Number:    "1",
+			ExactText: "State every witness.",
+		}},
+	}
+	m := coreMatter{ID: matterID, Name: "Sample v. Placeholder", CaseNumber: "2026-0001", Court: "Circuit Court"}
+
+	build := func(t *testing.T, fn func(kind string) (string, error)) string {
+		t.Helper()
+		s := &Server{c: Config{
+			DB:           db,
+			Now:          func() time.Time { return now },
+			TemplateText: fn,
+		}}
+		out, err := s.buildResponseDOCX(context.Background(), "", set, m, "Petitioner", true, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return docxPlainText(out)
+	}
+
+	// 1. Responses DOCX with a literal heading (no {{heading}}): supplemental safeguard fires.
+	respNoHeading := testDOCX(t, "",
+		para(run("{{caption}}")),
+		para(run("Answers and Responses")),
+		para(run("{{body}}")),
+	)
+	got := build(t, func(kind string) (string, error) {
+		if kind == "response" {
+			return string(respNoHeading), nil
+		}
+		return "", nil
+	})
+	if !strings.Contains(got, "SUPPLEMENTAL ANSWERS AND RESPONSES") || !strings.Contains(got, "Additional witness: Pat Example.") {
+		t.Fatalf("DOCX fallback without {{heading}} not marked supplemental:\n%s", got)
+	}
+
+	// 2. Responses DOCX with {{heading}} split across runs: uses the heading field without duplicating.
+	respWithHeading := testDOCX(t, "",
+		para(run("{{caption}}")),
+		para(run("{{head"), run("ing}}")),
+		para(run("{{body}}")),
+	)
+	got = build(t, func(kind string) (string, error) {
+		if kind == "response" {
+			return string(respWithHeading), nil
+		}
+		return "", nil
+	})
+	if !strings.Contains(got, "Supplemental Answers and Responses") || strings.Contains(got, "SUPPLEMENTAL ANSWERS AND RESPONSES") {
+		t.Fatalf("DOCX fallback with {{heading}} should fill heading once:\n%s", got)
+	}
+
+	// 3. Dedicated supplemental DOCX with its own title: no extra banner prepended.
+	supDOCX := testDOCX(t, "",
+		para(run("{{caption}}")),
+		para(run("FIRM SUPPLEMENTAL RESPONSES")),
+		para(run("{{body}}")),
+	)
+	got = build(t, func(kind string) (string, error) {
+		if kind == "supplemental" {
+			return string(supDOCX), nil
+		}
+		return "", nil
+	})
+	if !strings.Contains(got, "FIRM SUPPLEMENTAL RESPONSES") || strings.Contains(got, "SUPPLEMENTAL ANSWERS AND RESPONSES") {
+		t.Fatalf("dedicated supplemental DOCX:\n%s", got)
+	}
+}
+
+// buildServedPrivilegeLog uses an uploaded privilege_log DOCX template when present,
+// and falls back to plain privilege-log.txt when no template is loaded.
+func TestBuildServedPrivilegeLogTemplateAndFallback(t *testing.T) {
+	db := openEventDB(t)
+	suf := modkit.RandomHex()[:8]
+	userID := "u-" + suf
+	matterID := "m-" + suf
+	now := time.Date(2026, time.December, 19, 12, 0, 0, 0, time.UTC)
+
+	if _, err := db.Exec(`INSERT INTO core.users (id) VALUES ($1)`, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO core.matters (id) VALUES ($1)`, matterID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO privilege_entries (id, matter_id, description, basis, exhibit_number, created_by, created_at, updated_at)
+VALUES ($1,$2,'Notes from counsel call','attorney-client','D',$3,$4,$4)`, "pe-"+suf, matterID, userID, now); err != nil {
+		t.Fatal(err)
+	}
+
+	m := coreMatter{ID: matterID, Name: "Sample v. Placeholder", CaseNumber: "2026-0001", Court: "Circuit Court"}
+
+	// Without a privilege_log template: falls back to plain privilege-log.txt.
+	sPlain := &Server{c: Config{DB: db, Now: func() time.Time { return now }}}
+	name, media, data, err := sPlain.buildServedPrivilegeLog(context.Background(), "", m, "First Production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "privilege-log.txt" || media != "text/plain" || !strings.Contains(string(data), "Notes from counsel call") {
+		t.Fatalf("plain fallback: %q %q %q", name, media, string(data))
+	}
+
+	// With a privilege_log DOCX template: fills and outputs privilege-log.docx.
+	privDOCX := testDOCX(t, "",
+		para(run("{{caption}}")),
+		para(run("FIRM PRIVILEGE LOG: {{title}}")),
+		para(run("{{body}}")),
+	)
+	sTmpl := &Server{c: Config{
+		DB:  db,
+		Now: func() time.Time { return now },
+		TemplateText: func(kind string) (string, error) {
+			if kind == "privilege_log" {
+				return string(privDOCX), nil
+			}
+			return "", nil
+		},
+	}}
+	name, media, data, err = sTmpl.buildServedPrivilegeLog(context.Background(), "", m, "First Production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "privilege-log.docx" || media != docxMedia || !isZip(data) {
+		t.Fatalf("templated log metadata: %q %q zip=%v", name, media, isZip(data))
+	}
+	text := docxPlainText(data)
+	for _, want := range []string{"FIRM PRIVILEGE LOG: First Production", "Exhibit D: Notes from counsel call Basis: attorney-client."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("templated privilege log missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "{{") {
+		t.Errorf("templated privilege log has unfilled field:\n%s", text)
 	}
 }

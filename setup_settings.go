@@ -222,8 +222,8 @@ func notifyIDs(value string) []string {
 	return out
 }
 
-// userNames names user ids through the core's user directory, falling back to the id.
-func (s *Server) userNames(ctx context.Context, tok string, ids []string) []string {
+// setupUserNames names user ids through the core's user directory, falling back to the id.
+func (s *Server) setupUserNames(ctx context.Context, tok string, ids []string) []string {
 	if len(ids) == zero {
 		return nil
 	}

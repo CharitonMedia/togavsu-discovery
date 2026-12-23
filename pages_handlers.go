@@ -23,6 +23,14 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, v viewer, name str
 		}
 		pd.Nav = s.nav(v, ctxTok, matterID, head.Nav)
 	}
+	// A page in layoutScreens draws its panels in the viewer's arrangement (layouts.go).
+	sc, err := s.screenFor(r, name, pd)
+	if err != nil {
+		s.logf("discovery: page %s: %v", name, err)
+		http.Error(w, "the page could not be drawn", http.StatusInternalServerError)
+		return
+	}
+	pd.Screen = sc
 	s.render(w, http.StatusOK, name, pd)
 }
 

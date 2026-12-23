@@ -54,7 +54,7 @@ SELECT file_id FROM templates WHERE kind = 'response' AND active ORDER BY update
 		Questions: []questionRow{{
 			Number: "1", ExactText: "State your name.", ClientAnswer: "Avery Sample",
 		}},
-	}, coreMatter{Name: "Sample v. Placeholder", CaseNumber: "2026-0001", Court: "Testcounty"}, "Petitioner", false)
+	}, coreMatter{Name: "Sample v. Placeholder", CaseNumber: "2026-0001", Court: "Testcounty"}, "Petitioner", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

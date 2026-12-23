@@ -49,7 +49,15 @@ func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer,
 			return
 		}
 	}
-	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental)
+	noObjections := false
+	if !supplemental {
+		noObjections, err = s.noObjections(ctx, set.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental, noObjections)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -58,7 +66,7 @@ func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer,
 	if supplemental {
 		name = set.Title + "-supplemental-answers.docx"
 	}
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, name, docxMedia, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, name, docxMedia, body, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -85,7 +93,7 @@ func partyRoleFromPosition(cp string) string {
 var errNoSupplements = &inputError{Status: http.StatusConflict, Code: "no_supplements",
 	Msg: "This set has no client supplements to export."}
 
-func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental bool) ([]byte, error) {
+func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental, noObjections bool) ([]byte, error) {
 	var bodyParts, exhibit []string
 	if supplemental {
 		sups, err := s.loadSupplements(ctx, set.ID, true)
@@ -131,8 +139,11 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			ans := s.latestFirmAnswer(ctx, q.ID)
 			if ans == "" {
 				ans = q.ClientAnswer
+				if q.NotApplicableReason != "" {
+					ans = "Not applicable: " + q.NotApplicableReason
+				}
 			}
-			if q.ObjectionText != "" {
+			if !noObjections && q.ObjectionText != "" {
 				bodyParts = append(bodyParts, q.ObjectionText)
 				bodyParts = append(bodyParts, "Subject to and without waiving the foregoing objection, "+role+" states:")
 			}
@@ -192,8 +203,9 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 	if err != nil {
 		return nil, err
 	}
-	if supplemental && tmpl.Text != "" && !strings.Contains(tmpl.Text, "{{heading}}") {
-		// A text template from before the heading field: say so above the answers.
+	if supplemental && tmpl.Kind == "response" && !tmpl.hasField("heading") {
+		// Falling back to a responses template without {{heading}}: identify the document
+		// as supplemental above the answers so it is not mislabeled as the original.
 		bodyParts = append([]string{"SUPPLEMENTAL ANSWERS AND RESPONSES", ""}, bodyParts...)
 	}
 	vals["body"] = strings.Join(bodyParts, "\n")
@@ -220,6 +232,20 @@ func opposingRoleOr(role string) string {
 		return o
 	}
 	return blankOpposing
+}
+
+// activeTemplateFileID is the library file of the firm's active template of kind, or ""
+// when none is loaded. The answers received page reads the same lookup to decide
+// whether the letter and motion buttons show.
+func (s *Server) activeTemplateFileID(ctx context.Context, kind string) (string, error) {
+	var fileID string
+	err := s.c.DB.QueryRowContext(ctx, `
+SELECT file_id FROM templates WHERE kind = $1 AND active AND origin = 'firm'
+ ORDER BY updated_at DESC LIMIT 1`, kind).Scan(&fileID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return fileID, err
 }
 
 // libraryTemplateText loads the firm's template of kind as text: a DOCX template's text,
@@ -267,7 +293,7 @@ func (s *Server) draftMotion(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"file_id": f.ID}, "The motion to compel is on the matter as a draft Word file.")
 }
 
 func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -292,7 +318,7 @@ func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"file_id": f.ID}, "The Golden Rule letter is on the matter as a draft Word file.")
 }
 
 func stripCandor(s string) string {

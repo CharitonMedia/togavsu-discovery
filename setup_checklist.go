@@ -175,7 +175,7 @@ func (s *Server) setupLines(ctx context.Context, tok string) ([]setupLine, error
 		ids := notifyIDs(sv.Values()["notify_on_submit"])
 		if len(ids) > zero {
 			l.Done, l.Button = true, "Review who gets notices"
-			l.Detail = joinWords(s.userNames(ctx, tok, ids)) + "."
+			l.Detail = joinWords(s.setupUserNames(ctx, tok, ids)) + "."
 		} else {
 			l.Button, l.Detail = "Pick who gets notices", "No one is on the list, so notices go to the matter team."
 		}

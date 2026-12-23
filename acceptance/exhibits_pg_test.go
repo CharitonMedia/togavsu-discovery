@@ -384,3 +384,39 @@ func TestMODDSC17Recommendation(t *testing.T) {
 		t.Fatal("mark not applied")
 	}
 }
+
+// With producibility_markers empty, every attorney, staff member and admin marks
+// producibility and accepts recommendations. Listing user ids narrows it to them.
+func TestProducibilityMarkersDefaultToWholeFirm(t *testing.T) {
+	k := installed(t)
+	w := k.world()
+	f1 := k.file(coretest.Attorney, w.Matter, "staff-mark.pdf", minimalPDF(), nil)
+	f2 := k.file(coretest.Attorney, w.Matter, "staff-accept.pdf", minimalPDF(), nil)
+	for _, who := range []string{coretest.Staff, coretest.Attorney} {
+		k.want(k.do(who, "PUT", "/api/matters/"+w.Matter+"/producibility/"+f1, w.Matter, map[string]any{"status": "discoverable"}), http.StatusOK)
+	}
+	var rec map[string]any
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/recommendations", w.Matter, map[string]any{
+		"file_id": f2, "status": "discoverable", "note": "looks fine",
+	}), http.StatusCreated), &rec)
+	k.want(k.do(coretest.Staff, "POST", "/api/matters/"+w.Matter+"/recommendations/"+str(rec["id"])+"/accept", w.Matter, nil), http.StatusOK)
+	for _, fid := range []string{f1, f2} {
+		if k.moduleCount(`SELECT COUNT(*) FROM file_producibility WHERE file_id = $1 AND status = 'discoverable'`, fid) != 1 {
+			t.Fatalf("staff mark not applied on %s", fid)
+		}
+	}
+
+	// Once the admin lists who may mark, staff not on the list recommend instead.
+	var cur []map[string]any
+	k.decode(k.Admin.Must(http.StatusOK, "GET", "/api/v1/modules/discovery/settings", nil), &cur)
+	settings := map[string]string{}
+	for _, row := range cur {
+		settings[str(row["key"])] = str(row["value"])
+	}
+	settings["producibility_markers"] = k.Attorney.ID
+	k.Admin.Must(http.StatusOK, "PUT", "/api/v1/modules/discovery/settings", settings)
+	if r := k.do(coretest.Staff, "PUT", "/api/matters/"+w.Matter+"/producibility/"+f1, w.Matter, map[string]any{"status": "privileged", "basis": "work product"}); r.Code != http.StatusForbidden {
+		t.Fatalf("unlisted staff mark: %d %s", r.Code, r.Body)
+	}
+	k.want(k.do(coretest.Attorney, "PUT", "/api/matters/"+w.Matter+"/producibility/"+f1, w.Matter, map[string]any{"status": "discoverable"}), http.StatusOK)
+}
