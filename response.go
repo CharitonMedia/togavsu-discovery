@@ -44,7 +44,7 @@ func (r responseRow) ResultStatus() string {
 	return stNone
 }
 
-var sourceWords = map[string]string{
+var responseSourceWords = map[string]string{
 	"firm":           "Firm answer",
 	"client":         "Client's answer",
 	"not_applicable": "Client said not applicable",
@@ -168,12 +168,16 @@ func (s *Server) buildResponseView(ctx context.Context, v viewer, set setRow, m 
 	if err != nil {
 		return rv, err
 	}
-	items, err := s.responseItems(ctx, set, rv.PartyRole, "", claims)
+	noObjections, err := s.noObjections(ctx, set.ID)
+	if err != nil {
+		return rv, err
+	}
+	items, err := s.responseItems(ctx, set, rv.PartyRole, "", claims, noObjections)
 	if err != nil {
 		return rv, err
 	}
 	for _, it := range items {
-		row := responseRow{responseItem: it, SourceWord: sourceWords[it.Source]}
+		row := responseRow{responseItem: it, SourceWord: responseSourceWords[it.Source]}
 		if a, ok := results[it.QuestionID]; ok && a.Result != readUnchanged {
 			row.Result, row.ResultWord, row.ResultNote = a.Result, resultWords[a.Result], a.Message
 		}

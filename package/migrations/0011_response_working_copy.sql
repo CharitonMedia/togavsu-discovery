@@ -46,6 +46,7 @@ CREATE TABLE response_answer_sources (
   source TEXT NOT NULL CHECK (source IN ('document', 'imported')),
   file_id TEXT NULL REFERENCES core.files (id) ON DELETE RESTRICT,
   file_version_id TEXT NOT NULL DEFAULT '',
+  file_version_number INTEGER NOT NULL DEFAULT 0,
   edited_by TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL
 );

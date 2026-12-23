@@ -9,7 +9,7 @@ import (
 
 func (k *kit) readyRogSet() (matter, setID, qid string) {
 	k.t.Helper()
-	// Use the harness Open matter so coretest.Client is on the wall and can answer.
+	// Use the harness Open matter, where coretest.Client is the client, so the client can answer.
 	matter = k.Open
 	k.Admin.Must(http.StatusOK, "PATCH", "/api/v1/matters/"+matter, map[string]any{"client_position": "Petitioner"})
 	md := k.fixture("served-1-rogs-only.md")
@@ -138,11 +138,11 @@ func TestMODDSC08SubmitFlags(t *testing.T) {
 	if !containsFold(joined, "reviewed") {
 		t.Fatalf("expected firm reviewed flag: %v", fl.Flags)
 	}
-	// Staff cannot attorney-approve.
-	if r := k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/attorney-approve", matter, nil); r.Code != http.StatusForbidden {
-		t.Fatalf("staff approve: %d %s", r.Code, r.Body)
+	// The client can't approve; staff approve like an attorney.
+	if r := k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/attorney-approve", matter, nil); r.Code == http.StatusOK {
+		t.Fatalf("client approve: %d %s", r.Code, r.Body)
 	}
-	k.want(k.do(coretest.Attorney, "POST", "/api/sets/"+setID+"/attorney-approve", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/attorney-approve", matter, nil), http.StatusOK)
 	k.decode(k.want(k.do(coretest.Attorney, "GET", "/api/matters/"+matter+"/flags", matter, nil), http.StatusOK), &fl)
 	if len(fl.Flags) != 0 {
 		t.Fatalf("flags should clear after attorney approve: %v", fl.Flags)

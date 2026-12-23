@@ -154,10 +154,27 @@ SELECT COUNT(*) FROM firm_answers fa JOIN response_answer_sources src ON src.fir
 		t.Fatal("the saved version lost the edit")
 	}
 
+	// An earlier document read-back whose processing finished after a newer version's
+	// timestamp must not block the newer document version from loading.
+	if _, err := k.ModuleDB("discovery").Exec(`
+UPDATE firm_answers SET created_at = now() + interval '1 hour'
+ WHERE question_id = $1 AND version_number = 2`, qid); err != nil {
+		t.Fatal(err)
+	}
+	body = k.currentDOCX(coretest.Staff, fid)
+	v3 := rewriteDOCX(t, body, func(doc string) string {
+		return strings.Replace(doc, ">Firm answer, edited in the document.<", ">Version three edit.<", 1)
+	})
+	k.version(coretest.Attorney, fid, "", "set-responses.docx", v3)
+	k.DeliverEvents()
+	if n := k.moduleCount(`SELECT COUNT(*) FROM firm_answers WHERE question_id = $1 AND version_number = 3 AND answer_text = 'Version three edit.'`, qid); n != 1 {
+		t.Fatal("newer document version was blocked by an earlier document read-back's timestamp")
+	}
+
 	// A firm answer saved after a version stands: the version's edit is reported, not loaded.
 	body = k.currentDOCX(coretest.Staff, fid)
 	later := rewriteDOCX(t, body, func(doc string) string {
-		return strings.Replace(doc, ">Firm answer, edited in the document.<", ">An older edit.<", 1)
+		return strings.Replace(doc, ">Version three edit.<", ">An older edit.<", 1)
 	})
 	k.version(coretest.Attorney, fid, "", "set-responses.docx", later)
 	k.want(k.do(coretest.Staff, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/firm-answer", matter, map[string]any{
@@ -182,7 +199,7 @@ SELECT COUNT(*) FROM firm_answers fa JOIN response_answer_sources src ON src.fir
 	if len(st.Unread) != 1 || st.Unread[0] != "1" {
 		t.Fatalf("couldn't read back list %v", st.Unread)
 	}
-	if n := k.moduleCount(`SELECT COUNT(*) FROM firm_answers WHERE question_id = $1`, qid); n != 3 {
+	if n := k.moduleCount(`SELECT COUNT(*) FROM firm_answers WHERE question_id = $1`, qid); n != 4 {
 		t.Fatalf("an unreadable answer changed the firm answers: %d versions", n)
 	}
 

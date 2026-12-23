@@ -11,8 +11,7 @@ import (
 	"testing"
 )
 
-// fakeCore answers the two core calls processing makes without a viewer: the module's
-// settings and a deadline patch. It refuses everything else.
+// fakeCore serves the module settings and the deadline operations used by processing.
 type fakeCore struct {
 	mu       sync.Mutex
 	settings map[string]string
@@ -30,6 +29,14 @@ func newFakeCore(t *testing.T, settings map[string]string) (*fakeCore, *httptest
 				rows = append(rows, map[string]string{"key": k, "value": v})
 			}
 			_ = json.NewEncoder(w).Encode(rows)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/deadlines":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			fc.mu.Lock()
+			fc.patches["dl-client"] = body
+			fc.mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "dl-client"})
 		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/api/v1/deadlines/"):
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -57,6 +64,53 @@ INTERROGATORY NO. 3: Produce all documents since birth about the Supply Agreemen
 CERTIFICATE OF SERVICE
 The undersigned certifies that on October 1, 2026, a copy was served on counsel.
 `
+
+func TestDeadlineRecomputeRepairsPartialCoreUpdate(t *testing.T) {
+	ctx := context.Background()
+	db := openProcessDB(t)
+	fc, ts := newFakeCore(t, nil)
+	s := processTestServer(db)
+	s.c.Core = ts.URL
+	rejectClient := true
+	s.c.HTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Scheme+"://"+r.URL.Host != ts.URL {
+			return nil, errors.New("deadline test refuses requests outside the local core")
+		}
+		if rejectClient && r.Method == http.MethodPatch && r.URL.Path == "/api/v1/deadlines/dl-client" {
+			return nil, errors.New("temporary client calendar failure")
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	id := seedProcessSet(t, db, s, "ready", false, servedRogs)
+	if _, err := db.Exec(`UPDATE sets SET date_served = '2026-10-01', response_deadline = '2026-10-31', deadline_id = 'dl-1' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO set_deadlines (set_id, firm_override, client_due_date, client_deadline_id, updated_at)
+VALUES ($1, '2026-11-03', '2026-10-26', 'dl-client', $2)`, id, s.now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.recomputeDeadlines(ctx, "", id); err == nil {
+		t.Fatal("expected the client deadline update to fail")
+	}
+	fc.mu.Lock()
+	firmDue := fc.patches["dl-1"]["due_on"]
+	fc.mu.Unlock()
+	if firmDue != "2026-11-03" {
+		t.Fatalf("first firm calendar date = %v", firmDue)
+	}
+	if _, err := db.Exec(`UPDATE set_deadlines SET firm_override = NULL WHERE set_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	rejectClient = false
+	if _, err := s.recomputeDeadlines(ctx, "", id); err != nil {
+		t.Fatal(err)
+	}
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	if fc.patches["dl-1"]["due_on"] != "2026-10-31" || fc.patches["dl-client"]["due_on"] != "2026-10-26" {
+		t.Fatalf("calendar was not reconciled: %#v", fc.patches)
+	}
+}
 
 // MOD-DSC-02 with a model: the questions task runs per chunk of chunk_size items with the
 // library keys in its prompt, its plain text, answer type and hint land on the questions,
@@ -143,6 +197,9 @@ func TestRequestsAIChunksMetadataAndDeadline(t *testing.T) {
 	}
 	if got := fc.patches["dl-1"]; got == nil || got["due_on"] != "2026-11-01" {
 		t.Fatalf("core deadline not moved: %#v", fc.patches)
+	}
+	if got := fc.patches["dl-client"]; got == nil || got["due_on"] != "2026-10-27" {
+		t.Fatalf("client deadline not created: %#v", fc.patches)
 	}
 	var metaStatus, qStatus string
 	_ = db.QueryRow(`SELECT status FROM analyses WHERE set_id = $1 AND pass = 'metadata'`, setID).Scan(&metaStatus)

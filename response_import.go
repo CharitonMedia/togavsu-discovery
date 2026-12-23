@@ -401,6 +401,17 @@ func (s *Server) loadImportAnswers(ctx context.Context, v viewer, set setRow, ri
 	if status != "preview" {
 		return zero, conflict("this import was already loaded or discarded")
 	}
+	var servedAt sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT served_at FROM sets WHERE id = $1 FOR SHARE`, set.ID).Scan(&servedAt); err != nil {
+		return zero, err
+	}
+	currentTarget := importAnswers
+	if servedAt.Valid {
+		currentTarget = importSupplements
+	}
+	if ri.Target != currentTarget {
+		return zero, conflict("this set was served after the preview was made; preview the document again to load supplements")
+	}
 	now := s.now()
 	loaded := zero
 	for i, m := range ri.Matches {

@@ -286,10 +286,8 @@ func readDOCX(data []byte) (docxRead, error) {
 			}
 		}
 	}
-	// A bookmark never closed runs to the end of the document.
-	for id, b := range open {
-		out.Bookmarks[names[id]] = strings.TrimRight(b.String(), "\n")
-	}
+	// Leave unclosed bookmarks out of out.Bookmarks: a bookmark whose closing marker
+	// was deleted must not swallow the rest of the document as an answer.
 	return out, nil
 }
 

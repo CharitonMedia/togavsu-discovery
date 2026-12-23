@@ -238,8 +238,8 @@ func (s *Server) readBackCopy(ctx context.Context, tok, copyID string, force boo
 	if err != nil {
 		return sum, err
 	}
-	if c.VersionID == ver.ID && !force {
-		return sum, tx.Commit() // another delivery read it first
+	if !force && (c.VersionID == ver.ID || (c.VersionNumber > zero && ver.Number > zero && ver.Number < c.VersionNumber)) {
+		return sum, tx.Commit() // another delivery read this or a newer version first
 	}
 	if perr != nil {
 		if _, err := tx.ExecContext(ctx, `
@@ -321,19 +321,35 @@ UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4
 }
 
 // applyDocumentEdit saves one changed answer from the document. A firm answer saved
-// after the file version stands, and the edit is reported instead.
+// after the file version stands, and the edit is reported instead. Earlier read-backs
+// of this same working copy do not block a newer version of the document, even if the
+// earlier read-back finished after the newer version was saved.
 func (s *Server) applyDocumentEdit(ctx context.Context, tx *sql.Tx, c workingCopy, q questionRow, text string, ver coreVersion, verAt time.Time, editor string) (string, string, error) {
 	if c.Kind == copySupplemental {
 		return s.applySupplementEdit(ctx, tx, c, q, text)
 	}
-	var latest string
+	var latest, srcKind, srcFileID string
+	var srcVerNum int
 	var latestAt sql.NullTime
-	err := tx.QueryRowContext(ctx, `SELECT answer_text, created_at FROM firm_answers WHERE question_id = $1 ORDER BY version_number DESC LIMIT 1`, q.ID).Scan(&latest, &latestAt)
+	err := tx.QueryRowContext(ctx, `
+SELECT f.answer_text, f.created_at,
+       COALESCE(s.source, ''), COALESCE(s.file_id, ''), COALESCE(s.file_version_number, 0)
+  FROM firm_answers f
+  LEFT JOIN response_answer_sources s ON s.firm_answer_id = f.id
+ WHERE f.question_id = $1
+ ORDER BY f.version_number DESC LIMIT 1`, q.ID).Scan(&latest, &latestAt, &srcKind, &srcFileID, &srcVerNum)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", "", err
 	}
-	if latestAt.Valid && latestAt.Time.After(verAt) {
-		return readKept, "A firm answer was saved after this version of the document, so the document's edit was not loaded.", nil
+	fromSameDoc := srcKind == "document" && srcFileID == c.FileID
+	if latestAt.Valid {
+		if fromSameDoc {
+			if srcVerNum > zero && ver.Number > zero && srcVerNum > ver.Number {
+				return readKept, "A firm answer was saved after this version of the document, so the document's edit was not loaded.", nil
+			}
+		} else if latestAt.Time.After(verAt) {
+			return readKept, "A firm answer was saved after this version of the document, so the document's edit was not loaded.", nil
+		}
 	}
 	if latestAt.Valid && normalAnswer(latest) == text {
 		return readUnchanged, "", nil
@@ -343,8 +359,8 @@ func (s *Server) applyDocumentEdit(ctx context.Context, tx *sql.Tx, c workingCop
 		return "", "", err
 	}
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO response_answer_sources (firm_answer_id, source, file_id, file_version_id, edited_by, created_at)
-VALUES ($1,'document',$2,$3,$4,$5)`, id, c.FileID, ver.ID, editor, s.now()); err != nil {
+INSERT INTO response_answer_sources (firm_answer_id, source, file_id, file_version_id, file_version_number, edited_by, created_at)
+VALUES ($1,'document',$2,$3,$4,$5,$6)`, id, c.FileID, ver.ID, ver.Number, editor, s.now()); err != nil {
 		return "", "", err
 	}
 	return readSaved, "Saved as a new firm answer, edited in the document.", nil

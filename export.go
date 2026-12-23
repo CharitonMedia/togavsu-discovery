@@ -50,7 +50,15 @@ func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer,
 			return
 		}
 	}
-	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental)
+	noObjections := false
+	if !supplemental {
+		noObjections, err = s.noObjections(ctx, set.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental, noObjections)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -167,7 +175,7 @@ Attorney for {{role}}`
 var errNoSupplements = &inputError{Status: http.StatusConflict, Code: "no_supplements",
 	Msg: "This set has no client supplements to export."}
 
-func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental bool) ([]byte, error) {
+func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental, noObjections bool) ([]byte, error) {
 	var bodyParts, exhibit []string
 	if supplemental {
 		sups, err := s.loadSupplements(ctx, set.ID, true)
@@ -205,7 +213,7 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 		if err != nil {
 			return nil, err
 		}
-		items, err := s.responseItems(ctx, set, role, logNum, claims)
+		items, err := s.responseItems(ctx, set, role, logNum, claims, noObjections)
 		if err != nil {
 			return nil, err
 		}
@@ -280,13 +288,11 @@ type responseItem struct {
 // client's, a Not applicable reason, or the documents produced; the objection text and
 // the subject-to line before it unless the set has no objections; and the privilege
 // line. logNum is the privilege log's exhibit number, or empty for a preview.
-func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum string, claims []setClaim) ([]responseItem, error) {
+func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum string, claims []setClaim, noObjections bool) ([]responseItem, error) {
 	claimed := map[string]bool{}
 	for _, c := range claims {
 		claimed[c.QuestionID] = true
 	}
-	noObjections := s.setNoObjections(ctx, set.ID)
-	notApplicable := s.notApplicable(ctx, set.ID)
 	if role == "" {
 		role = "the responding party"
 	}
@@ -299,8 +305,8 @@ func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum str
 		}
 		it.Answer, it.Source = s.latestFirmAnswer(ctx, q.ID), "firm"
 		if strings.TrimSpace(it.Answer) == "" {
-			if reason, ok := notApplicable[q.ID]; ok {
-				it.Answer, it.Source = strings.TrimSpace("Not applicable: "+strings.TrimSpace(reason)), "not_applicable"
+			if reason := strings.TrimSpace(q.NotApplicableReason); reason != "" {
+				it.Answer, it.Source = "Not applicable: "+reason, "not_applicable"
 			} else {
 				it.Answer, it.Source = q.ClientAnswer, "client"
 			}
@@ -342,18 +348,16 @@ func (s *Server) libraryTemplateText(ctx context.Context, tok, kind string) (str
 	if s.c.TemplateText != nil {
 		return s.c.TemplateText(kind)
 	}
-	var fileID string
-	err := s.c.DB.QueryRowContext(ctx, `
-SELECT file_id FROM templates WHERE kind = $1 AND active
- ORDER BY updated_at DESC LIMIT 1`, kind).Scan(&fileID)
-	if err == sql.ErrNoRows {
+	fileID, err := s.activeTemplateFileID(ctx, kind)
+	if err != nil {
+		return "", err
+	}
+	if fileID == "" {
 		f, err := s.ensureLibraryTemplate(ctx, tok, kind)
 		if err != nil {
 			return "", fmt.Errorf("discovery: could not publish the %s template to the firm library: %w", kind, err)
 		}
 		fileID = f.ID
-	} else if err != nil {
-		return "", err
 	}
 	b, err := s.downloadFileBytes(ctx, tok, fileID)
 	if err != nil {
@@ -363,6 +367,20 @@ SELECT file_id FROM templates WHERE kind = $1 AND active
 		return "", fmt.Errorf("discovery: the %s template in the firm library is empty", kind)
 	}
 	return string(b), nil
+}
+
+// activeTemplateFileID is the library file of the firm's active template of kind, or ""
+// when none is loaded. The answers received page reads the same lookup to decide
+// whether the letter and motion buttons show.
+func (s *Server) activeTemplateFileID(ctx context.Context, kind string) (string, error) {
+	var fileID string
+	err := s.c.DB.QueryRowContext(ctx, `
+SELECT file_id FROM templates WHERE kind = $1 AND active
+ ORDER BY updated_at DESC LIMIT 1`, kind).Scan(&fileID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return fileID, err
 }
 
 func (s *Server) ensureLibraryTemplate(ctx context.Context, tok, kind string) (coreFile, error) {
@@ -420,12 +438,12 @@ func (s *Server) draftMotion(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxMedia, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxMedia, body, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"file_id": f.ID}, "The motion to compel is on the matter as a draft Word file.")
 }
 
 func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -447,12 +465,12 @@ func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxMedia, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxMedia, body, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"file_id": f.ID}, "The Golden Rule letter is on the matter as a draft Word file.")
 }
 
 func stripCandor(s string) string {

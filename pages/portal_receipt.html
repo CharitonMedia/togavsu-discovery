@@ -1,0 +1,24 @@
+{{/* portal-receipt: portalView. The receipt after the client sends the answers: every
+     question, the answer or why it does not apply, the documents with times, and when
+     the answers were sent. Prints in the serif. */}}
+{{define "portal-receipt"}}{{template "client-head" .}}
+{{with .Data}}<div class="portal receipt portal-receipt" data-portal>
+<p class="portal-crumb"><a href="{{.PageHref}}">Back to the questions</a></p>
+{{if .Submitted}}<p class="portal-receipt-sent">Sent to your lawyer's office <time datetime="{{.SubmittedAt.ISO}}" data-portal-time="full">{{.SubmittedAt.Text}}</time>.</p>
+<p><button type="button" class="btn btn-primary" data-portal-print>Print this receipt</button></p>
+{{else}}{{template "notice" (dict "Tone" "attention" "Title" "Not sent yet" "Text" "These answers are still with you. Send them from the end of the questions page when you are ready.")}}{{end}}
+<ol class="portal-receipt-list">
+{{range .Requests}}<li class="portal-receipt-item">
+<h2 class="portal-receipt-q">Question {{.Q.Number}}: {{.Title}}</h2>
+{{if .Objected}}<p>Your lawyer's office is handling this one.</p>
+{{else if .NA}}<p><strong>Does not apply:</strong> {{.NAReason}}</p>
+{{else if .Q.ClientAnswer}}<p class="portal-receipt-label">Your answer</p>
+<div class="kept-text">{{.Q.ClientAnswer}}</div>
+{{else}}<p class="muted">No answer written.</p>{{end}}
+{{if .Files}}<p class="portal-receipt-label">Documents</p>
+<ul class="portal-file-list">{{range .Files}}<li><span class="portal-file-name">{{.Name}}</span> <span class="portal-file-time">{{if .At.Set}}sent <time datetime="{{.At.ISO}}" data-portal-time="full">{{.At.Text}}</time>{{else}}sent earlier{{end}}{{if .Supplement}}, after your answers{{end}}</span></li>
+{{end}}</ul>{{end}}
+</li>
+{{end}}</ol>
+</div>{{end}}
+{{template "client-foot" .}}{{end}}

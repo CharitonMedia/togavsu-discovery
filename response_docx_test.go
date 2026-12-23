@@ -75,7 +75,7 @@ func editDocument(t *testing.T, docx []byte, edit func(string) string) []byte {
 // deletions) reads back as the new answer, and the other answers read as exported.
 func TestResponseReadBackRoundTrip(t *testing.T) {
 	s, _ := responseTestServer(t, "")
-	body, err := s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false)
+	body, err := s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +131,22 @@ func TestResponseReadBackRoundTrip(t *testing.T) {
 	if _, ok := read.Bookmarks[answerBookmark("2")]; ok {
 		t.Fatal("a removed bookmark still read")
 	}
+	// An unclosed bookmark (missing bookmarkEnd) is also left out instead of swallowing
+	// the rest of the document.
+	unclosed := editDocument(t, body, func(doc string) string {
+		m := regexp.MustCompile(`<w:bookmarkStart w:id="(\d+)" w:name="dsc_a_2"/>`).FindStringSubmatch(doc)
+		if m == nil {
+			t.Fatal("dsc_a_2 bookmarkStart not found")
+		}
+		return strings.Replace(doc, `<w:bookmarkEnd w:id="`+m[1]+`"/>`, "", 1)
+	})
+	read, err = readDOCX(unclosed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := read.Bookmarks[answerBookmark("2")]; ok {
+		t.Fatalf("an unclosed bookmark still read: %q", got)
+	}
 	if _, err := readDOCX([]byte("not a docx")); err == nil {
 		t.Fatal("a non-DOCX read")
 	}
@@ -145,7 +161,7 @@ INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q9','s1','9',9)`
 	}
 	set := sampleSet
 	set.Questions = append(append([]questionRow(nil), sampleSet.Questions...), questionRow{ID: "q9", Number: "9", ExactText: "Anything else?"})
-	items, err := s.responseItems(context.Background(), set, "", "", nil)
+	items, err := s.responseItems(context.Background(), set, "", "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,19 +176,15 @@ INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q9','s1','9',9)`
 	}
 }
 
-// When another slice's columns exist, the export honors them: no objection text on a set
+// The export honors no_objections and Not applicable reasons: no objection text when
 // answered without objections, and "Not applicable:" with the client's reason.
-func TestResponseHonorsOptionalColumns(t *testing.T) {
-	s, db := responseTestServer(t, ", not_applicable BOOLEAN NOT NULL DEFAULT false, not_applicable_reason TEXT NOT NULL DEFAULT ''")
-	if _, err := db.Exec(`CREATE TABLE sets (id TEXT PRIMARY KEY, no_objections BOOLEAN NOT NULL DEFAULT false);
-INSERT INTO sets VALUES ('s1', true);
-INSERT INTO questions (id, set_id, number, sort_order, not_applicable, not_applicable_reason) VALUES ('q3','s1','3 to 5',3,true,'Nothing happened then.')`); err != nil {
-		t.Fatal(err)
-	}
+func TestResponseHonorsNoObjectionsAndNotApplicable(t *testing.T) {
+	s, _ := responseTestServer(t, "")
 	set := sampleSet
 	set.Questions = append([]questionRow(nil), sampleSet.Questions...)
 	set.Questions[2].ClientAnswer = ""
-	body, err := s.buildResponseDOCX(context.Background(), "", set, sampleMatter, "Petitioner", false)
+	set.Questions[2].NotApplicableReason = "Nothing happened then."
+	body, err := s.buildResponseDOCX(context.Background(), "", set, sampleMatter, "Petitioner", false, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,14 +196,13 @@ INSERT INTO questions (id, set_id, number, sort_order, not_applicable, not_appli
 		t.Fatalf("no Not applicable line:\n%s", text)
 	}
 
-	// Without the columns the export is the same as before.
-	plain, _ := responseTestServer(t, "")
-	body, err = plain.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false)
+	// With objections enabled and no Not applicable reason, the objection text prints.
+	body, err = s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if text := docxPlainText(body); !strings.Contains(text, "overly broad") || strings.Contains(text, "Not applicable") {
-		t.Fatalf("export changed without the columns:\n%s", text)
+		t.Fatalf("export missing expected objection text:\n%s", text)
 	}
 }
 

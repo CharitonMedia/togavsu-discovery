@@ -1,0 +1,46 @@
+{{define "production-exhibits"}}{{template "head" .}}
+{{$ctx := .Context}}{{$csrf := .CSRF}}
+{{with .Data}}{{$d := .}}
+{{template "production-links" .Links}}
+{{template "notice" (dict "Tone" "info" "Title" "The original file is never changed" "Text" "Stamping makes a new copy with the exhibit number on every page. The file you assigned stays exactly as it was.")}}
+{{if .Known}}<section class="card production-assign" aria-labelledby="production-assign-title">
+<h2 id="production-assign-title" class="card-title">Assign the next number</h2>
+<dl class="facts">
+<div><dt>Next number</dt><dd>Exhibit {{.Next}}</dd></div>
+<div><dt>Numbering</dt><dd>{{.SideWord}}</dd></div>
+{{if .LogNumber}}<div><dt>Privilege log</dt><dd>Exhibit {{.LogNumber}}</dd></div>{{end}}
+</dl>
+{{if .Choices}}<form method="post" action="{{prefix}}/api/matters/{{.MatterID}}/exhibits" class="production-assign-form">
+{{template "ctx" $ctx}}
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<input type="hidden" name="_return" value="{{.Assigned}}">
+<div class="field">
+<label for="production-exhibit-file">File</label>
+<select id="production-exhibit-file" name="file_id" required>
+{{range .Choices}}<option value="{{.ID}}">{{.Name}} ({{.Added}})</option>
+{{end}}</select>
+</div>
+<button type="submit" class="btn btn-primary">Assign Exhibit {{.Next}}</button>
+</form>{{else}}<p class="muted">Every file on this matter already has an exhibit number. Add the file to the matter's documents first.</p>{{end}}
+</section>
+{{else}}{{template "notice" (dict "Tone" "attention" "Title" "Set the client's position first" "Text" "Exhibit numbers are numbers for a petitioner or plaintiff and letters for a respondent or defendant. Set the client position on the matter, then come back to assign numbers.")}}{{end}}
+
+<h2 class="section-title">Exhibits on this matter</h2>
+{{if .Exhibits}}<table class="table table-stack production-exhibit-list">
+<caption class="sr">Exhibit numbers in order</caption>
+<thead><tr><th scope="col">Exhibit</th><th scope="col">File</th><th scope="col">Assigned</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+<tbody>
+{{range .Exhibits}}<tr>
+<th scope="row" data-label="Exhibit">{{.Number}}</th>
+<td data-label="File">{{.Name}}{{if .StampedFileID}}<span class="production-meta">Stamped copy made</span>{{end}}</td>
+<td data-label="Assigned">{{.Assigned}}</td>
+<td data-label="Status">{{if .Cleared}}{{template "badge" (dict "Status" "none" "Word" "Cleared: number not reused")}}{{else}}{{template "badge" (dict "Status" "done" "Word" "Assigned")}}{{end}}</td>
+<td data-label="Actions"><div class="production-actions">{{if not .Cleared}}
+{{template "production-post" (dict "API" (printf "matters/%s/exhibits/%s/stamp" $d.MatterID .ID) "Label" (or (and .StampedFileID "Stamp again") "Stamp a copy") "Kind" "secondary" "Return" $d.Stamped "For" (printf "Exhibit %s" .Number) "Ctx" $ctx "CSRF" $csrf)}}
+{{template "production-post" (dict "API" (printf "matters/%s/exhibits/%s/clear" $d.MatterID .ID) "Label" "Clear number" "Kind" "danger" "Return" $d.Cleared "For" (printf "Exhibit %s" .Number) "Ctx" $ctx "CSRF" $csrf)}}
+{{else}}<span class="muted">Cleared {{.Cleared}}</span>{{end}}</div></td>
+</tr>
+{{end}}</tbody>
+</table>{{else}}{{template "empty" (dict "Title" "No exhibit numbers yet" "Body" "Assign the first number above, or from a set's produced list.")}}{{end}}
+{{end}}
+{{template "foot" .}}{{end}}

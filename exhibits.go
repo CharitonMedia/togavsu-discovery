@@ -167,6 +167,11 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, err)
 		return
 	}
+	srcFile, err := s.requireFileOnMatter(ctx, v.Token, matterID, fileID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	orig, err := s.downloadFileBytes(ctx, v.Token, fileID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -178,7 +183,7 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, stampFailed("exhibit stamp failed: "+err.Error()))
 		return
 	}
-	f, err := s.publishMatterFile(ctx, v.Token, matterID, "Exhibit-"+num+".pdf", "application/pdf", stamped, true)
+	f, err := s.publishMatterFile(ctx, v.Token, matterID, "Exhibit-"+num+".pdf", "application/pdf", stamped, srcFile.AttorneyOnly)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -196,6 +201,9 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 	s.done(w, r, http.StatusOK, map[string]any{"stamped_file_id": f.ID, "original_file_id": fileID, "exhibit_number": num})
 }
 
+// canMarkProducibility: admins always may. With producibility_markers empty, every
+// attorney, staff member and admin may; once the admin lists user ids there, only
+// those users (and admins) may, and everyone else recommends.
 func (s *Server) canMarkProducibility(ctx context.Context, v viewer) bool {
 	if v.admin() {
 		return true
@@ -204,13 +212,18 @@ func (s *Server) canMarkProducibility(ctx context.Context, v viewer) bool {
 	if err != nil {
 		return false
 	}
+	listed := false
 	for _, id := range strings.Split(st["producibility_markers"], ",") {
 		id = strings.TrimSpace(id)
-		if id != "" && id == v.UserID {
+		if id == "" {
+			continue
+		}
+		listed = true
+		if id == v.UserID {
 			return true
 		}
 	}
-	return false
+	return !listed && v.firm()
 }
 
 func (s *Server) listProducibility(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -280,26 +293,38 @@ func (s *Server) markProducibility(w http.ResponseWriter, r *http.Request, v vie
 // applyProducibility writes the mark and, in the same transaction, the file's privilege
 // entry, so a privileged file is on the privilege log and nowhere else.
 func (s *Server) applyProducibility(ctx context.Context, tok, matterID, fileID, status, name, basis, userID string) error {
-	if status != "unreviewed" && status != "discoverable" && status != "privileged" {
-		return unprocessable("status must be unreviewed, discoverable or privileged", nil)
+	if err := checkProducibilityStatus(status); err != nil {
+		return err
 	}
 	tx, err := s.c.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	now := s.now()
+	if err := s.applyProducibilityTx(ctx, tx, tok, matterID, fileID, status, name, basis, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func checkProducibilityStatus(status string) error {
+	if status != "unreviewed" && status != "discoverable" && status != "privileged" {
+		return unprocessable("status must be unreviewed, discoverable or privileged", nil)
+	}
+	return nil
+}
+
+// applyProducibilityTx is one file's mark and privilege entry inside tx, so a bulk mark
+// writes every file or none.
+func (s *Server) applyProducibilityTx(ctx context.Context, tx *sql.Tx, tok, matterID, fileID, status, name, basis, userID string) error {
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO file_producibility (file_id, matter_id, status, marked_by, marked_at, updated_at)
 VALUES ($1,$2,$3,$4,$5,$5)
 ON CONFLICT (file_id) DO UPDATE SET status = EXCLUDED.status, marked_by = EXCLUDED.marked_by, marked_at = EXCLUDED.marked_at, updated_at = EXCLUDED.updated_at`,
-		fileID, matterID, status, userID, now); err != nil {
+		fileID, matterID, status, userID, s.now()); err != nil {
 		return err
 	}
-	if err := s.syncFilePrivilege(ctx, tx, tok, matterID, fileID, status, name, basis, userID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.syncFilePrivilege(ctx, tx, tok, matterID, fileID, status, name, basis, userID)
 }
 
 // recommendInput is the body recommend reads.
@@ -551,13 +576,16 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v view
 	if in.Name == "" {
 		in.Name = "Production"
 	}
+	attorneyOnly := make(map[string]bool, len(in.Files))
 	for _, fid := range in.Files {
-		if _, err := s.requireFileOnMatter(ctx, v.Token, matterID, fid); err != nil {
+		cf, err := s.requireFileOnMatter(ctx, v.Token, matterID, fid)
+		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		attorneyOnly[fid] = cf.AttorneyOnly
 		var status string
-		err := s.c.DB.QueryRowContext(ctx, `SELECT status FROM file_producibility WHERE file_id = $1 AND matter_id = $2`, fid, matterID).Scan(&status)
+		err = s.c.DB.QueryRowContext(ctx, `SELECT status FROM file_producibility WHERE file_id = $1 AND matter_id = $2`, fid, matterID).Scan(&status)
 		if err == sql.ErrNoRows || status != "discoverable" {
 			s.fail(w, r, unprocessable("only files marked discoverable may be produced", map[string]any{"file_id": fid}))
 			return
@@ -567,9 +595,21 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v view
 			return
 		}
 	}
+	// A file with a redacted copy is stamped from the newest copy; the original stays as
+	// it is and keeps its producibility mark.
+	sources, srcRestricted, err := s.productionSources(ctx, v.Token, matterID, in.Files)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for fid, restricted := range srcRestricted {
+		if restricted {
+			attorneyOnly[fid] = true
+		}
+	}
 	origs := make([][]byte, 0, len(in.Files))
 	for _, fid := range in.Files {
-		orig, err := s.downloadFileBytes(ctx, v.Token, fid)
+		orig, err := s.downloadFileBytes(ctx, v.Token, sources[fid])
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -582,6 +622,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v view
 		BatesFirst int    `json:"bates_first"`
 		BatesLast  int    `json:"bates_last"`
 		Stamped    string `json:"stamped_file_id"`
+		Redacted   string `json:"redacted_file_id,omitempty"`
 	}
 	tx, err := s.c.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -628,12 +669,16 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v view
 	itemIDs := make([]string, 0, len(in.Files))
 	for i, fid := range in.Files {
 		br := ranges[i]
-		items = append(items, item{
+		it := item{
 			FileID:     fid,
 			Bates:      formatBatesNumber(in.Prefix, br.First),
 			BatesFirst: br.First,
 			BatesLast:  br.Last,
-		})
+		}
+		if sources[fid] != fid {
+			it.Redacted = sources[fid]
+		}
+		items = append(items, it)
 		itemIDs = append(itemIDs, s.id())
 	}
 	pid := s.id()
@@ -647,8 +692,8 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,'active')`, pid, matterID, in.Name, in.Prefix, star
 	}
 	for i, it := range items {
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO production_items (id, production_id, file_id, position, bates_number, bates_first, bates_last, stamped_file_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7,NULL)`, itemIDs[i], pid, it.FileID, i, it.Bates, it.BatesFirst, it.BatesLast)
+INSERT INTO production_items (id, production_id, file_id, position, bates_number, bates_first, bates_last, stamped_file_id, source_file_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8)`, itemIDs[i], pid, it.FileID, i, it.Bates, it.BatesFirst, it.BatesLast, sources[it.FileID])
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -660,7 +705,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,NULL)`, itemIDs[i], pid, it.FileID, i, it.Bates, it
 	}
 	published := make([]string, 0, len(items))
 	for i := range items {
-		f, err := s.publishMatterFile(ctx, v.Token, matterID, items[i].Bates+".pdf", "application/pdf", stampedFiles[i], true)
+		f, err := s.publishMatterFile(ctx, v.Token, matterID, items[i].Bates+".pdf", "application/pdf", stampedFiles[i], attorneyOnly[items[i].FileID])
 		if err != nil {
 			s.failProductionPublish(ctx, v.Token, pid, published)
 			s.fail(w, r, err)
@@ -833,7 +878,7 @@ SELECT stamped_file_id FROM production_items WHERE production_id = $1 ORDER BY p
 		b.WriteString(num + "\t" + desc + "\t" + basis + "\n")
 	}
 	rows.Close()
-	f, err := s.publishMatterFile(ctx, v.Token, matterID, "privilege-log.txt", "text/plain", []byte(b.String()), true)
+	f, err := s.publishMatterFile(ctx, v.Token, matterID, "privilege-log.txt", "text/plain", []byte(b.String()), false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
