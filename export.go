@@ -190,8 +190,7 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			text := ""
 			if sp.FirmText != nil {
 				text = strings.TrimSpace(*sp.FirmText)
-			}
-			if text == "" {
+			} else {
 				text = strings.TrimSpace(sp.Text)
 			}
 			if text != "" {

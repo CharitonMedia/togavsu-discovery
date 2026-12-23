@@ -268,4 +268,17 @@ VALUES ('sup2','s1','q2','','[{"file_id":"f2","name":"statement.pdf"}]','u1',now
 	if !ok || normalAnswer(got) != "" {
 		t.Fatalf("upload-only supplement bookmark = (%q, %v), want empty tracked bookmark", got, ok)
 	}
+
+	// An explicitly emptied firm override (firm_text = '') must not fall back to the
+	// client's original supplement text on the next export.
+	if _, err := db.Exec(`UPDATE supplements SET firm_text = '' WHERE id = 'sup1'`); err != nil {
+		t.Fatal(err)
+	}
+	body, err = s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := docxPlainText(body); strings.Contains(text, "Updated name.") {
+		t.Fatalf("explicitly emptied supplemental firm_text resurrected client text:\n%s", text)
+	}
 }

@@ -243,12 +243,17 @@ func (s *Server) readBackCopy(ctx context.Context, tok, copyID string, force boo
 		return sum, tx.Commit() // another delivery read this or a newer version first
 	}
 	if perr != nil {
+		failMsg := "This version isn't a DOCX Discovery can read."
+		if _, err := tx.ExecContext(ctx, `
+UPDATE response_copy_answers SET result = 'unread', message = $2, updated_at = $3 WHERE copy_id = $1`, c.ID, failMsg, now); err != nil {
+			return sum, err
+		}
 		if _, err := tx.ExecContext(ctx, `
 UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4, read_status = 'failed', read_message = $5,
        final_pdf_file_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_file_id ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
        final_pdf_at = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_at ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
        final_pdf_version_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_version_id ELSE '' END WHEN version_id <> $2 THEN '' ELSE final_pdf_version_id END,
-       last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, "This version isn't a DOCX Discovery can read.", now); err != nil {
+       last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, failMsg, now); err != nil {
 			return sum, err
 		}
 		return sum, tx.Commit()
@@ -387,12 +392,12 @@ VALUES ($1,'document',$2,$3,$4,$5,$6)`, id, c.FileID, ver.ID, ver.Number, editor
 func (s *Server) applySupplementEdit(ctx context.Context, tx *sql.Tx, c workingCopy, q questionRow, text string, verAt time.Time) (string, string, error) {
 	type supRow struct {
 		id        string
-		firmText  string
+		firmText  sql.NullString
 		updatedAt sql.NullTime
 	}
 	var sups []supRow
 	rows, err := tx.QueryContext(ctx, `
-SELECT id, COALESCE(firm_text, ''), firm_text_updated_at
+SELECT id, firm_text, firm_text_updated_at
   FROM supplements WHERE set_id = $1 AND question_id = $2 FOR UPDATE`, c.SetID, q.ID)
 	if err != nil {
 		return "", "", err
@@ -416,7 +421,7 @@ SELECT id, COALESCE(firm_text, ''), firm_text_updated_at
 	if sr.updatedAt.Valid && sr.updatedAt.Time.After(verAt) {
 		return readKept, "A firm supplement edit was saved after this version of the document, so the document's edit was not loaded.", nil
 	}
-	if sr.firmText != "" && normalAnswer(sr.firmText) == text {
+	if sr.firmText.Valid && normalAnswer(sr.firmText.String) == text {
 		return readUnchanged, "", nil
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE supplements SET firm_text = $2 WHERE id = $1`, sr.id, text); err != nil {
