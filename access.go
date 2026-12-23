@@ -6,7 +6,7 @@ import (
 )
 
 // requireMatter confirms the viewer may see the matter; core not_found/forbidden become
-// the module's not_found (matter wall).
+// the module's not_found.
 func (s *Server) requireMatter(ctx context.Context, tok, matterID string) (coreMatter, error) {
 	if matterID == "" {
 		return coreMatter{}, notFound()
@@ -95,7 +95,7 @@ func (s *Server) visibleMatters(ctx context.Context, tok string) (map[string]cor
 	return out, nil
 }
 
-// requireFileOnMatter loads the file and confirms it belongs to matterID and the wall.
+// requireFileOnMatter loads the file and confirms it belongs to matterID and the viewer may see it.
 func (s *Server) requireFileOnMatter(ctx context.Context, tok, matterID, fileID string) (coreFile, error) {
 	if _, err := s.requireMatter(ctx, tok, matterID); err != nil {
 		return coreFile{}, err

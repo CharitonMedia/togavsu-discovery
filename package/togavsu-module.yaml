@@ -3,7 +3,7 @@
 # production sets. Starts from a document already on the matter.
 id: discovery
 name: Discovery
-version: "1.0.3"
+version: "1.0.4"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-discovery
 license: Same as Togavsu
@@ -229,7 +229,7 @@ help:
       keywords: [client, submit, review, objection, privilege]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Share a processed set with the client. The client answers per question with uploads, saves on blur and navigation, and submits to lock. Staff review with notes, objections, privilege claims and a versioned firm answer, then mark Firm review done and Attorney approved.
+        Share a processed set with the client. The client answers per question with uploads, saves on blur and navigation, and submits to lock. Staff review with notes, objections, privilege claims and a versioned firm answer, then mark Firm review done and Attorney approved. Attorneys, staff and admins can each approve a set.
     - id: answers-received
       title: Answers received
       keywords: [opposing, compel, candor, admissions]
@@ -241,7 +241,7 @@ help:
       keywords: [exhibit, Bates, privilege log, producibility]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Mark files unreviewed, discoverable or privileged. Exhibit numbers are numerals for petitioner/plaintiff and letters for respondent/defendant. Production sets Bates-stamp discoverable files and serve the privilege log beside them.
+        Mark files unreviewed, discoverable or privileged. Every attorney, staff member and admin can mark, unless the admin lists who may in the producibility setting; everyone else then recommends a mark. Exhibit numbers are numerals for petitioner/plaintiff and letters for respondent/defendant. Production sets Bates-stamp discoverable files and serve the privilege log beside them.
     - id: agents
       title: Agent endpoints
       keywords: [api, openapi, agent]
@@ -264,10 +264,19 @@ help:
         The **Discovery** line across the top of a matter shows each open set with its progress, the next deadline (red with the word Overdue once it passes) and anything waiting on review. Its **ROGs / RFP** menu starts a set: pick the type, then the served document. Documents Doc Tender filed as discovery come first. A document starts one set of requests and one set of answers at most.
 
         Deadlines count from the day the served document was uploaded. When the certificate of service gives a different date, the set asks you to pick one and shows the deadline each gives. The firm deadline adds the response days setting, plus the mail days when it was served by mail. The client's deadline comes the client lead days earlier. Either date can be changed on the set's **Deadlines** page; the calculated date stays beside it.
+    - id: client-questions
+      title: Questions from clients
+      keywords: [client, question, ask, reply, portal]
+      covers: [/modules/discovery/tabs/matter, /modules/discovery/tabs/home]
+      body: |
+        A client answering in the client portal can press **Ask your attorney** on any request. The question goes to **Questions from clients** in the Discovery navigation, grouped by matter and set, and the set's notify list hears about it. **Send reply** puts the reply under the request on the client's page; **Mark done** takes the question off the open list. **Print this list** prints the questions and replies.
 events: [file.updated, file.trashed, doc_tender.category_updated]
 notifications:
   - kind: client_submitted
     label: Client submitted discovery answers
+    default_channels: [in_app, email]
+  - kind: client_question
+    label: A client asked a question about discovery
     default_channels: [in_app, email]
 emits:
   - discovery.set_started
@@ -375,7 +384,7 @@ settings:
     type: string
     default: "attorney"
   - key: producibility_markers
-    label: User ids that may mark producibility (comma-separated); admins always may
+    label: User ids that may mark producibility (comma-separated); empty lets every attorney, staff member and admin mark; admins always may
     type: string
     default: ""
   - key: notify_on_submit

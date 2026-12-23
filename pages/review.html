@@ -72,7 +72,7 @@
 {{if .Question.Hint}}<p class="request-hint"><span class="request-hint-label">What a full answer covers:</span> {{.Question.Hint}}</p>{{end}}
 <div class="request-answer">
 <p class="request-answer-label">Client's answer</p>
-{{if .Question.ClientAnswer}}<div class="kept-text" data-client-answer>{{.Question.ClientAnswer}}</div>{{else}}<p class="muted">No written answer.</p>{{end}}
+{{if .Question.NotApplicableReason}}<div class="kept-text" data-client-answer>Not applicable: {{.Question.NotApplicableReason}}</div>{{else if .Question.ClientAnswer}}<div class="kept-text" data-client-answer>{{.Question.ClientAnswer}}</div>{{else}}<p class="muted">No written answer.</p>{{end}}
 {{if .Files}}<p class="request-answer-label review-files-label">Files</p>
 <ul class="review-files">{{range .Files}}<li>{{or .Name .FileID}}</li>{{end}}</ul>{{end}}
 </div>
@@ -86,7 +86,7 @@
 {{define "review-versions"}}<ol class="review-versions">
 {{range $i, $v := .Versions}}<li><details class="review-version"{{if eq $i 0}} open{{end}}>
 <summary>Version {{$v.Version}}, saved {{$v.When}}{{if $v.First}} <span class="muted">(first version)</span>{{else}} <span class="muted">({{$v.Added}} words added, {{$v.Removed}} removed)</span>{{end}}</summary>
-{{if $v.First}}<div class="kept-text review-diff">{{$v.Text}}</div>{{else}}<div class="kept-text review-diff">{{range $v.Diff}}{{if .Added}}<ins><span class="sr">Added: </span>{{.Text}}</ins>{{else if .Removed}}<del><span class="sr">Removed: </span>{{.Text}}</del>{{else}}{{.Text}}{{end}}{{end}}</div>{{end}}
+{{if $v.First}}<div class="kept-text review-diff">{{$v.DisplayText}}</div>{{else}}<div class="kept-text review-diff">{{range $v.Diff}}{{if .Added}}<ins><span class="sr">Added: </span>{{.Text}}</ins>{{else if .Removed}}<del><span class="sr">Removed: </span>{{.Text}}</del>{{else}}{{.Text}}{{end}}{{end}}</div>{{end}}
 </details></li>
 {{end}}</ol>{{end}}
 
