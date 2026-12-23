@@ -11,15 +11,23 @@
 # core will accept the dotted ids. The module calls createAiCall with the underscore form.
 #
 pending:
-  - runtime: discovery.client_set_links
-    core: CORE-42
-    reason: MOD-DSC-23 needs core-managed client links for creating, copying, regenerating and revoking access.
-  - runtime: discovery.open_items_notice_delivery
-    core: CORE-42
-    reason: MOD-DSC-24 needs a core-issued set link for outstanding-items email and text notices.
   # Slice A (matterbar): the ROGs / RFP file action in the core Documents view. It waits on
   # core change C1, manifest file_items (CharitonMedia/togavsu PR 308, lane d2-core-hooks).
   # Until it lands, the info bar's ROGs / RFP menu opens the document picker.
   - field: file_items
     core: C1
     reason: Start a discovery set from a file in the Documents view.
+
+  - runtime: discovery.client_set_links
+    core: CORE-42
+    reason: MOD-DSC-23 needs core-managed client links for creating, copying, regenerating and revoking access.
+  - runtime: discovery.open_items_notice_delivery
+    core: CORE-42
+    reason: MOD-DSC-24 needs a core-issued set link for outstanding-items email and text notices.
+
+  # Slice L (reminders): reminders go by email and text without a link to the set; the
+  # client signs in to the client portal. Once the core issues discovery set links, each
+  # reminder carries the set's link (texting puts it in with link_kind and link_id).
+  - runtime: discovery.reminder_set_link
+    core: CORE-42
+    reason: Reminders carry the client's link to the set once the core issues discovery set links.

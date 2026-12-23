@@ -99,6 +99,7 @@ func New(c Config) *Server {
 	if c.DB != nil {
 		s.ensureSeed(context.Background())
 		s.startEventWorker()
+		s.startReminderTicker() // slice L: the hourly reminder check
 	}
 	return s
 }

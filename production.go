@@ -22,7 +22,7 @@ const (
 	srcFirmAttached     = "firm_attached"
 )
 
-var sourceWords = map[string]string{
+var fileSourceWords = map[string]string{
 	srcClientUpload:     "Client upload",
 	srcClientSupplement: "Client supplement",
 	srcFirmAttached:     "Attached by the firm",
@@ -59,7 +59,7 @@ type producedFile struct {
 }
 
 // SourceWord is where the file came from, in words.
-func (f producedFile) SourceWord() string { return sourceWords[f.Source] }
+func (f producedFile) SourceWord() string { return fileSourceWords[f.Source] }
 
 // StatusKey and StatusWord draw the producibility mark as a badge.
 func (f producedFile) StatusKey() string  { k, _ := producibilityTone(f.Producibility); return k }

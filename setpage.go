@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -19,7 +20,9 @@ const (
 	reviewPagePath     = "/sets/{id}/review"
 	responsePagePath   = "/sets/{id}/response"
 	receivedPagePath   = "/sets/{id}/received"
-	productionPagePath = "/productions"
+	producedPagePath   = "/sets/{id}/produced"
+	deadlinesPagePath  = "/sets/{id}/deadlines"
+	localRulesPagePath = "/sets/{id}/local-rules"
 )
 
 // Filters on the Requests tab.
@@ -37,8 +40,8 @@ type setFlow struct {
 	ReviewPage   bool
 	ResponsePage bool
 	CanApprove   bool
-	// ResponseMade is true once the response working copy exists. Slice G records it;
-	// until then it stays false and Make the response is the step after approval.
+	// ResponseMade is true once slice G's response working copy exists; Serve is then
+	// the next step after approval.
 	ResponseMade bool
 }
 
@@ -135,11 +138,12 @@ type typeCount struct {
 }
 
 func countTypes(qs []questionRow) []typeCount {
-	order := []string{"interrogatory", "request_for_production", "request_for_admission"}
+	order := []string{"interrogatory", "request_for_production", "request_for_admission", "checklist_item"}
 	words := map[string][]string{
 		"interrogatory":          {"interrogatory", "interrogatories"},
 		"request_for_production": {"request for production", "requests for production"},
 		"request_for_admission":  {"request for admission", "requests for admission"},
+		"checklist_item":         {"checklist item", "checklist items"},
 	}
 	n := map[string]int{}
 	for _, q := range qs {
@@ -171,20 +175,24 @@ type setPageData struct {
 	Filters                                               []filterChip
 	Jump                                                  []chip
 	Flags                                                 []string
-	Back                                                  string
+	Back, DatesHref, PickHref                             string
 	Tabs                                                  []tab
 	NoObjections                                          bool
 	NoObjectionsToggle                                    action
 	Client                                                *clientPanel
-	DatesHref                                             string
+	AutoStart                                             *autoStartPanel // slice L: a set started from a filed document
 }
 
 // clientPanel is the sharing status, portal access and open requests.
 type clientPanel struct {
 	Shared bool
-	Send   action
-	Access portalAccess
-	Open   []openItem
+	// ClientHref opens the set as the client sees it (slice D's client page), from the
+	// client portal's Discovery questions tab.
+	ClientHref string
+	Send       action
+	Access     portalAccess
+	Open       []openItem
+	Reminders  *reminderPanel // slice L
 }
 
 func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -227,7 +235,11 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	flow := setFlow{Set: set, ReviewPage: s.hasPage(reviewPagePath), ResponsePage: s.hasPage(responsePagePath)}
+	flow, err := s.setFlowFor(ctx, set)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	var actions []action
 	if a, ok := nextSetAction(flow, ctxTok); ok {
 		actions = append(actions, a)
@@ -259,8 +271,20 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	if noObj {
 		d.NoObjectionsToggle.Label = "Turn off No objections needed"
 	}
+	d.AutoStart = s.autoStartPanelFor(ctx, set)
+	if set.Direction == "requests_received" && s.hasPage(deadlinesPagePath) {
+		d.DatesHref = pageLink(ctxTok, "/sets/"+set.ID+"/deadlines")
+		pick, err := s.needsServiceDatePick(ctx, set.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if pick {
+			d.PickHref = d.DatesHref
+		}
+	}
 	if tabName == "client" {
-		cp, err := s.clientPanelFor(ctx, v, set)
+		cp, err := s.clientPanelFor(ctx, v, set, ctxTok)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -299,6 +323,25 @@ func (s *Server) hasPage(p string) bool {
 	return ok
 }
 
+// setFlowFor reads what the set's next step depends on.
+func (s *Server) setFlowFor(ctx context.Context, set setRow) (setFlow, error) {
+	f := setFlow{Set: set, ReviewPage: s.hasPage(reviewPagePath), ResponsePage: s.hasPage(responsePagePath)}
+	_, made, err := s.latestCopy(ctx, set.ID, copyResponse)
+	f.ResponseMade = made
+	return f, err
+}
+
+// needsServiceDatePick reports whether slice A asks staff to pick the date a set's
+// deadlines count from: the certificate of service and the received date differ.
+func (s *Server) needsServiceDatePick(ctx context.Context, setID string) (bool, error) {
+	var pick bool
+	err := s.c.DB.QueryRowContext(ctx, `SELECT basis_needs_pick FROM set_deadlines WHERE set_id = $1`, setID).Scan(&pick)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return pick, err
+}
+
 // setTabs is the row of tabs across a set: Requests and Client here, then the pages
 // other slices add, each only once its route is registered.
 func (s *Server) setTabs(set setRow, ctxTok, current string) []tab {
@@ -314,8 +357,10 @@ func (s *Server) setTabs(set setRow, ctxTok, current string) []tab {
 	}{
 		{"Review", reviewPagePath, pageLink(ctxTok, ret+"/review"), received},
 		{"Response", responsePagePath, pageLink(ctxTok, ret+"/response"), received},
-		{"Answers received", receivedPagePath, pageLink(ctxTok, ret+"/received"), !received},
-		{"Production", productionPagePath, pageLink(ctxTok, productionPagePath, "matter_id", set.MatterID), received},
+		{"Produced", producedPagePath, pageLink(ctxTok, ret+"/produced"), received},
+		{"Answers received", receivedPagePath, pageLink(ctxTok, ret+"/received"), set.Direction == "answers_received"},
+		{"Deadlines", deadlinesPagePath, pageLink(ctxTok, ret+"/deadlines"), received},
+		{"Local rules", localRulesPagePath, pageLink(ctxTok, ret+"/local-rules"), true},
 	}
 	for _, m := range more {
 		if m.show && s.hasPage(m.pattern) {
@@ -383,16 +428,18 @@ func (s *Server) fillRequests(ctx context.Context, d *setPageData, set setRow, c
 }
 
 // clientPanelFor builds the Client tab.
-func (s *Server) clientPanelFor(ctx context.Context, v viewer, set setRow) (clientPanel, error) {
+func (s *Server) clientPanelFor(ctx context.Context, v viewer, set setRow, ctxTok string) (clientPanel, error) {
 	open, err := s.openItemsFor(ctx, set.ID)
 	if err != nil {
 		return clientPanel{}, err
 	}
 	return clientPanel{
-		Shared: set.SharedAt.Valid,
-		Access: s.portalAccess(ctx, v.Token, set.MatterID),
-		Open:   open,
-		Send:   action{Label: "Send to client", Kind: "primary", API: "sets/" + set.ID + "/share", Return: "/sets/" + set.ID + "?tab=client"},
+		Shared:     set.SharedAt.Valid,
+		ClientHref: pageLink(ctxTok, "/client/sets/"+set.ID),
+		Access:     s.portalAccess(ctx, v.Token, set.MatterID),
+		Open:       open,
+		Reminders:  s.reminderPanelFor(ctx, set, v.Token),
+		Send:       action{Label: "Send to client", Kind: "primary", API: "sets/" + set.ID + "/share", Return: "/sets/" + set.ID + "?tab=client"},
 	}, nil
 }
 
@@ -442,7 +489,11 @@ func (s *Server) getSetNextAction(w http.ResponseWriter, r *http.Request, v view
 		s.fail(w, r, err)
 		return
 	}
-	flow := setFlow{Set: set, ReviewPage: s.hasPage(reviewPagePath), ResponsePage: s.hasPage(responsePagePath)}
+	flow, err := s.setFlowFor(r.Context(), set)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	out := map[string]any{"set_id": set.ID, "status": set.Status, "next": nil}
 	if a, ok := nextSetAction(flow, ""); ok {
 		next := map[string]any{"label": a.Label}

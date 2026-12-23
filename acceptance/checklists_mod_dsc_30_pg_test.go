@@ -56,6 +56,11 @@ func TestMODDSC30Checklists(t *testing.T) {
 	}
 	matter := k.Open
 
+	// The setup checklist's line is To do until the firm saves a checklist.
+	if done(k.setupLines(coretest.Admin)["checklists"]) {
+		t.Fatal("the firm checklists setup line is Done before any checklist is saved")
+	}
+
 	// Staff can view and preview, but adding a checklist is an admin change.
 	k.want(k.do(coretest.Staff, "POST", "/api/checklists", "", &form{fileName: "a.txt", data: []byte(checklistTxt)}), http.StatusNotFound)
 	pv := k.want(k.do(coretest.Staff, "POST", "/api/checklists/preview", "", &form{fileName: "custody.ts", data: []byte(checklistTS)}), http.StatusOK)
@@ -78,6 +83,9 @@ func TestMODDSC30Checklists(t *testing.T) {
 	}
 	if n := k.moduleCount(`SELECT COUNT(*) FROM checklists`); n != 2 {
 		t.Fatalf("checklists kept: %d, want 2", n)
+	}
+	if line := k.setupLines(coretest.Staff)["checklists"]; !done(line) || str(line["detail"]) != "2 checklists saved." {
+		t.Fatalf("the firm checklists setup line after two saves: %v", line)
 	}
 
 	list := k.want(k.do(coretest.Staff, "GET", "/admin/checklists", "", nil), http.StatusOK).Body

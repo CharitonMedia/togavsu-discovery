@@ -176,3 +176,52 @@ func TestSetSubtitle(t *testing.T) {
 		t.Errorf("subtitle without dates %q", got)
 	}
 }
+
+// With every slice joined, the set page's tabs reach each part of a set: the review,
+// response, produced list, deadlines and local rules for requests served on the client,
+// and the answers received page for answers received.
+func TestSetTabsLinkEverySlice(t *testing.T) {
+	s := &Server{}
+	labels := func(set setRow) []string {
+		var out []string
+		for _, tb := range s.setTabs(set, "x", "requests") {
+			out = append(out, tb.Label+" "+tb.Href)
+		}
+		return out
+	}
+	got := strings.Join(labels(setRow{ID: "s1", MatterID: "m1", Direction: "requests_received"}), "\n")
+	for _, want := range []string{"Requests ", "Client ", "Review /m/discovery/sets/s1/review", "Response /m/discovery/sets/s1/response",
+		"Produced /m/discovery/sets/s1/produced", "Deadlines /m/discovery/sets/s1/deadlines", "Local rules /m/discovery/sets/s1/local-rules"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("requests received tabs lack %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Answers received") {
+		t.Errorf("requests received tabs link the answers received page:\n%s", got)
+	}
+	got = strings.Join(labels(setRow{ID: "s2", MatterID: "m1", Direction: "answers_received"}), "\n")
+	if !strings.Contains(got, "Answers received /m/discovery/sets/s2/received") || strings.Contains(got, "Review ") || strings.Contains(got, "Deadlines ") {
+		t.Errorf("answers received tabs:\n%s", got)
+	}
+}
+
+// When slice A asks staff to pick the date the deadlines count from, the set page says
+// so and links to the Deadlines page.
+func TestSetPagePickNotice(t *testing.T) {
+	sp := samplePages(t)
+	p := sp["set"]
+	d := p.Data.(setPageData)
+	d.DatesHref, d.PickHref = "/m/discovery/sets/s1/deadlines?context=x", "/m/discovery/sets/s1/deadlines?context=x"
+	p.Data = d
+	page := drawPage(t, "set", p)
+	for _, want := range []string{"Pick the date the deadlines count from", `<a href="/m/discovery/sets/s1/deadlines?context=x">Pick the date</a>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the set page lacks %q", want)
+		}
+	}
+	d.PickHref = ""
+	p.Data = d
+	if strings.Contains(drawPage(t, "set", p), "Pick the date") {
+		t.Error("the pick notice shows with nothing to pick")
+	}
+}

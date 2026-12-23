@@ -396,8 +396,15 @@ func (s *Server) actOnEvent(ctx context.Context, ev modkit.EventPayload) error {
 		if err := s.readBackFile(ctx, ev.RecordID); err != nil {
 			return err
 		}
-		return s.reprocessSetsForFile(ctx, ev.RecordID)
+		if err := s.reprocessSetsForFile(ctx, ev.RecordID); err != nil {
+			return err
+		}
+		// Slice L: a document Doc Tender filed as discovery starts a set (MOD-DSC-33).
+		return s.autoStartFromFile(ctx, ev.RecordID)
 	case "file.trashed":
+		if err := s.forgetAutoStarts(ctx, ev.RecordID); err != nil {
+			return err
+		}
 		return s.markSourceTrashed(ctx, ev.RecordID)
 	default:
 		if s.c.Log != nil {
