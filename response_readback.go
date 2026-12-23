@@ -333,7 +333,7 @@ UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4
 // earlier read-back finished after the newer version was saved.
 func (s *Server) applyDocumentEdit(ctx context.Context, tx *sql.Tx, c workingCopy, q questionRow, text string, ver coreVersion, verAt time.Time, editor string) (string, string, error) {
 	if c.Kind == copySupplemental {
-		return s.applySupplementEdit(ctx, tx, c, q, text)
+		return s.applySupplementEdit(ctx, tx, c, q, text, verAt)
 	}
 	var latest, srcKind, srcFileID string
 	var srcVerNum int
@@ -374,26 +374,44 @@ VALUES ($1,'document',$2,$3,$4,$5,$6)`, id, c.FileID, ver.ID, ver.Number, editor
 }
 
 // applySupplementEdit puts an edit to a supplemental copy into the firm's version of the
-// question's supplement. A question with several supplements is left for review.
-func (s *Server) applySupplementEdit(ctx context.Context, tx *sql.Tx, c workingCopy, q questionRow, text string) (string, string, error) {
-	var ids []string
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM supplements WHERE set_id = $1 AND question_id = $2`, c.SetID, q.ID)
+// question's supplement. A manual edit saved after the file version stands, and a
+// question with several supplements is left for review.
+func (s *Server) applySupplementEdit(ctx context.Context, tx *sql.Tx, c workingCopy, q questionRow, text string, verAt time.Time) (string, string, error) {
+	type supRow struct {
+		id        string
+		firmText  string
+		updatedAt sql.NullTime
+	}
+	var sups []supRow
+	rows, err := tx.QueryContext(ctx, `
+SELECT id, COALESCE(firm_text, ''), firm_text_updated_at
+  FROM supplements WHERE set_id = $1 AND question_id = $2 FOR UPDATE`, c.SetID, q.ID)
 	if err != nil {
 		return "", "", err
 	}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var sr supRow
+		if err := rows.Scan(&sr.id, &sr.firmText, &sr.updatedAt); err != nil {
 			rows.Close()
 			return "", "", err
 		}
-		ids = append(ids, id)
+		sups = append(sups, sr)
 	}
 	rows.Close()
-	if len(ids) != one {
+	if err := rows.Err(); err != nil {
+		return "", "", err
+	}
+	if len(sups) != one {
 		return readUnread, "Couldn't read back: this request has more than one supplement. Edit each one on the supplements list.", nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE supplements SET firm_text = $2 WHERE id = $1`, ids[zero], text); err != nil {
+	sr := sups[zero]
+	if sr.updatedAt.Valid && sr.updatedAt.Time.After(verAt) {
+		return readKept, "A firm supplement edit was saved after this version of the document, so the document's edit was not loaded.", nil
+	}
+	if sr.firmText != "" && normalAnswer(sr.firmText) == text {
+		return readUnchanged, "", nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE supplements SET firm_text = $2 WHERE id = $1`, sr.id, text); err != nil {
 		return "", "", err
 	}
 	return readSaved, "Saved as the firm's version of the supplement, edited in the document.", nil

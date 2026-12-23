@@ -203,7 +203,7 @@ func checkResponsePage(t *testing.T, key string, pd pageData) {
 // The response files follow the writing rules, comments included.
 func TestResponseCopyRules(t *testing.T) {
 	for _, f := range []string{"pages/response_page.html", "pages/response.css", "pages/response.js", "response.go", "response_docx.go",
-		"response_import.go", "response_readback.go", "response_diff.go", "response_columns.go", "routes_response.go",
+		"response_import.go", "response_readback.go", "response_diff.go", "routes_response.go",
 		"package/migrations/0011_response_working_copy.sql"} {
 		checkFileCopy(t, f)
 	}

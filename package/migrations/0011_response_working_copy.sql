@@ -69,3 +69,8 @@ CREATE TABLE response_imports (
 );
 
 CREATE INDEX response_imports_set_idx ON response_imports (set_id, created_at DESC);
+
+-- When staff last edited a supplement's firm text directly, so supplemental document
+-- read-back never overwrites a newer manual edit.
+ALTER TABLE supplements
+  ADD COLUMN firm_text_updated_at TIMESTAMPTZ NULL;

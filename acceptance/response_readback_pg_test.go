@@ -234,4 +234,31 @@ UPDATE response_copies SET final_pdf_file_id = $2, final_pdf_at = now()
 	if st := k.responseState(coretest.Staff, matter, setID); st.Status != "working_copy" {
 		t.Fatalf("new working copy version did not invalidate final_pdf: %+v", st)
 	}
+
+	// Supplemental working copy read-back preserves a newer manual supplement edit.
+	k.shareWithClient(matter, setID)
+	k.want(k.do(coretest.ClientRole, "PUT", "/api/sets/"+setID+"/questions/"+qid+"/answer", matter, map[string]any{"answer": "Client base."}), http.StatusOK)
+	k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/submit", matter, nil), http.StatusOK)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/serve", matter, nil), http.StatusOK)
+	var sup map[string]any
+	k.decode(k.want(k.do(coretest.ClientRole, "POST", "/api/sets/"+setID+"/supplements", matter, map[string]any{
+		"question_id": qid, "answer_text": "Original supplement text.",
+	}), http.StatusCreated), &sup)
+	supID := str(sup["id"])
+	var supExp map[string]any
+	k.decode(k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/export-supplemental", matter, nil), http.StatusCreated), &supExp)
+	supFID := str(supExp["file_id"])
+	k.DeliverEvents()
+	supDoc := k.currentDOCX(coretest.Staff, supFID)
+	supEdited := rewriteDOCX(t, supDoc, func(doc string) string {
+		return strings.Replace(doc, ">Original supplement text.<", ">Older supplemental doc edit.<", 1)
+	})
+	k.version(coretest.Attorney, supFID, "", "supplemental-answers.docx", supEdited)
+	k.want(k.do(coretest.Staff, "PATCH", "/api/sets/"+setID+"/supplements/"+supID, matter, map[string]any{
+		"firm_text": "Newer manual supplement edit.",
+	}), http.StatusOK)
+	k.DeliverEvents()
+	if n := k.moduleCount(`SELECT COUNT(*) FROM supplements WHERE id = $1 AND firm_text = 'Newer manual supplement edit.'`, supID); n != 1 {
+		t.Fatal("older supplemental document edit overwrote newer manual supplement edit")
+	}
 }

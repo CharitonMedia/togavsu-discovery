@@ -405,6 +405,7 @@ func (s *Server) patchSupplement(w http.ResponseWriter, r *http.Request, v viewe
 	res, err := s.c.DB.ExecContext(ctx, `
 UPDATE supplements SET
   firm_text = CASE WHEN $3 THEN NULLIF(btrim($4), '') ELSE firm_text END,
+  firm_text_updated_at = CASE WHEN $3 THEN $8 ELSE firm_text_updated_at END,
   firm_notes = CASE WHEN $5 THEN $6 ELSE firm_notes END,
   reviewed_at = CASE WHEN $7 THEN COALESCE(reviewed_at, $8) ELSE reviewed_at END,
   reviewed_by = CASE WHEN $7 THEN COALESCE(reviewed_by, $9) ELSE reviewed_by END
