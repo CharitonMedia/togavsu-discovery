@@ -17,7 +17,6 @@ func samplePages(t *testing.T) map[string]pageData {
 	t.Helper()
 	today := time.Date(2026, time.December, 19, 9, 0, 0, 0, time.UTC)
 	admin := viewer{UserID: "u1", Roles: []string{"admin"}, Token: "ctx-token"}
-	client := viewer{UserID: "c1", Roles: []string{"client"}, Token: "ctx-token"}
 	m := &coreMatter{ID: "m1", Number: "2026-0001", Name: "Sample v. Placeholder"}
 	qs := []questionRow{
 		{ID: "q1", Number: "1", ItemType: "interrogatory", ExactText: "State your full name and every address.\nInclude dates.", PlainText: "What is your name and where have you lived?",
@@ -43,14 +42,7 @@ func samplePages(t *testing.T) map[string]pageData {
 	}
 	next := action{Label: "Send to client", Kind: "primary", API: "sets/s1/share", Return: "/sets/s1"}
 	st := questionStrip("Client answers", qs, anchor, false, true)
-	cst := questionStrip("Your answers", qs, anchor, false, true).Called("Question")
-	var todo []chip
-	for _, c := range st.Cells {
-		if c.Status != stDone {
-			todo = append(todo, chip{Label: "Question " + c.Number, Href: c.Href, Status: c.Status})
-		}
-	}
-	return map[string]pageData{
+	pages := map[string]pageData{
 		"home":     {Title: "Discovery", Context: "ctx-token", CSRF: "csrf", Viewer: admin, Head: head("Discovery", "sets"), Nav: s.nav(admin, "ctx-token", "", "sets"), Data: map[string]any{"Sets": rows}},
 		"home/0":   {Title: "Discovery", Context: "ctx-token", Viewer: admin, Head: head("Discovery", "sets"), Nav: nav, Data: map[string]any{"Sets": []setSummary(nil)}},
 		"widget":   {Title: "Discovery due", Context: "ctx-token", Viewer: admin, Data: map[string]any{"Sets": rows, "Days": 14}},
@@ -63,19 +55,16 @@ func samplePages(t *testing.T) map[string]pageData {
 		"start/0":     {Title: "Start", Context: "ctx-token", CSRF: "csrf", Viewer: admin, Matter: m, Head: head("Start a discovery set", "sets"), Nav: nav, Data: map[string]any{"MatterID": m.ID, "Files": []startFile(nil), "Listed": true, "Back": "/m/discovery/matter"}},
 		"start/typed": {Title: "Start", Context: "ctx-token", CSRF: "csrf", Viewer: admin, Matter: m, Head: head("Start a discovery set", "sets"), Nav: nav, Data: map[string]any{"MatterID": m.ID, "Files": []startFile(nil), "Listed": false, "Back": "/m/discovery/matter"}},
 		"set": {Title: "First interrogatories", Context: "ctx-token", CSRF: "csrf", Viewer: admin, Matter: m, Head: head("First interrogatories", "sets", next), Nav: nav,
-			Data: map[string]any{"ID": "s1", "Title": "First interrogatories", "Status": stProgress, "Word": "Client answering", "Type": "Interrogatories",
-				"ServingParty": "Riley Placeholder", "Received": "Dec 1, 2026", "Due": newDeadline("2026-12-19", today), "Strip": st,
-				"Panel":     []panelSection{{Heading: "Instructions", Text: "Answer under oath."}, {Heading: "Definitions"}},
-				"Questions": qs, "Flags": []string{"Firm reviewed: attorney review"}, "Back": "/m/discovery/matter"}},
+			Data: sampleSetPage(qs, st, today)},
 		"set/0": {Title: "Set", Context: "ctx-token", Viewer: admin, Matter: m, Head: head("Set", "sets"), Nav: nav,
-			Data: map[string]any{"ID": "s1", "Status": stNone, "Type": "Type not set", "Strip": questionStrip("Client answers", nil, nil, false, true), "Questions": []questionRow(nil), "Back": "/m/discovery/matter"}},
-		"client": {Title: "First interrogatories", Context: "ctx-token", Viewer: client, Head: pageHead{Title: "First interrogatories"},
-			Data: map[string]any{"Title": "First interrogatories", "Questions": qs, "Strip": cst, "Todo": todo, "Submitted": false, "Instructions": "Answer each one."}},
-		"client/sent": {Title: "First interrogatories", Context: "ctx-token", Viewer: client, Head: pageHead{Title: "First interrogatories"},
-			Data: map[string]any{"Title": "First interrogatories", "Questions": []questionRow(nil), "Strip": questionStrip("Your answers", nil, nil, false, true), "Submitted": true}},
+			Data: setPageData{ID: "s1", Status: stNone, Type: "Type not set", Strip: questionStrip("Client answers", nil, nil, false, true), Back: "/m/discovery/matter"}},
 		"admin":   {Title: "Setup", Context: "ctx-token", Viewer: admin, Head: head("Setup", "setup"), Nav: s.nav(admin, "ctx-token", "", "setup"), Data: map[string]any{"Objections": []objectionRow{{Key: "overbroad", Label: "Overly broad", Body: "The request is overly broad."}}}},
 		"admin/0": {Title: "Setup", Context: "ctx-token", Viewer: admin, Head: head("Setup", "setup"), Nav: nav, Data: map[string]any{"Objections": []objectionRow(nil)}},
 	}
+	for k, v := range portalSamplePages(t) { // slice D's client pages and inbox
+		pages[k] = v
+	}
+	return pages
 }
 
 // drawPage executes a page template, sample keys like "home/0" naming the template
@@ -83,6 +72,15 @@ func samplePages(t *testing.T) map[string]pageData {
 func drawPage(t *testing.T, key string, data any) string {
 	t.Helper()
 	name, _, _ := strings.Cut(key, "/")
+	// A page with a layout draws its panels in the manifest's order (layouts.go).
+	if pd, ok := data.(pageData); ok && pd.Screen == nil {
+		sc, err := fallbackScreen(name, pd)
+		if err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		pd.Screen = sc
+		data = pd
+	}
 	var buf bytes.Buffer
 	if err := pages.ExecuteTemplate(&buf, name, data); err != nil {
 		t.Fatalf("%s: %v", key, err)

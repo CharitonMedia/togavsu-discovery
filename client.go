@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 )
 
 // clientMay keeps a client to the sets that are theirs to answer: requests received that
@@ -112,6 +113,9 @@ func (s *Server) uploadAnswerFile(w http.ResponseWriter, r *http.Request, v view
 	if err == nil {
 		err = clientMay(v, set)
 	}
+	if err == nil {
+		err = s.portalClientLock(ctx, v, set, q)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -148,16 +152,15 @@ func (s *Server) uploadAnswerFile(w http.ResponseWriter, r *http.Request, v view
 		s.fail(w, r, err)
 		return
 	}
-	out := map[string]any{"file_id": f.ID, "name": f.Name}
+	at, err := s.recordClientUpload(ctx, set.ID, q.ID, f.ID, f.Name, supplement, v.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := map[string]any{"file_id": f.ID, "name": f.Name, "uploaded_at": at.UTC().Format(time.RFC3339)}
 	if !supplement {
-		files, err := s.answerFiles(ctx, q.ID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		files = append(files, answerFile{FileID: f.ID, Name: f.Name})
-		raw, _ := json.Marshal(files)
-		res, err := s.saveClientAnswer(ctx, set.ID, q.ID, q.ClientAnswer, raw, v.UserID)
+		res, err := s.savePortalAnswer(ctx, set.ID, q.ID,
+			portalSave{Attachment: &answerFile{FileID: f.ID, Name: f.Name}}, v.UserID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -328,6 +331,9 @@ func (s *Server) addSupplement(w http.ResponseWriter, r *http.Request, v viewer)
 	if err == nil {
 		err = clientMay(v, set)
 	}
+	if err == nil {
+		err = s.portalClientLock(ctx, v, set, q)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -463,6 +469,7 @@ type clientQuestion struct {
 	ValidationStatus  string       `json:"validation_status"`
 	ValidationMessage string       `json:"validation_message"`
 	ValidationMissing string       `json:"validation_missing"`
+	portalQuestionFields
 }
 
 // clientSetView is the client answer flow page as JSON, so a client's agent reads the
@@ -470,6 +477,11 @@ type clientQuestion struct {
 func (s *Server) clientSetView(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	set, err := s.requireClientSet(ctx, v, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	extra, err := s.loadPortalExtras(ctx, v, set)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -490,12 +502,21 @@ func (s *Server) clientSetView(w http.ResponseWriter, r *http.Request, v viewer)
 		}
 		qs = append(qs, clientQuestion{ID: q.ID, Number: q.Number, ExactText: q.ExactText, PlainText: q.PlainText, SubParts: sub,
 			AnswerType: q.AnswerType, Answer: q.ClientAnswer, AnswerFiles: files, AnswerState: q.AnswerState,
-			ValidationStatus: q.ValidationStatus, ValidationMessage: q.ValidationMessage, ValidationMissing: q.ValidationMissing})
+			ValidationStatus: q.ValidationStatus, ValidationMessage: q.ValidationMessage, ValidationMissing: q.ValidationMissing,
+			portalQuestionFields: extra.fields(q)})
 	}
 	out := map[string]any{"id": set.ID, "title": set.Title, "status": set.Status, "submitted": set.SubmittedAt.Valid,
 		"can_supplement": canSupplement(set), "questions": qs}
 	if set.ResponseDeadline.Valid {
 		out["response_deadline"] = set.ResponseDeadline.Time.Format("2006-01-02")
+	}
+	due, err := s.clientDueDate(ctx, set.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if due != "" {
+		out["client_due_date"] = due
 	}
 	writeJSON(w, http.StatusOK, out)
 }

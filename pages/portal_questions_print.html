@@ -1,0 +1,20 @@
+{{/* portal-questions-print: the inbox as a page to print, grouped by matter and set. */}}
+{{define "portal-questions-print"}}{{template "bare-head" .}}
+<div class="receipt portal-print">
+<h1>{{.Head.Title}}</h1>
+<p><button type="button" class="btn btn-primary" data-portal-print>Print</button></p>
+{{with .Data}}{{if .Groups}}{{range .Groups}}<h2>{{.Name}}</h2>
+{{range .Sets}}<h3>{{.Title}}</h3>
+<ol class="portal-print-list">
+{{range .Items}}<li>
+<p><strong>Request {{.Number}}:</strong> {{.Request}}</p>
+<p>The client asked {{.Asked.Text}}:</p>
+<div class="kept-text">{{.Text}}</div>
+{{if .ReplyText}}<p>Replied {{.Replied.Text}}:</p>
+<div class="kept-text">{{.ReplyText}}</div>{{else}}<p>No reply yet.</p>{{end}}
+{{if .Closed.Set}}<p>Done {{.Closed.Text}}.</p>{{end}}
+</li>
+{{end}}</ol>
+{{end}}{{end}}{{else}}<p>No questions to print.</p>{{end}}{{end}}
+</div>
+{{template "bare-foot" .}}{{end}}

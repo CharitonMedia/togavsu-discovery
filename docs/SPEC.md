@@ -30,7 +30,7 @@ Handles written discovery on a matter: requests served on the firm's client, the
 - **The privilege log takes the next exhibit number** for the matter's side, never a hard-coded "Exhibit A".
 - **Client answer uploads** come in unreviewed and can be marked producible and numbered like any file.
 - **Production sets:** pick discoverable files, Bates-stamp derivative PDFs with a prefix and start number from settings, and serve the privilege log beside them.
-- **Templates are firm data.** The response, motion and letter templates are module library files the firm edits, with no firm identity baked in. The shipped motion template states the current Missouri standard of relevance and proportionality under Rule 56.01(b)(1) and leaves rule citations as fields the attorney confirms.
+- **Templates are firm data.** The response, motion and letter templates are module library files the firm adds and edits, with no firm identity baked in. The module ships no legal templates; the setup checklist asks the firm for each one.
 - **The client form PDF wraps text,** because the module renders it through the core's conversion instead of drawing it by hand.
 
 ### 8.4 Screens
@@ -50,7 +50,7 @@ Handles written discovery on a matter: requests served on the firm's client, the
 - **Deadlines.** The response deadline is a core deadline on the matter, with the set linked, so it shows on the core calendar.
 - **People found** in answers received can be added as contacts with role witness, after the duplicate check.
 - **Producibility** is an extension of core files in mod_discovery. Exhibit counters live per matter in mod_discovery.
-- **Exports** are DOCX built in the module and published as core files with status draft and attorney-only; Make final PDF uses the core conversion.
+- **Exports** are DOCX built in the module and published as core files with status draft; staff see them as attorneys do, unless the firm's admin has set a restriction. Make final PDF uses the core conversion.
 
 ### 8.6 Data
 
@@ -117,13 +117,13 @@ The shared rules below apply to every batch 2 module.
 - **Author and version.** Author Chariton Media for all nine. Each starts at 1.0.0.
 - **Price and license.** Eight modules are free under "Same as Togavsu", the core's source-available license. mo-estate-planning is $150 a month per firm under a Chariton Media commercial license, and its repo is private. Chariton Media sells, bills and licenses it outside Togavsu (section 15.5). The listing shows the price as the provider's information, and the author can change it (section 17), because Patrick said the fee is subject to change.
 - **Self-contained.** No module reads core tables. Each has its own schema, mod_{id} with hyphens as underscores, links to core records by id with ON DELETE RESTRICT, and copies no core record. Every file is a core file record. Modules reach each other only through core-brokered service contracts (CORE-31), never by calling another module's address.
-- **Access comes from the core.** Walls, roles and attorney-only rules are decided in the core's service layer for every module call. A service call runs as the module's service principal, which sits outside every wall: a walled matter's records are left out of its lists and not_found on its gets.
+- **Access comes from the core.** Roles and any restriction the firm's admin sets are decided in the core's service layer for every module call. Every signed-in staff, attorney and admin user reaches every matter. Staff have the same access as attorneys; only admins change settings, users, roles and access. A service call runs as the module's service principal.
 - **No restarts.** Installing, configuring, updating, disabling and removing a module never restarts the core.
 - **Endpoints for agents.** Every action on a module screen is also a JSON endpoint under /m/{id}/api/, authenticated by a context token from POST /api/v1/modules/{id}/context-tokens. Each module serves /m/{id}/api/openapi.json and lists its endpoints in its help guide.
 - **Every tunable is a setting.** Any value a firm might change is a module setting, checked by settings.CheckModule. Limits an outside service fixes stay constants.
 - **Credentials at runtime only.** Zoom, Google, NotebookLM connector and AI keys are entered by the firm admin, or for the marketplace by its operator, at runtime. Secrets sit in the core's sealed secret store or as secret settings, never in a module table, log or response. The build creates no service credential and never uses client data.
 - **Outside services are faked in every test.** No test, CI job or default setting reaches Zoom, Google, NotebookLM, a payment service or an AI provider.
-- **AI goes through the core.** Every model call is a createAiCall with a task the manifest declares in ai_tasks. The module never holds a provider key, and the core's router, wall check and call log apply.
+- **AI goes through the core.** Every model call is a createAiCall with a task the manifest declares in ai_tasks. The module never holds a provider key, and the core's router and call log apply.
 - **Time.** Every stored time is timestamptz. Provider timestamps pass through as ISO strings. Date-only values stay dates. "Today" is computed in the firm's time zone. Unified's naive-timestamp bug is the reason.
 - **Release stays private.** Images and packages stay private, and no listing goes public, until Patrick says so. The build tests against a local marketplace.
 
@@ -140,7 +140,7 @@ Every rule in batch 1 PRD section 5 holds: manifest, data, access, events, help 
 
 ### 18.3 Tests
 
-Every module has unit tests and one Postgres acceptance suite built on pkg/modulekit/coretest, which builds and signs the package with a generated test key, installs it on the composed core, approves its scopes, and drives every MOD criterion with users of every role, a walled matter, and context and agent tokens. Failure paths are part of each criterion. Outside services are fakes and local test servers only, and test helpers refuse any other host.
+Every module has unit tests and one Postgres acceptance suite built on pkg/modulekit/coretest, which builds and signs the package with a generated test key, installs it on the composed core, approves its scopes, and drives every MOD criterion with users of every role and context and agent tokens. Failure paths are part of each criterion. Outside services are fakes and local test servers only, and test helpers refuse any other host.
 
 ### 18.4 Review gate
 

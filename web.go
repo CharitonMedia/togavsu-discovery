@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/CharitonMedia/togavsu-discovery/internal/modkit"
+	"github.com/CharitonMedia/togavsu/pkg/modulekit/forms"
 )
 
 // The web layer: who is looking, how input is read, and how answers are written. Every
@@ -91,7 +92,13 @@ func (s *Server) viewer(r *http.Request) (viewer, error) {
 		MatterID *string  `json:"matter_id"`
 	}
 	if err := s.call(r.Context(), http.MethodPost, "/api/v1/modules/"+ID+"/context-tokens/verify", tok, nil, &out); err != nil {
-		return viewer{}, errNoViewer
+		// Only the core refusing the token is a missing viewer (401). A core that can't
+		// be reached or fails (5xx) is the core being unavailable, not a bad token.
+		var ce *coreError
+		if errors.As(err, &ce) && ce.Status >= http.StatusBadRequest && ce.Status < http.StatusInternalServerError {
+			return viewer{}, errNoViewer
+		}
+		return viewer{}, err
 	}
 	v := viewer{UserID: out.UserID, Roles: out.Roles, Token: tok}
 	if out.MatterID != nil {
@@ -339,7 +346,7 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, data any
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }
@@ -353,6 +360,9 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, err := pagesFS.ReadFile("pages/" + name)
+	if name == offlineQueueScript {
+		b, err = []byte(forms.OfflineQueueJS), nil
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -378,4 +388,6 @@ type pageData struct {
 	Message string
 	Head    pageHead
 	Nav     []navItem
+	// Screen is the page's panels in the viewer's order, on pages with a layout.
+	Screen *drawnScreen
 }

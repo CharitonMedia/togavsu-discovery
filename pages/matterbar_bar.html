@@ -1,0 +1,27 @@
+{{/* matterbar-menu: dict Menu ([]barItem), ID. The ROGs / RFP menu: a details element,
+     so it opens and closes without JavaScript. */}}
+{{define "matterbar-menu"}}<details class="matterbar-menu" id="{{.ID}}">
+<summary class="btn btn-primary btn-small">ROGs / RFP</summary>
+<ul class="matterbar-menu-list">
+{{range .Menu}}<li><a href="{{.Href}}">{{.Label}}</a></li>
+{{end}}</ul>
+</details>{{end}}
+
+{{/* matterbar-bar: infoBar. One line across the top of the core matter screen. */}}
+{{define "matterbar-bar"}}{{template "bare-head" .}}
+{{with .Data}}<section class="matterbar" aria-labelledby="matterbar-title">
+<h1 id="matterbar-title" class="matterbar-title">Discovery</h1>
+{{if .Sets}}<ul class="matterbar-sets" aria-label="Open sets">
+{{range .Sets}}<li class="matterbar-set st-{{.Status}}">
+<a class="matterbar-set-title" href="{{.Href}}">{{.Title}}</a>
+{{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{template "progress" .Strip.Progress}}
+{{with .DatesHref}}<a href="{{.}}">Deadlines</a>{{end}}
+{{if .NeedsPick}}<span class="matterbar-pick">Pick the service date</span>{{end}}
+</li>
+{{end}}</ul>{{else}}<p class="matterbar-none">No open sets</p>{{end}}
+<p class="matterbar-next"><span class="matterbar-label">Next deadline</span> {{if .Next}}{{template "deadline" .Next.Due}} <a href="{{.Next.Href}}">{{.Next.Title}}</a>{{else}}<span class="muted">None</span>{{end}}</p>
+{{if .Flags}}<ul class="matterbar-flags" aria-label="Needs attention">{{range .Flags}}<li>{{template "badge" (dict "Status" "attention" "Word" .)}}</li>{{end}}</ul>{{end}}
+{{template "matterbar-menu" (dict "Menu" .Menu "ID" "matterbar-menu")}}
+</section>{{end}}
+{{template "bare-foot" .}}{{end}}
