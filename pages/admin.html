@@ -1,15 +1,50 @@
+{{/* admin: /admin/library, build 1's admin page (layout page library). setup-objections:
+     the same screen from the setup checklist. Both draw setup-objections-body. */}}
 {{define "admin"}}{{template "head" .}}
 {{template "screen" .}}
 {{template "foot" .}}{{end}}
 
 {{/* Panels of Setup (layout page library). Each gets the pageData. */}}
-{{define "admin-objections"}}{{with .Data}}
+{{define "admin-objections"}}{{template "setup-objections-body" .}}{{end}}
+
+{{define "admin-about"}}<section class="card lay-note">
+<p>Objections here go into a response exactly as written. Staff pick them during firm review.</p>
+</section>{{end}}
+
+{{define "setup-objections"}}{{template "head" .}}
+{{template "setup-objections-body" .}}
+{{template "foot" .}}{{end}}
+
+{{define "setup-objections-body"}}{{with .Data}}{{$d := .}}
+{{if .Back}}<p class="back-link"><a href="{{.Back}}">Back to the setup checklist</a></p>{{end}}
+{{if .ReadOnly}}{{template "setup-readonly" .}}{{end}}
 <section class="card" aria-labelledby="objections-title">
 <header class="card-head">
 <h2 id="objections-title" class="card-title">Objection library</h2>
-<p class="card-sub">The objections staff can pick for a response. Each one goes into the response as written here.</p>
+<p class="card-sub">The objections staff can pick for a response. Each one goes into the response as written here. {{"{{party}}"}} becomes the client's role and {{"{{request_noun}}"}} the request's kind.</p>
 </header>
-{{if .Objections}}<table class="table table-stack">
+{{if .Views}}<ul class="setup-objections">
+{{range .Views}}<li class="setup-objection" id="objection-{{.Key}}">
+{{if $d.CanEdit}}<form method="post" action="{{prefix}}/api/objections">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/objections?message=Objection+saved">
+<input type="hidden" name="key" value="{{.Key}}">
+{{template "field" (dict "ID" (printf "obj-%s-label" .Key) "Name" "label" "Label" "Name" "Value" .Label "Required" true)}}
+{{template "field-area" (dict "ID" (printf "obj-%s-body" .Key) "Name" "body" "Label" "Wording in the response" "Value" .Body "Required" true)}}
+<button type="submit" class="btn btn-secondary btn-small">Save<span class="sr"> {{.Label}}</span></button>
+</form>
+<form method="post" action="{{prefix}}/api/objections/{{.Key}}/remove" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/objections?message=Objection+removed">
+<button type="submit" class="btn btn-danger btn-small">Remove<span class="sr"> {{.Label}}</span></button>
+</form>{{else}}<p class="setup-objection-name">{{.Label}}</p>
+<div class="kept-text">{{.Body}}</div>{{end}}
+<p class="setup-objection-preview"><span class="setup-preview-label">Preview for a petitioner's interrogatory:</span> {{.Preview}}</p>
+</li>
+{{end}}</ul>
+{{else if .Objections}}<table class="table table-stack">
 <thead><tr><th scope="col">Objection</th><th scope="col">Wording in the response</th></tr></thead>
 <tbody>
 {{range .Objections}}<tr><th scope="row" data-label="Objection">{{.Label}}</th><td data-label="Wording"><div class="kept-text">{{.Body}}</div></td></tr>
@@ -17,8 +52,15 @@
 </table>
 {{else}}{{template "empty" (dict "Title" "The objection library is empty" "Body" "Objections the firm adds show here, ready to pick during review.")}}{{end}}
 </section>
-{{end}}{{end}}
-
-{{define "admin-about"}}<section class="card lay-note">
-<p>Objections here go into a response exactly as written. Staff pick them during firm review.</p>
+{{if .CanEdit}}<section class="card form-card" aria-labelledby="objection-add-title">
+<h2 id="objection-add-title" class="card-title">Add an objection</h2>
+<form method="post" action="{{prefix}}/api/objections">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/objections?message=Objection+added">
+{{template "field" (dict "ID" "new-obj-label" "Name" "label" "Label" "Name" "Help" "How staff see it in the objection picker." "Required" true)}}
+{{template "field-area" (dict "ID" "new-obj-body" "Name" "body" "Label" "Wording in the response" "Help" "Use {{party}} for the client's role and {{request_noun}} for the request's kind." "Required" true)}}
+<button type="submit" class="btn btn-primary">Add the objection</button>
+</form>
 </section>{{end}}
+{{end}}{{end}}

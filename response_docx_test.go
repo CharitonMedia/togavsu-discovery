@@ -25,7 +25,7 @@ func responseTestServer(t *testing.T, extra string) (*Server, *sql.DB) {
 		HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return nil, errors.New("no core in unit test")
 		})},
-		TemplateText: func(kind string) (string, error) { return defaultResponseTemplate, nil },
+		TemplateText: func(kind string) (string, error) { return testResponseTemplate, nil },
 	}}
 	if _, err := db.Exec(`
 CREATE TABLE privilege_entries (id TEXT PRIMARY KEY, set_id TEXT, question_id TEXT, description TEXT, basis TEXT, created_at TIMESTAMPTZ);

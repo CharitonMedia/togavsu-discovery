@@ -1,0 +1,69 @@
+{{define "setup-firm"}}{{template "head" .}}
+{{with .Data}}{{$d := .}}
+<p class="back-link"><a href="{{.Back}}">Back to the setup checklist</a></p>
+{{template "setup-readonly" .}}
+{{if .Firm.Done}}{{template "notice" (dict "Tone" "done" "Text" "The firm block has everything a signature needs.")}}{{else}}{{template "notice" (dict "Tone" "attention" "Title" "The firm block isn't finished" "Text" (printf "Still needs %s." .Missing))}}{{end}}
+<section class="card" aria-labelledby="setup-firm-profile">
+<header class="card-head">
+<h2 id="setup-firm-profile" class="card-title">The firm</h2>
+<p class="card-sub">These come from the core's firm profile. Change them there and they change here.</p>
+</header>
+{{if .Firm.Readable}}<dl class="facts setup-facts">
+<div><dt>Firm name</dt><dd>{{or .Firm.Name "Not set"}}</dd></div>
+<div><dt>Address</dt><dd><span class="kept-text">{{or .Firm.Address "Not set"}}</span></dd></div>
+<div><dt>Phone</dt><dd>{{or .Firm.Phone "Not set"}}</dd></div>
+<div><dt>Email</dt><dd>{{or .Firm.Email "Not set"}}</dd></div>
+</dl>{{else}}{{template "notice" (dict "Tone" "attention" "Text" .Firm.Reason)}}{{end}}
+{{if .CanEdit}}<div class="card-actions"><a class="btn btn-secondary" href="{{.CoreFirm}}" target="_top">Change the firm profile</a></div>{{end}}
+</section>
+<section class="card" aria-labelledby="setup-firm-attorneys">
+<header class="card-head">
+<h2 id="setup-firm-attorneys" class="card-title">Attorneys</h2>
+<p class="card-sub">Each attorney who signs, with a bar number. They sign in this order.</p>
+</header>
+{{if .Firm.Attorneys}}<ul class="setup-attorneys">
+{{range .Firm.Attorneys}}<li class="setup-attorney">
+{{if $d.CanEdit}}<form method="post" action="{{prefix}}/api/setup/attorneys/{{.ID}}" class="setup-attorney-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/firm?message=Attorney+saved">
+<div class="setup-fields">
+{{template "field" (dict "ID" (printf "att-%s-name" .ID) "Name" "name" "Label" "Name" "Value" .Name "Required" true)}}
+{{template "field" (dict "ID" (printf "att-%s-bar" .ID) "Name" "bar_number" "Label" "Bar number" "Value" .BarNumber)}}
+{{template "field" (dict "ID" (printf "att-%s-email" .ID) "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Optional" true)}}
+{{template "field" (dict "ID" (printf "att-%s-phone" .ID) "Name" "phone" "Label" "Phone" "Type" "tel" "Value" .Phone "Optional" true)}}
+</div>
+<button type="submit" class="btn btn-secondary btn-small">Save<span class="sr"> {{.Name}}</span></button>
+</form>
+<form method="post" action="{{prefix}}/api/setup/attorneys/{{.ID}}/remove" class="inline-form">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/firm?message=Attorney+removed">
+<button type="submit" class="btn btn-danger btn-small">Remove<span class="sr"> {{.Name}}</span></button>
+</form>{{else}}<p class="setup-attorney-line">{{.Name}}{{if .BarNumber}}, Bar No. {{.BarNumber}}{{else}} <span class="muted">(no bar number yet)</span>{{end}}</p>{{end}}
+</li>
+{{end}}</ul>{{else}}{{template "empty" (dict "Title" "No attorneys yet" "Body" "Add each attorney who signs, with a bar number, so signatures are complete.")}}{{end}}
+</section>
+{{if .CanEdit}}<section class="card form-card" aria-labelledby="setup-firm-add">
+<h2 id="setup-firm-add" class="card-title">Add an attorney</h2>
+<form method="post" action="{{prefix}}/api/setup/attorneys">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="/admin/setup/firm?message=Attorney+added">
+<div class="setup-fields">
+{{template "field" (dict "ID" "new-att-name" "Name" "name" "Label" "Name" "Required" true)}}
+{{template "field" (dict "ID" "new-att-bar" "Name" "bar_number" "Label" "Bar number" "Help" "As it goes under the signature.")}}
+{{template "field" (dict "ID" "new-att-email" "Name" "email" "Label" "Email" "Type" "email" "Optional" true)}}
+{{template "field" (dict "ID" "new-att-phone" "Name" "phone" "Label" "Phone" "Type" "tel" "Optional" true)}}
+</div>
+<button type="submit" class="btn btn-primary">Add the attorney</button>
+</form>
+</section>{{end}}
+<section class="card" aria-labelledby="setup-firm-sample">
+<h2 id="setup-firm-sample" class="card-title">How it reads in a document</h2>
+<p class="card-sub">The {{"{{signature_block}}"}} merge field.</p>
+<div class="kept-text setup-sample">{{range .Firm.SignatureLines}}{{.}}
+{{end}}</div>
+</section>
+{{end}}
+{{template "foot" .}}{{end}}
