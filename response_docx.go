@@ -101,8 +101,10 @@ func buildMarkedDOCX(paragraphs []string) []byte {
 	body.WriteString(`<w:body>`)
 	for _, raw := range paragraphs {
 		p, starts, ends := splitMarks(raw)
-		if p == "" && len(starts)+len(ends) > zero {
-			// A line with only tokens: starts wait for the next paragraph, ends close at once.
+		if p == "" && len(starts)+len(ends) > zero && (len(starts) == zero || len(ends) == zero) {
+			// A line with only opening tokens waits for the next paragraph; one with only
+			// closing tokens closes at once. A line that both starts and ends a bookmark
+			// emits an empty bookmarked paragraph so upload-only answers stay editable.
 			openMarks = append(openMarks, starts...)
 			for _, name := range ends {
 				body.WriteString(`<w:bookmarkEnd w:id="` + strconv.Itoa(ids[name]) + `"/>`)

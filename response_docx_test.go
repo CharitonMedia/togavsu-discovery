@@ -244,4 +244,28 @@ VALUES ('sup1','s1','q1','Updated name.','[{"file_id":"f1","name":"id-card.pdf"}
 	if got := normalAnswer(read.Bookmarks[answerBookmark("1")]); got != "Updated name." {
 		t.Fatalf("supplement bookmark should hold only editable answer text, got %q", got)
 	}
+
+	// Upload-only supplements still get an editable empty bookmark while keeping the
+	// generated file list outside it.
+	if _, err := db.Exec(`
+INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q2','s1','2',2);
+INSERT INTO supplements (id, set_id, question_id, answer_text, answer_files, created_by, created_at, reviewed_at)
+VALUES ('sup2','s1','q2','','[{"file_id":"f2","name":"statement.pdf"}]','u1',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	body, err = s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := docxPlainText(body); !strings.Contains(text, "statement.pdf") {
+		t.Fatalf("upload-only supplemental export missing file list:\n%s", text)
+	}
+	read, err = readDOCX(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := read.Bookmarks[answerBookmark("2")]
+	if !ok || normalAnswer(got) != "" {
+		t.Fatalf("upload-only supplement bookmark = (%q, %v), want empty tracked bookmark", got, ok)
+	}
 }

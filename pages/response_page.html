@@ -29,6 +29,22 @@
 </section>
 
 {{if .Unread}}{{template "notice" (dict "Tone" "attention" "Title" "Couldn't read back" "Text" (printf "Requests %s: the answer's place in the working copy was removed or changed, so an edit there didn't come back. Copy any edit to the firm answer by hand, or make a new working copy." (join .Unread ", ")))}}{{end}}
+{{if .SupplementUnread}}{{template "notice" (dict "Tone" "attention" "Title" "Supplemental answers couldn't read back" "Text" (printf "Requests %s: the supplemental answer's place in the document was removed or changed, or more than one supplement exists for the request. Edit the supplement on the supplements list." (join .SupplementUnread ", ")))}}{{end}}
+{{with .Supplement}}<section class="card response-status" aria-labelledby="response-supplement-title">
+<div class="card-head response-status-head">
+<h2 id="response-supplement-title" class="card-title">Supplemental answers working copy</h2>
+</div>
+<dl class="facts">
+<div><dt>Working copy</dt><dd>Version {{.VersionNumber}}{{if $.Data.SupplementVerAt}}, saved {{$.Data.SupplementVerAt}}{{end}}</dd></div>
+<div><dt>Last read back</dt><dd>{{or $.Data.SupplementReadAt "Not read back yet"}}</dd></div>
+</dl>
+<div class="card-actions response-actions">
+<button type="button" class="btn btn-secondary" data-editor-file="{{.FileID}}">Open supplemental answers in the editor</button>
+</div>
+{{if $.Data.SupplementResults}}<ul class="response-imports">
+{{range $.Data.SupplementResults}}<li><strong>Request {{.Number}}:</strong> {{template "badge" (dict "Status" .Status "Word" .Word)}}{{if .Note}} <span class="response-result-note">{{.Note}}</span>{{end}}</li>
+{{end}}</ul>{{end}}
+</section>{{end}}
 
 <h2 class="section-title">What the response will say</h2>
 <p class="lede">The firm answer is used when there is one, then the client's answer. Objections come first, then the subject-to line.</p>

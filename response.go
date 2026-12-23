@@ -67,34 +67,47 @@ type matterFile struct {
 
 // responseView is the response page's data and getResponse's answer.
 type responseView struct {
-	SetID          string           `json:"set_id"`
-	Title          string           `json:"title"`
-	Status         string           `json:"status"`
-	StatusWord     string           `json:"status_word"`
-	Served         bool             `json:"served"`
-	ServedAt       *time.Time       `json:"served_at,omitempty"`
-	PartyRole      string           `json:"party_role"`
-	Copy           *workingCopy     `json:"working_copy"`
-	EditorPath     string           `json:"editor_path,omitempty"`
-	Supplement     *workingCopy     `json:"supplemental_copy"`
-	Answers        []copyAnswer     `json:"read_back"`
-	Unread         []string         `json:"couldnt_read_back"`
-	Items          []responseRow    `json:"preview"`
-	Imports        []responseImport `json:"imports"`
-	Files          []matterFile     `json:"matter_files"`
-	HasSupplements bool             `json:"has_supplements"`
+	SetID             string           `json:"set_id"`
+	Title             string           `json:"title"`
+	Status            string           `json:"status"`
+	StatusWord        string           `json:"status_word"`
+	Served            bool             `json:"served"`
+	ServedAt          *time.Time       `json:"served_at,omitempty"`
+	PartyRole         string           `json:"party_role"`
+	Copy              *workingCopy     `json:"working_copy"`
+	EditorPath        string           `json:"editor_path,omitempty"`
+	Supplement        *workingCopy     `json:"supplemental_copy"`
+	SupplementAnswers []copyAnswer     `json:"supplemental_read_back"`
+	SupplementUnread  []string         `json:"supplemental_couldnt_read_back"`
+	Answers           []copyAnswer     `json:"read_back"`
+	Unread            []string         `json:"couldnt_read_back"`
+	Items             []responseRow    `json:"preview"`
+	Imports           []responseImport `json:"imports"`
+	Files             []matterFile     `json:"matter_files"`
+	HasSupplements    bool             `json:"has_supplements"`
 
 	CanServe bool `json:"can_serve"`
 
 	// Page only.
-	Actions []action       `json:"-"`
-	Steps   []responseStep `json:"-"`
-	Back    string         `json:"-"`
-	Ret     string         `json:"-"`
-	ReadAt  string         `json:"-"`
-	PDFAt   string         `json:"-"`
-	VerAt   string         `json:"-"`
-	Upload  string         `json:"-"`
+	Actions           []action              `json:"-"`
+	Steps             []responseStep        `json:"-"`
+	SupplementResults []supplementResultRow `json:"-"`
+	Back              string                `json:"-"`
+	Ret               string                `json:"-"`
+	ReadAt            string                `json:"-"`
+	PDFAt             string                `json:"-"`
+	VerAt             string                `json:"-"`
+	SupplementVerAt   string                `json:"-"`
+	SupplementReadAt  string                `json:"-"`
+	Upload            string                `json:"-"`
+}
+
+// supplementResultRow is one supplemental working copy read-back result shown on the page.
+type supplementResultRow struct {
+	Number string
+	Status string
+	Word   string
+	Note   string
 }
 
 // Response status keys, in order.
@@ -145,12 +158,36 @@ func (s *Server) buildResponseView(ctx context.Context, v viewer, set setRow, m 
 		return rv, err
 	} else if ok {
 		rv.Supplement = &sc
+		rv.SupplementVerAt = timeText(sc.VersionAt, loc)
+		rv.SupplementReadAt = timeText(sc.LastReadAt, loc)
+		if rv.SupplementAnswers, err = s.copyAnswers(ctx, sc.ID); err != nil {
+			return rv, err
+		}
+		for _, a := range rv.SupplementAnswers {
+			if a.Result == readUnread {
+				rv.SupplementUnread = append(rv.SupplementUnread, a.Number)
+			}
+			if a.Result != readUnchanged {
+				rv.SupplementResults = append(rv.SupplementResults, supplementResultRow{
+					Number: a.Number,
+					Status: resultStatus(a.Result),
+					Word:   resultWords[a.Result],
+					Note:   a.Message,
+				})
+			}
+		}
 	}
 	if rv.Answers == nil {
 		rv.Answers = []copyAnswer{}
 	}
 	if rv.Unread == nil {
 		rv.Unread = []string{}
+	}
+	if rv.SupplementAnswers == nil {
+		rv.SupplementAnswers = []copyAnswer{}
+	}
+	if rv.SupplementUnread == nil {
+		rv.SupplementUnread = []string{}
 	}
 	switch {
 	case rv.Served:

@@ -208,13 +208,10 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			if !hasQ[q.ID] {
 				continue
 			}
-			// Keep the editable supplemental text inside the bookmark and any generated
-			// produced-files line outside it, so read-back never saves generated file
-			// lists into firm_text and duplicates them on later exports.
-			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:")
-			if texts := byQ[q.ID]; len(texts) > zero {
-				bodyParts = append(bodyParts, markAnswer(q.Number, strings.Join(texts, "\n\n")))
-			}
+			// Keep the editable supplemental text inside the bookmark (an empty bookmarked
+			// paragraph for upload-only supplements so staff can add text in the editor)
+			// and any generated produced-files line outside it.
+			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", markAnswer(q.Number, strings.Join(byQ[q.ID], "\n\n")))
 			for _, produced := range byQFiles[q.ID] {
 				bodyParts = append(bodyParts, produced)
 			}

@@ -74,8 +74,13 @@ type responseState struct {
 		Number string `json:"number"`
 		Result string `json:"result"`
 	} `json:"read_back"`
-	Unread  []string `json:"couldnt_read_back"`
-	Preview []struct {
+	SupplementReadBack []struct {
+		Number string `json:"number"`
+		Result string `json:"result"`
+	} `json:"supplemental_read_back"`
+	SupplementUnread []string `json:"supplemental_couldnt_read_back"`
+	Unread           []string `json:"couldnt_read_back"`
+	Preview          []struct {
 		Number string `json:"number"`
 		Answer string `json:"answer"`
 		Source string `json:"source"`
@@ -260,5 +265,13 @@ UPDATE response_copies SET final_pdf_file_id = $2, final_pdf_at = now()
 	k.DeliverEvents()
 	if n := k.moduleCount(`SELECT COUNT(*) FROM supplements WHERE id = $1 AND firm_text = 'Newer manual supplement edit.'`, supID); n != 1 {
 		t.Fatal("older supplemental document edit overwrote newer manual supplement edit")
+	}
+	st = k.responseState(coretest.Staff, matter, setID)
+	if len(st.SupplementReadBack) != 1 || st.SupplementReadBack[0].Result != "kept_newer" {
+		t.Fatalf("supplemental read-back state missing conflict: %+v", st.SupplementReadBack)
+	}
+	supPage := k.want(k.do(coretest.Staff, "GET", "/sets/"+setID+"/response", matter, nil), http.StatusOK).Body
+	if !strings.Contains(supPage, "Supplemental answers working copy") || !strings.Contains(supPage, "Kept the newer firm answer") {
+		t.Fatal("response page does not display supplemental read-back conflict")
 	}
 }
