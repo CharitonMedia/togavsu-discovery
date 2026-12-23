@@ -215,7 +215,7 @@ func (s *Server) processSet(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, setJSON(set))
+	s.doneMessage(w, r, http.StatusOK, setJSON(set), "Processing finished. Each pass shows how it went.")
 }
 
 func (s *Server) retryPass(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -239,10 +239,12 @@ func (s *Server) retryPass(w http.ResponseWriter, r *http.Request, v viewer) {
 		return
 	}
 	out := map[string]any{"ok": runErr == nil, "pass": pass, "retry": runErr != nil}
+	msg := passLabel(pass) + " finished."
 	if runErr != nil {
 		out["error"] = runErr.Error()
+		msg = passLabel(pass) + " did not finish. Its tab says what went wrong; retry when that is fixed."
 	}
-	writeJSON(w, http.StatusOK, out)
+	s.doneMessage(w, r, http.StatusOK, out, msg)
 }
 
 func (s *Server) shareSet(w http.ResponseWriter, r *http.Request, v viewer) {
