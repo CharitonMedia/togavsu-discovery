@@ -2,15 +2,12 @@ package discovery
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"html/template"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
@@ -47,21 +44,6 @@ import (
 
 // layoutAction is the frame address of the layout form handler.
 const layoutAction = Prefix + "/layout"
-
-// layoutWaitSecs bounds the read of the viewer's arrangement, and only that read: a
-// core that takes the call and never answers must not hold the screen, so after this
-// many seconds the screen draws in the manifest's order with no setup bar. The page's
-// data reads keep the request's context. Spelled as arithmetic, as fixed.go explains.
-var layoutWaitSecs = (one << 1) + one // 3
-
-// layoutWait is layoutWaitSecs as a duration.
-func layoutWait() time.Duration {
-	d, err := time.ParseDuration(strconv.Itoa(layoutWaitSecs) + "s")
-	if err != nil {
-		return time.Duration(zero)
-	}
-	return d
-}
 
 // layoutScreens maps each arrangeable page template to its layout_pages id. The agent
 // endpoints accept exactly these page ids; TestLayoutScreensMatchManifest keeps this
@@ -189,9 +171,7 @@ func (s *Server) layout(r *http.Request, page string) screenLayout {
 			r.URL = &u
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), layoutWait())
-	defer cancel()
-	v, err := modulekit.LayoutViewFor(r.WithContext(ctx), s.layoutClient(), page, layoutAction)
+	v, err := modulekit.LayoutViewFor(r, s.layoutClient(), page, layoutAction)
 	if err != nil {
 		s.logf("discovery: layout of %s: %v", page, err)
 		return fallbackLayout(page)

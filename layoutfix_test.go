@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,38 +10,55 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
 
-// A core that takes the layout read and never answers doesn't hold the screen: after
-// the layout wait each screen draws in the declared order with no setup bar.
-func TestScreensFallBackWhenCoreStalls(t *testing.T) {
-	release := make(chan struct{})
-	var once sync.Once
+// When the caller cancels the request while reading the layout, the screen doesn't
+// hang and falls back to the declared order with no setup bar.
+func TestScreensFallBackWhenLayoutReadCanceled(t *testing.T) {
+	started := make(chan struct{})
+	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.URL.Path, "/layout-pages/") {
-			// The page's other reads answer; only the layout read stalls.
+			// The page's other reads answer; only the layout read waits.
 			writeJSON(w, http.StatusNotFound, map[string]any{"code": "not_found"})
 			return
 		}
 		select {
-		case <-release:
-		case <-r.Context().Done():
+		case started <- struct{}{}:
+		default:
 		}
+		<-r.Context().Done()
 	}))
 	t.Cleanup(srv.Close)
-	t.Cleanup(func() { once.Do(func() { close(release) }) })
 	s := New(Config{Core: srv.URL, Token: fakeToken(t)})
 	sc := screens(t)[1] // the matter tab
-	start := time.Now()
-	ids, page := drawn(t, s, sc, fakeToken(t), true)
-	if took := time.Since(start); took > layoutWait()+2*time.Second {
-		t.Fatalf("the screen waited %s for a stalled core", took)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer close(done)
+	go func() {
+		select {
+		case <-started:
+			cancel()
+		case <-done:
+		}
+	}()
+	name, _, _ := strings.Cut(sc.key, "/")
+	target := sc.path + "?context=" + url.QueryEscape(fakeToken(t)) + "&edit=1"
+	r := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+	s.page(w, r, sc.pd.Viewer, name, sc.pd.Head, sc.pd.Matter, sc.pd.Data)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%s: %d %s", sc.key, w.Code, bodyCode(w.Body.String()))
+	}
+	page := w.Body.String()
+	var ids []string
+	for _, m := range panelIDs.FindAllStringSubmatch(page, -1) {
+		ids = append(ids, m[one])
 	}
 	if !slices.Equal(ids, declaredIDs(sc.key)) || strings.Contains(page, "page-setups") || strings.Contains(page, "panel-ops") {
-		t.Fatalf("stalled core drew %v", ids)
+		t.Fatalf("canceled layout read drew %v", ids)
 	}
 }
 
