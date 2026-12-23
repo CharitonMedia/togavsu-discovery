@@ -335,6 +335,11 @@ func (s *Server) applyDocumentEdit(ctx context.Context, tx *sql.Tx, c workingCop
 	if c.Kind == copySupplemental {
 		return s.applySupplementEdit(ctx, tx, c, q, text, verAt)
 	}
+	// Lock the question row (the same lock postFirmAnswer and saveFirmAnswer take) so
+	// reading the latest answer and inserting the next version serialize with manual edits.
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM questions WHERE id = $1 FOR UPDATE`, q.ID); err != nil {
+		return "", "", err
+	}
 	var latest, srcKind, srcFileID string
 	var srcVerNum int
 	var latestAt sql.NullTime

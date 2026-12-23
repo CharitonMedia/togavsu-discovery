@@ -425,6 +425,9 @@ VALUES ($1,$2,$3,'','[]',$4,$5,$6,$7,$5,$4)`, s.id(), set.ID, m.QuestionID, v.Us
 				return zero, err
 			}
 		} else {
+			if _, err := tx.ExecContext(ctx, `SELECT 1 FROM questions WHERE id = $1 FOR UPDATE`, m.QuestionID); err != nil {
+				return zero, err
+			}
 			id, err := s.insertFirmAnswer(ctx, tx, m.QuestionID, m.Imported, v.UserID, v.UserID)
 			if err != nil {
 				return zero, err
