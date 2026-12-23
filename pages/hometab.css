@@ -1,0 +1,37 @@
+/* Slice J (hometab): the Home tab and the Discovery due widget. */
+.hometab-overview { margin-bottom: var(--space-4); }
+.hometab-summary-line { font-size: var(--text-large); font-weight: 650; margin: 0; }
+.hometab-questions { margin: var(--space-2) 0 0; }
+.hometab-questions a { font-weight: 600; }
+.hometab-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin: 0 0 var(--space-4); }
+.hometab-filter .field { flex: 1 1 12rem; margin: 0; min-width: 0; }
+.hometab-filter select, .hometab-filter input { width: 100%; max-width: 100%; }
+.hometab-filter .hometab-search { flex: 2 1 16rem; }
+.hometab-filter-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.hometab-shown { color: var(--ink-2); margin: 0 0 var(--space-3); }
+.hometab-group { margin-top: var(--space-5); }
+.hometab-group-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.hometab-group-overdue .hometab-group-title { color: var(--st-overdue-ink); }
+.hometab-count { font-size: var(--text-small); font-weight: 500; color: var(--ink-2); }
+.hometab-row .set-row-title a, .hometab-row .set-row-matter { overflow-wrap: anywhere; }
+.hometab-stage { font-size: var(--text-small); color: var(--ink-2); }
+.hometab-dates { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; }
+.hometab-dates dt { font-size: var(--text-small); color: var(--muted); font-weight: 500; }
+.hometab-dates dd { margin: var(--space-1) 0 0; }
+.hometab-client { grid-column: 1 / -1; }
+.hometab-next { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+@media (max-width: 599px) {
+  .hometab-next { justify-content: stretch; }
+  .hometab-next .btn, .hometab-next .inline-form { width: 100%; }
+  .hometab-filter-actions, .hometab-filter-actions .btn { width: 100%; }
+}
+
+/* The widget fits its 4 by 3 and 6 by 4 sizes: nothing is wider than the frame. */
+.hometab-widget { min-width: 0; overflow-wrap: anywhere; }
+.hometab-widget-sub { font-size: var(--text-small); color: var(--ink-2); margin: 0 0 var(--space-2); }
+.hometab-widget .due-item { min-width: 0; }
+.hometab-widget-due { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.hometab-widget .badge { white-space: normal; }
+.hometab-widget .strip-summary { margin-bottom: var(--space-1); }
+.hometab-widget .cell-face { height: 0.5rem; }
+.hometab-widget-more { margin: var(--space-3) 0 0; font-size: var(--text-small); font-weight: 600; }
