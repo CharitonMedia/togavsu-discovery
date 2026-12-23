@@ -27,16 +27,17 @@ type importedAnswer struct {
 }
 
 var (
-	itemWords   = `(?:interrogator(?:y|ies)|requests?\s+for\s+(?:the\s+)?production(?:\s+of\s+documents)?|requests?\s+for\s+admissions?|requests?|questions?|rogs?|rfps?|rfas?)`
-	numberWords = `(\d+[a-z]?(?:\s*(?:to|through|thru|-|\x{2013})\s*\d+[a-z]?)?)`
-	headingRE   = regexp.MustCompile(`(?i)^` + itemWords + `\s*(nos?\.?|numbers?|#)?\s*` + numberWords + `\s*([:.)])?\s*(.*)$`)
-	answerRE    = regexp.MustCompile(`(?i)^(?:supplemental\s+|amended\s+)?(?:answer|response)(?:\s+to\s+` + itemWords + `\s*(?:nos?\.?|numbers?|#)?\s*` + numberWords + `)?\s*[:.]\s*(.*)$`)
-	objectionRE = regexp.MustCompile(`(?i)^objections?\s*[:.]\s*(.*)$`)
-	stopRE      = regexp.MustCompile(`(?i)^(?:respectfully submitted|certificate of service|exhibit\s+\S+\s*:\s*privilege log)`)
-	subjectToRE = regexp.MustCompile(`(?i)^subject to and without waiving`)
-	withheldRE  = regexp.MustCompile(`(?i)^information responsive to this .* is withheld under a claim of privilege`)
-	rangeRE     = regexp.MustCompile(`(?i)\s*(?:to|through|thru|-|\x{2013})\s*`)
-	mdLeadRE    = regexp.MustCompile(`^(?:#+|>+|[-*]\s+)\s*`)
+	itemWords         = `(?:interrogator(?:y|ies)|requests?\s+for\s+(?:the\s+)?production(?:\s+of\s+documents)?|requests?\s+for\s+admissions?|requests?|questions?|rogs?|rfps?|rfas?)`
+	numberWords       = `(\d+[a-z]?(?:\s*(?:to|through|thru|-|\x{2013})\s*\d+[a-z]?)?)`
+	headingRE         = regexp.MustCompile(`(?i)^` + itemWords + `\s*(nos?\.?|numbers?|#)?\s*` + numberWords + `\s*([:.)])?\s*(.*)$`)
+	answerRE          = regexp.MustCompile(`(?i)^(?:supplemental\s+|amended\s+)?(?:answer|response)(?:\s+to\s+` + itemWords + `\s*(?:nos?\.?|numbers?|#)?\s*` + numberWords + `)?\s*[:.]\s*(.*)$`)
+	objectionRE       = regexp.MustCompile(`(?i)^objections?\s*[:.]\s*(.*)$`)
+	stopRE            = regexp.MustCompile(`(?i)^(?:respectfully submitted|certificate of service|exhibit\s+\S+\s*:\s*privilege log)`)
+	subjectToRE       = regexp.MustCompile(`(?i)^subject to and without waiving`)
+	subjectToClauseRE = regexp.MustCompile(`(?i)^subject to and without waiving[^:\n]*:\s*`)
+	withheldRE        = regexp.MustCompile(`(?i)^information responsive to this .* is withheld under a claim of privilege`)
+	rangeRE           = regexp.MustCompile(`(?i)\s*(?:to|through|thru|-|\x{2013})\s*`)
+	mdLeadRE          = regexp.MustCompile(`^(?:#+|>+|[-*]\s+)\s*`)
 )
 
 // numberKey is a request number as imports match it: "3 - 5" and "3 to 5" are both 3to5.
@@ -122,14 +123,32 @@ func parseImportedText(text string) []importedAnswer {
 	return out
 }
 
+// stripSubjectTo removes a leading "Subject to and without waiving ..., <party> states:"
+// clause and returns any substantive answer text that follows it on the same line.
+func stripSubjectTo(line string) (string, bool) {
+	if !subjectToRE.MatchString(line) {
+		return line, false
+	}
+	if loc := subjectToClauseRE.FindStringIndex(line); loc != nil {
+		return strings.TrimSpace(line[loc[one]:]), true
+	}
+	return "", true
+}
+
 // answerText is the item's answer. With an answer label it is the lines after it; in
 // Discovery's export layout (no label) it is the lines after the request text, the
 // objection and the subject-to line, up to the privilege line.
 func (it importedAnswer) answerText(q questionRow) string {
 	if it.Marked {
 		lines := it.Answer
-		if len(lines) > zero && subjectToRE.MatchString(lines[zero]) {
-			lines = lines[one:]
+		if len(lines) > zero {
+			if rest, ok := stripSubjectTo(lines[zero]); ok {
+				if rest != "" {
+					lines = append([]string{rest}, lines[one:]...)
+				} else {
+					lines = lines[one:]
+				}
+			}
 		}
 		return joinAnswer(lines)
 	}
@@ -147,7 +166,15 @@ func (it importedAnswer) answerText(q questionRow) string {
 	objection := squash(q.ObjectionText)
 	for len(lines) > zero {
 		l := squash(lines[zero])
-		if l == "" || (objection != "" && strings.Contains(objection, l)) || subjectToRE.MatchString(lines[zero]) {
+		if l == "" || (objection != "" && strings.Contains(objection, l)) {
+			lines = lines[one:]
+			continue
+		}
+		if rest, ok := stripSubjectTo(lines[zero]); ok {
+			if rest != "" {
+				lines = append([]string{rest}, lines[one:]...)
+				break
+			}
 			lines = lines[one:]
 			continue
 		}

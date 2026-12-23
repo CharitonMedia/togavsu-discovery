@@ -194,7 +194,7 @@ func (s *Server) buildResponseView(ctx context.Context, v viewer, set setRow, m 
 	switch {
 	case rv.Served:
 		rv.Status = respServed
-	case rv.Copy != nil && rv.Copy.FinalPDFFileID != "":
+	case rv.Copy != nil && rv.Copy.FinalPDFFileID != "" && (rv.Copy.FinalPDFVersionID == "" || rv.Copy.FinalPDFVersionID == rv.Copy.VersionID):
 		rv.Status = respPDF
 	case rv.Copy != nil:
 		rv.Status = respCopy
@@ -486,16 +486,20 @@ func (s *Server) readBackResponse(w http.ResponseWriter, r *http.Request, v view
 	s.done(w, r, http.StatusOK, sum)
 }
 
-// noteFinalPDF records the final PDF made from a working copy, so the response page can
-// show it. A PDF of any other file changes nothing.
-func (s *Server) noteFinalPDF(ctx context.Context, setID, sourceID, pdfID string) {
+// noteFinalPDF records the final PDF made from a working copy version, so the response
+// page can show it. If a newer version of the working copy was already read back, the
+// older conversion does not reinstate final-PDF readiness.
+func (s *Server) noteFinalPDF(ctx context.Context, setID, sourceID, srcVerID string, srcVerNum int, pdfID string) {
 	if s.c.DB == nil || pdfID == "" {
 		return
 	}
 	now := s.now()
 	if _, err := s.c.DB.ExecContext(ctx, `
-UPDATE response_copies SET final_pdf_file_id = $3, final_pdf_at = $4, updated_at = $4 WHERE set_id = $1 AND file_id = $2`,
-		setID, sourceID, pdfID, now); err != nil {
+UPDATE response_copies
+   SET final_pdf_file_id = $3, final_pdf_at = $4, final_pdf_version_id = $5, updated_at = $4
+ WHERE set_id = $1 AND file_id = $2
+   AND ($6 = 0 OR version_number <= $6)`,
+		setID, sourceID, pdfID, now, srcVerID, srcVerNum); err != nil {
 		s.logf("discovery: note final PDF: %v", err)
 	}
 }

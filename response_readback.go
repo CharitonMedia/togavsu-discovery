@@ -22,20 +22,21 @@ const (
 
 // workingCopy is one response_copies row.
 type workingCopy struct {
-	ID             string     `json:"id"`
-	SetID          string     `json:"set_id"`
-	FileID         string     `json:"file_id"`
-	Kind           string     `json:"kind"`
-	VersionID      string     `json:"version_id"`
-	VersionNumber  int        `json:"version_number"`
-	VersionAt      *time.Time `json:"version_at"`
-	FinalPDFFileID string     `json:"final_pdf_file_id,omitempty"`
-	FinalPDFAt     *time.Time `json:"final_pdf_at,omitempty"`
-	ReadStatus     string     `json:"read_status"`
-	ReadMessage    string     `json:"read_message,omitempty"`
-	LastReadAt     *time.Time `json:"last_read_at"`
-	CreatedBy      string     `json:"created_by"`
-	CreatedAt      time.Time  `json:"created_at"`
+	ID                string     `json:"id"`
+	SetID             string     `json:"set_id"`
+	FileID            string     `json:"file_id"`
+	Kind              string     `json:"kind"`
+	VersionID         string     `json:"version_id"`
+	VersionNumber     int        `json:"version_number"`
+	VersionAt         *time.Time `json:"version_at"`
+	FinalPDFFileID    string     `json:"final_pdf_file_id,omitempty"`
+	FinalPDFAt        *time.Time `json:"final_pdf_at,omitempty"`
+	FinalPDFVersionID string     `json:"final_pdf_version_id,omitempty"`
+	ReadStatus        string     `json:"read_status"`
+	ReadMessage       string     `json:"read_message,omitempty"`
+	LastReadAt        *time.Time `json:"last_read_at"`
+	CreatedBy         string     `json:"created_by"`
+	CreatedAt         time.Time  `json:"created_at"`
 }
 
 // copyAnswer is one answer's read-back result.
@@ -58,13 +59,13 @@ const (
 type rowScanner interface{ Scan(...any) error }
 
 const copyColumns = `id, set_id, file_id, kind, version_id, version_number, version_at, COALESCE(final_pdf_file_id, ''),
-       final_pdf_at, read_status, read_message, last_read_at, created_by, created_at`
+       final_pdf_at, final_pdf_version_id, read_status, read_message, last_read_at, created_by, created_at`
 
 func scanCopy(r rowScanner) (workingCopy, error) {
 	var c workingCopy
 	var vAt, pdfAt, readAt sql.NullTime
 	if err := r.Scan(&c.ID, &c.SetID, &c.FileID, &c.Kind, &c.VersionID, &c.VersionNumber, &vAt, &c.FinalPDFFileID,
-		&pdfAt, &c.ReadStatus, &c.ReadMessage, &readAt, &c.CreatedBy, &c.CreatedAt); err != nil {
+		&pdfAt, &c.FinalPDFVersionID, &c.ReadStatus, &c.ReadMessage, &readAt, &c.CreatedBy, &c.CreatedAt); err != nil {
 		return workingCopy{}, err
 	}
 	c.VersionAt, c.FinalPDFAt, c.LastReadAt = timePtr(vAt), timePtr(pdfAt), timePtr(readAt)
@@ -244,8 +245,9 @@ func (s *Server) readBackCopy(ctx context.Context, tok, copyID string, force boo
 	if perr != nil {
 		if _, err := tx.ExecContext(ctx, `
 UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4, read_status = 'failed', read_message = $5,
-       final_pdf_file_id = CASE WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
-       final_pdf_at = CASE WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
+       final_pdf_file_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_file_id ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
+       final_pdf_at = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_at ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
+       final_pdf_version_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_version_id ELSE '' END WHEN version_id <> $2 THEN '' ELSE final_pdf_version_id END,
        last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, "This version isn't a DOCX Discovery can read.", now); err != nil {
 			return sum, err
 		}
@@ -318,8 +320,9 @@ ON CONFLICT (copy_id, question_id) DO UPDATE SET number = $3, doc_text = $4, res
 	}
 	if _, err := tx.ExecContext(ctx, `
 UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4, read_status = 'read', read_message = $5,
-       final_pdf_file_id = CASE WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
-       final_pdf_at = CASE WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
+       final_pdf_file_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_file_id ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
+       final_pdf_at = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_at ELSE NULL END WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
+       final_pdf_version_id = CASE WHEN final_pdf_version_id <> '' THEN CASE WHEN final_pdf_version_id = $2 THEN final_pdf_version_id ELSE '' END WHEN version_id <> $2 THEN '' ELSE final_pdf_version_id END,
        last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, msg, now); err != nil {
 		return sum, err
 	}

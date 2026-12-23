@@ -14,6 +14,7 @@ CREATE TABLE response_copies (
   version_at TIMESTAMPTZ NULL,
   final_pdf_file_id TEXT NULL REFERENCES core.files (id) ON DELETE RESTRICT,
   final_pdf_at TIMESTAMPTZ NULL,
+  final_pdf_version_id TEXT NOT NULL DEFAULT '',
   read_status TEXT NOT NULL DEFAULT 'made' CHECK (read_status IN ('made', 'read', 'failed')),
   read_message TEXT NOT NULL DEFAULT '',
   last_read_at TIMESTAMPTZ NULL,
