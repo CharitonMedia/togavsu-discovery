@@ -138,6 +138,20 @@ func (s *Server) startDeadlines(ctx context.Context, v viewer, matterID, title s
 		FirmDue: dateText(res.Firm), ClientDue: dateText(res.Client)}
 	firmTitle := "Discovery response: " + title
 	clientTitle := "Client answers due: " + title
+	key := sha256.Sum256([]byte("discovery:start-deadlines:" + matterID + ":" + f.ID))
+	if v.Token == "" {
+		// Service-principal auto-start creates the pair through POST /api/v1/deadlines,
+		// because /api/v1/deadlines:bulk requires a viewer context.
+		var err error
+		if out.FirmID, err = s.createDeadline(ctx, "", matterID, firmTitle, out.FirmDue, v.UserID, fmt.Sprintf("%x:firm", key)); err != nil {
+			return out, err
+		}
+		if out.ClientID, err = s.createDeadline(ctx, "", matterID, clientTitle, out.ClientDue, v.UserID, fmt.Sprintf("%x:client", key)); err != nil {
+			_ = s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+url.PathEscape(out.FirmID), "", map[string]any{"status": "waived"}, nil)
+			return out, err
+		}
+		return out, nil
+	}
 	payload, err := json.Marshal(map[string]any{"items": []map[string]string{
 		{"matter_id": matterID, "title": firmTitle, "due_on": out.FirmDue, "responsible_user_id": v.UserID},
 		{"matter_id": matterID, "title": clientTitle, "due_on": out.ClientDue, "responsible_user_id": v.UserID},
@@ -147,7 +161,6 @@ func (s *Server) startDeadlines(ctx context.Context, v viewer, matterID, title s
 	}
 	// Core creates the pair in one transaction and replays the same start request
 	// if its local set transaction needs to be retried.
-	key := sha256.Sum256([]byte("discovery:start-deadlines:" + matterID + ":" + f.ID))
 	resp, err := s.request(ctx, http.MethodPost, "/api/v1/deadlines:bulk", v.Token, map[string]string{
 		"Content-Type": "application/json", "Idempotency-Key": fmt.Sprintf("%x", key),
 	}, bytes.NewReader(payload))

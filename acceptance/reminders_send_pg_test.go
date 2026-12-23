@@ -74,8 +74,12 @@ func (k *kit) installReminderTexting() *reminderTexting {
 			}
 			var body map[string]any
 			_ = json.Unmarshal(raw, &body)
+			send := body
+			if in, ok := body["input"].(map[string]any); ok {
+				send = in
+			}
 			f.mu.Lock()
-			f.sends = append(f.sends, body)
+			f.sends = append(f.sends, send)
 			f.ctx = append(f.ctx, r.Header.Get(modulekit.ContextHeader))
 			refusal := f.refusal
 			f.mu.Unlock()
@@ -85,7 +89,7 @@ func (k *kit) installReminderTexting() *reminderTexting {
 				_, _ = w.Write([]byte(`{"code":"` + refusal + `","message":"Synthetic refusal","message_id":"synthetic-text-q","send_at":"2026-12-20T14:00:00Z"}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"message_id":"synthetic-text-1","status":"sent"}`))
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":"synthetic-text-1","status":"sent"}}`))
 		})
 	})
 	pub, priv, err := ed25519.GenerateKey(nil)

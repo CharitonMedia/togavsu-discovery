@@ -83,7 +83,7 @@ func TestClaimReminderRetriesOnlyFailedChannels(t *testing.T) {
 	// Once a sending claim is stale (abandoned after a stop or timeout), a later check
 	// recovers only that unfinished channel and leaves the already-sent email alone.
 	if _, err := db.Exec(`UPDATE set_reminders SET sent_at = $1 WHERE set_id = 'set-1' AND remind_on = $2::date`,
-		s.now().Add(-reminderClaimStale-time.Minute), dateText(seven.On)); err != nil {
+		s.now().Add(-reminderClaimStale()-time.Minute), dateText(seven.On)); err != nil {
 		t.Fatal(err)
 	}
 	if c, err = s.claimReminder(ctx, "set-1", seven, due, first); err != nil || c.Email || !c.Text || c.PrevEmail.Status != chSent || c.PrevText.Status != chSending {

@@ -50,13 +50,22 @@ const (
 var (
 	// reminderTickMinutes is how often the module looks for reminders that are due.
 	reminderTickMinutes = (one << 6) - (one << 2) // 60
-	// reminderClaimStale is how long a sending claim may sit before a later check
+	// reminderClaimStaleMinutes is how long a sending claim may sit before a later check
 	// treats it as abandoned (for example after a crash) and recovers it.
-	reminderClaimStale = time.Duration((one<<4)-one) * time.Minute // 15m
+	reminderClaimStaleMinutes = (one << 4) - one // 15
 	// fallbackReminderDays is the reminder_days_before default, used when the setting
 	// can't be read.
 	fallbackReminderDays = []int{(one << 3) - one, one + one + one, one} // 7, 3, 1
 )
+
+// reminderClaimStale is reminderClaimStaleMinutes as a time.Duration.
+func reminderClaimStale() time.Duration {
+	d, err := time.ParseDuration(strconv.Itoa(reminderClaimStaleMinutes) + "m")
+	if err != nil {
+		return time.Duration(zero)
+	}
+	return d
+}
 
 // reminderRunLockKey is the advisory lock one reminder check holds.
 func reminderRunLockKey() int64 {
@@ -518,7 +527,7 @@ func (s *Server) remindSet(ctx context.Context, setID string, rs reminderSetting
 				out.Email = s.emailClient(ctx, set.MatterID, contacts, words)
 			}
 			if sendText {
-				out.Text = s.textClient(ctx, set.MatterID, contacts, words.Text)
+				out.Text = s.textClient(ctx, set.ID, day, set.MatterID, contacts, words.Text)
 			}
 		}
 	}
@@ -590,7 +599,7 @@ SELECT email_status, email_message, text_status, text_message, sent_at FROM set_
 		return c, err
 	}
 	now := s.now()
-	stale := !now.Before(claimedAt.Add(reminderClaimStale))
+	stale := !now.Before(claimedAt.Add(reminderClaimStale()))
 	c.Email = c.PrevEmail.Status == chFailed || (c.PrevEmail.Status == chSending && stale)
 	c.Text = c.PrevText.Status == chFailed || (c.PrevText.Status == chSending && stale)
 	if !c.Email && !c.Text {
@@ -752,8 +761,9 @@ func (s *Server) textingLinked(ctx context.Context) (bool, error) {
 }
 
 // textClient texts a reminder to the matter's primary client through sms.send.v1 as the
-// module, kind reminder.
-func (s *Server) textClient(ctx context.Context, matterID string, contacts []string, body string) channelResult {
+// module, kind reminder. A stable request_id per set and day prevents duplicate texts if
+// an abandoned send is retried.
+func (s *Server) textClient(ctx context.Context, setID, day, matterID string, contacts []string, body string) channelResult {
 	if len(contacts) == zero {
 		return channelResult{Status: chNoClient, Message: "This matter has no client party to text."}
 	}
@@ -768,12 +778,42 @@ func (s *Server) textClient(ctx context.Context, matterID string, contacts []str
 		return channelResult{Status: "not_installed", Message: textingMissing}
 	}
 	var out struct {
+		OK     *bool  `json:"ok"`
 		Status string `json:"status"`
+		Result struct {
+			Status string `json:"status"`
+		} `json:"result"`
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
 	}
+	reqID := "discovery-reminder-" + setID + "-" + day
 	err = s.call(ctx, http.MethodPost, "/api/v1/modules/contracts/"+smsContract+"/send", "",
-		map[string]any{"contact_id": contacts[zero], "matter_id": matterID, "body": body, "kind": "reminder"}, &out)
+		map[string]any{
+			"request_id": reqID,
+			"input":      map[string]any{"contact_id": contacts[zero], "matter_id": matterID, "body": body, "kind": "reminder"},
+		}, &out)
 	if err == nil {
-		if out.Status == chQueued {
+		if (out.OK != nil && !*out.OK) || (out.Error != nil && out.Error.Code != "") {
+			code := ""
+			if out.Error != nil {
+				code = out.Error.Code
+			}
+			if code == "quiet_hours" {
+				return channelResult{Status: chQueued, Message: "It's quiet hours for texting, so the text goes when they end."}
+			}
+			if res, ok := smsRefusals[code]; ok {
+				return res
+			}
+			s.logf("discovery: reminder text refused (%s)", code)
+			return channelResult{Status: chFailed, Message: "The text didn't go. Discovery tries again within the hour."}
+		}
+		status := out.Result.Status
+		if status == "" {
+			status = out.Status
+		}
+		if status == chQueued {
 			return channelResult{Status: chQueued, Message: "Texting took the text and sends it shortly."}
 		}
 		return channelResult{Status: chSent, Message: "Texted the client."}
