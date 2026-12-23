@@ -192,7 +192,7 @@ SELECT id, title, status, COALESCE(to_char(response_deadline, 'YYYY-MM-DD'), '')
 func (s *Server) loadSet(ctx context.Context, id string) (setRow, error) {
 	var set setRow
 	err := s.c.DB.QueryRowContext(ctx, `
-SELECT s.id, s.matter_id, s.source_file_id, s.direction, s.set_type, s.type_override, s.status, s.title, s.serving_party,
+SELECT s.id, s.matter_id, COALESCE(s.source_file_id, ''), s.direction, s.set_type, s.type_override, s.status, s.title, s.serving_party,
        s.date_served, s.response_deadline, s.deadline_id, s.shared_at, s.submitted_at, s.firm_review_done_at,
        s.attorney_approved_at, s.served_at, s.client_position_asked, s.party_role,
        COALESCE(t.definitions, ''), COALESCE(t.instructions, '')

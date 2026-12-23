@@ -34,13 +34,18 @@ func (s *Server) runProcessing(ctx context.Context, tok, setID string) error {
 // runProcessingLocked processes a set; the caller holds the set's processing lock.
 func (s *Server) runProcessingLocked(ctx context.Context, tok, setID string) error {
 	{
-		var direction, matterID, override string
+		var direction, matterID, override, setType string
 		var md string
 		err := s.c.DB.QueryRowContext(ctx, `
-SELECT s.direction, s.matter_id, COALESCE(s.type_override, ''), t.markdown_body
-  FROM sets s JOIN set_texts t ON t.set_id = s.id WHERE s.id = $1`, setID).Scan(&direction, &matterID, &override, &md)
+SELECT s.direction, s.matter_id, COALESCE(s.type_override, ''), t.markdown_body, s.set_type
+  FROM sets s JOIN set_texts t ON t.set_id = s.id WHERE s.id = $1`, setID).Scan(&direction, &matterID, &override, &md, &setType)
 		if err != nil {
 			return err
+		}
+		if setType == "checklist" {
+			// A firm checklist has no served document to read: its requests are the
+			// checklist's items and the set starts ready to send.
+			return nil
 		}
 		defs, ins := extractDefinitionsAndInstructions(md)
 		if _, err := s.c.DB.ExecContext(ctx, `UPDATE set_texts SET definitions = $2, instructions = $3, updated_at = $4 WHERE set_id = $1`,
