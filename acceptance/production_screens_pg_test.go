@@ -461,3 +461,34 @@ func TestProductionRedactedCopyInProduction(t *testing.T) {
 		t.Fatalf("a trashed copy must stop the production: %d %s", r.Code, r.Body)
 	}
 }
+
+// Stamping an exhibit or creating a Bates production preserves an attorney_only source
+// file's restriction on the stamped derivative so staff cannot open it, while copies of
+// unrestricted files stay open to staff.
+func TestProductionPreservesAttorneyOnlySource(t *testing.T) {
+	k := installed(t)
+	w := k.world()
+	restricted := k.file(coretest.Attorney, w.Matter, "restricted-exhibit.pdf", minimalPDF(), map[string]any{"attorney_only": true})
+	k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/producibility/bulk", w.Matter, map[string]any{"file_ids": []string{restricted}, "status": "discoverable"}), http.StatusOK)
+
+	var asg map[string]any
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/exhibits", w.Matter, map[string]any{"file_id": restricted}), http.StatusCreated), &asg)
+	var stamped map[string]any
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/exhibits/"+str(asg["id"])+"/stamp", w.Matter, nil), http.StatusOK), &stamped)
+	stampedID := str(stamped["stamped_file_id"])
+	if r := k.As(coretest.Staff).Do("GET", "/api/v1/files/"+stampedID, nil); r.Code != http.StatusNotFound && r.Code != http.StatusForbidden {
+		t.Fatalf("staff opened stamped copy of attorney_only file: %d %s", r.Code, r.Body)
+	}
+	k.As(coretest.Attorney).Must(http.StatusOK, "GET", "/api/v1/files/"+stampedID, nil)
+
+	var prod map[string]any
+	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/productions", w.Matter, map[string]any{
+		"name": "Restricted production", "bates_prefix": "AO", "file_ids": []string{restricted},
+	}), http.StatusCreated), &prod)
+	item := prod["items"].([]any)[0].(map[string]any)
+	batesID := str(item["stamped_file_id"])
+	if r := k.As(coretest.Staff).Do("GET", "/api/v1/files/"+batesID, nil); r.Code != http.StatusNotFound && r.Code != http.StatusForbidden {
+		t.Fatalf("staff opened Bates copy of attorney_only file: %d %s", r.Code, r.Body)
+	}
+	k.As(coretest.Attorney).Must(http.StatusOK, "GET", "/api/v1/files/"+batesID, nil)
+}

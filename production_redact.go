@@ -205,13 +205,15 @@ SELECT id, file_id, redacted_file_id, created_at FROM redacted_copies WHERE matt
 
 // productionSources maps each file to the file a production stamps: its newest redacted
 // copy, or the file itself. A copy that was trashed or moved off the matter is refused,
-// so a production never falls back to the unredacted original without anyone knowing.
-func (s *Server) productionSources(ctx context.Context, tok, matterID string, fileIDs []string) (map[string]string, error) {
+// so a production never falls back to the unredacted original without anyone knowing. It
+// also reports which chosen redacted copies are attorney-only so stamped copies keep it.
+func (s *Server) productionSources(ctx context.Context, tok, matterID string, fileIDs []string) (map[string]string, map[string]bool, error) {
 	copies, err := s.newestRedactions(ctx, matterID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make(map[string]string, len(fileIDs))
+	restricted := make(map[string]bool, len(fileIDs))
 	for _, fid := range fileIDs {
 		c, ok := copies[fid]
 		if !ok {
@@ -220,9 +222,12 @@ func (s *Server) productionSources(ctx context.Context, tok, matterID string, fi
 		}
 		f, err := s.getFile(ctx, tok, c.RedactedFileID)
 		if err != nil || f.TrashedAt != nil || f.matter() != matterID {
-			return nil, unprocessable("the redacted copy of a file is gone; redact the file again before producing it", map[string]any{"file_id": fid})
+			return nil, nil, unprocessable("the redacted copy of a file is gone; redact the file again before producing it", map[string]any{"file_id": fid})
 		}
 		out[fid] = c.RedactedFileID
+		if f.AttorneyOnly {
+			restricted[fid] = true
+		}
 	}
-	return out, nil
+	return out, restricted, nil
 }

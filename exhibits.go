@@ -167,6 +167,11 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, err)
 		return
 	}
+	srcFile, err := s.requireFileOnMatter(ctx, v.Token, matterID, fileID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	orig, err := s.downloadFileBytes(ctx, v.Token, fileID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -178,7 +183,7 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, stampFailed("exhibit stamp failed: "+err.Error()))
 		return
 	}
-	f, err := s.publishMatterFile(ctx, v.Token, matterID, "Exhibit-"+num+".pdf", "application/pdf", stamped, false)
+	f, err := s.publishMatterFile(ctx, v.Token, matterID, "Exhibit-"+num+".pdf", "application/pdf", stamped, srcFile.AttorneyOnly)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -571,13 +576,16 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v view
 	if in.Name == "" {
 		in.Name = "Production"
 	}
+	attorneyOnly := make(map[string]bool, len(in.Files))
 	for _, fid := range in.Files {
-		if _, err := s.requireFileOnMatter(ctx, v.Token, matterID, fid); err != nil {
+		cf, err := s.requireFileOnMatter(ctx, v.Token, matterID, fid)
+		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		attorneyOnly[fid] = cf.AttorneyOnly
 		var status string
-		err := s.c.DB.QueryRowContext(ctx, `SELECT status FROM file_producibility WHERE file_id = $1 AND matter_id = $2`, fid, matterID).Scan(&status)
+		err = s.c.DB.QueryRowContext(ctx, `SELECT status FROM file_producibility WHERE file_id = $1 AND matter_id = $2`, fid, matterID).Scan(&status)
 		if err == sql.ErrNoRows || status != "discoverable" {
 			s.fail(w, r, unprocessable("only files marked discoverable may be produced", map[string]any{"file_id": fid}))
 			return
@@ -589,10 +597,15 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v view
 	}
 	// A file with a redacted copy is stamped from the newest copy; the original stays as
 	// it is and keeps its producibility mark.
-	sources, err := s.productionSources(ctx, v.Token, matterID, in.Files)
+	sources, srcRestricted, err := s.productionSources(ctx, v.Token, matterID, in.Files)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	for fid, restricted := range srcRestricted {
+		if restricted {
+			attorneyOnly[fid] = true
+		}
 	}
 	origs := make([][]byte, 0, len(in.Files))
 	for _, fid := range in.Files {
@@ -692,7 +705,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8)`, itemIDs[i], pid, it.FileID, i, it.Bates,
 	}
 	published := make([]string, 0, len(items))
 	for i := range items {
-		f, err := s.publishMatterFile(ctx, v.Token, matterID, items[i].Bates+".pdf", "application/pdf", stampedFiles[i], false)
+		f, err := s.publishMatterFile(ctx, v.Token, matterID, items[i].Bates+".pdf", "application/pdf", stampedFiles[i], attorneyOnly[items[i].FileID])
 		if err != nil {
 			s.failProductionPublish(ctx, v.Token, pid, published)
 			s.fail(w, r, err)
