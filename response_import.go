@@ -111,6 +111,12 @@ func parseImportedText(text string) []importedAnswer {
 		case inAnswer:
 			cur.Answer = append(cur.Answer, line)
 		case inObjection:
+			if rest, ok := stripSubjectTo(line); ok {
+				inAnswer, inObjection, cur.Marked = true, false, true
+				if rest != "" {
+					cur.Answer = append(cur.Answer, rest)
+				}
+			}
 			// Objection text isn't an answer.
 		default:
 			cur.Body = append(cur.Body, line)
@@ -150,7 +156,14 @@ func (it importedAnswer) answerText(q questionRow) string {
 				}
 			}
 		}
-		return joinAnswer(lines)
+		var keep []string
+		for _, l := range lines {
+			if withheldRE.MatchString(l) {
+				break
+			}
+			keep = append(keep, l)
+		}
+		return joinAnswer(keep)
 	}
 	lines := it.Body
 	exact := squash(q.ExactText)

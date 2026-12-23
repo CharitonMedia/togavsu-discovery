@@ -94,6 +94,19 @@ func TestImportMatchesByNumberAndHighlights(t *testing.T) {
 	if got := inlineBy["2"].Imported; got != "99 Main St.\nSecond line." {
 		t.Errorf("inline unmarked subject-to = %q, want %q", got, "99 Main St.\nSecond line.")
 	}
+
+	// OBJECTION: followed by an unlabelled subject-to clause ends objection mode.
+	objDoc := strings.Join([]string{
+		"INTERROGATORY NO. 1: State your full name.",
+		"OBJECTION: Overly broad.",
+		"Subject to and without waiving the foregoing objection, Petitioner states:",
+		"Avery Sample.",
+		"Information responsive to this interrogatory is withheld under a claim of privilege; see Exhibit 1, Privilege Log.",
+	}, "\n")
+	objMatches, _ := matchImport(importSet, objDoc, nil, onFileClient)
+	if len(objMatches) != 1 || objMatches[0].Imported != "Avery Sample." {
+		t.Errorf("unlabelled subject-to after OBJECTION: = %+v", objMatches)
+	}
 }
 
 // Discovery's own export layout has no ANSWER: label: the answer is what follows the
