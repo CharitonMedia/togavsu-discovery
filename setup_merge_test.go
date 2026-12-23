@@ -104,6 +104,16 @@ func TestFillDOCXMergeFields(t *testing.T) {
 	if h := partText(t, out, "word/header1.xml"); !strings.Contains(h, "Case 2026-0001") {
 		t.Errorf("header not filled: %s", h)
 	}
+
+	// Self-closing attributed empty paragraphs must not swallow a following merge field.
+	selfClosing := testDOCX(t, "", `<w:p w:rsidR="00112233"/>`, para(run("{{body}}")))
+	scOut, err := fillDOCX(selfClosing, map[string]string{"body": "Filled body text."}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := docxPlainText(scOut); !strings.Contains(got, "Filled body text.") || strings.Contains(got, "{{body}}") {
+		t.Errorf("self-closing paragraph blocked merge field fill:\n%s", got)
+	}
 	if !strings.Contains(doc, "&amp; no fields") {
 		t.Error("text was not escaped")
 	}

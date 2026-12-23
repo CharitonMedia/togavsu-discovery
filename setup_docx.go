@@ -24,11 +24,11 @@ import (
 
 var (
 	mergeFieldRE = regexp.MustCompile(`\{\{\s*([a-z][a-z0-9_]*)\s*\}\}`)
-	paragraphRE  = regexp.MustCompile(`(?s)<w:p(?:\s[^>]*)?>.*?</w:p>`)
+	paragraphRE  = regexp.MustCompile(`(?s)<w:p(?:>|\s[^>]*[^/>]>).*?</w:p>`)
 	paraOpenRE   = regexp.MustCompile(`^<w:p(?:\s[^>]*)?>`)
-	textRunRE    = regexp.MustCompile(`(?s)(<w:t(?:\s[^>]*)?>)(.*?)(</w:t>)`)
+	textRunRE    = regexp.MustCompile(`(?s)(<w:t(?:>|\s[^>]*[^/>]>))(.*?)(</w:t>)`)
 	pPrRE        = regexp.MustCompile(`(?s)<w:pPr>.*?</w:pPr>`)
-	runRE        = regexp.MustCompile(`(?s)<w:r(?:\s[^>]*)?>.*?</w:r>`)
+	runRE        = regexp.MustCompile(`(?s)<w:r(?:>|\s[^>]*[^/>]>).*?</w:r>`)
 	rPrRE        = regexp.MustCompile(`(?s)<w:rPr>.*?</w:rPr>`)
 	docxPartRE   = regexp.MustCompile(`^word/(document|header[0-9]*|footer[0-9]*)\.xml$`)
 )
