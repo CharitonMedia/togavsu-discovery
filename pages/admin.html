@@ -1,5 +1,9 @@
 {{define "admin"}}{{template "head" .}}
-{{with .Data}}
+{{template "screen" .}}
+{{template "foot" .}}{{end}}
+
+{{/* Panels of Setup (layout page library). Each gets the pageData. */}}
+{{define "admin-objections"}}{{with .Data}}
 <section class="card" aria-labelledby="objections-title">
 <header class="card-head">
 <h2 id="objections-title" class="card-title">Objection library</h2>
@@ -13,5 +17,8 @@
 </table>
 {{else}}{{template "empty" (dict "Title" "The objection library is empty" "Body" "Objections the firm adds show here, ready to pick during review.")}}{{end}}
 </section>
-{{end}}
-{{template "foot" .}}{{end}}
+{{end}}{{end}}
+
+{{define "admin-about"}}<section class="card lay-note">
+<p>Objections here go into a response exactly as written. Staff pick them during firm review.</p>
+</section>{{end}}

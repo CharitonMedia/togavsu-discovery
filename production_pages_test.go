@@ -23,7 +23,7 @@ func productionSamplePages(t *testing.T) map[string]pageData {
 		{FileID: "f1", Name: "Bank statement March 2026.pdf", Source: srcClientUpload, UploadedAt: "2026-12-18T15:04:00Z", Uploaded: "Dec 18, 2026, 9:04 AM",
 			Producibility: "discoverable", ExhibitNumber: "3", ExhibitID: "a3", ProductionID: "p1", ProductionName: "First production", Bates: "PROD0001 to PROD0004"},
 		{FileID: "f2", Name: "Counsel letter.pdf", Source: srcFirmAttached, Producibility: "unreviewed", RecommendationID: "r1", Recommended: "privileged", RedactedFileID: "f2r"},
-		{FileID: "f3", Name: "Memo.pdf", Source: srcClientSupplement, Producibility: "privileged"},
+		{FileID: "f3", Name: "Memo.pdf", Source: srcClientSupplement, Producibility: "privileged", ExhibitCleared: true},
 	}
 	reqs := []producedRequest{
 		{QuestionID: "q1", Number: "1", ItemType: "request_for_production", Text: "Send your bank statements.", Files: files},
@@ -121,6 +121,9 @@ func TestProducedPageMarkOrRecommend(t *testing.T) {
 	}
 	if strings.Contains(marker, ">Recommend discoverable<") || strings.Contains(marker, "/api/matters/m1/files/f3/redact") {
 		t.Error("a marker sees Recommend, or a privileged file offers Redact")
+	}
+	if !strings.Contains(marker, ">Cleared<") || strings.Contains(marker, `Assign exhibit number<span class="sr">: Memo.pdf`) || strings.Count(marker, "Assign exhibit number<span") != 1 {
+		t.Error("a cleared exhibit assignment should read Cleared and hide Assign exhibit number")
 	}
 	rec := drawPage(t, "production-produced/recommend", sp["production-produced/recommend"])
 	for _, want := range []string{`action="/m/discovery/api/matters/m1/recommendations/bulk"`, ">Recommend discoverable<", ">Recommend privileged<", redactUnavailableText, "Redact: needs the PDF module"} {

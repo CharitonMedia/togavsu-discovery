@@ -48,6 +48,7 @@ type producedFile struct {
 	Producibility    string `json:"producibility"`
 	ExhibitNumber    string `json:"exhibit_number,omitempty"`
 	ExhibitID        string `json:"exhibit_assignment_id,omitempty"`
+	ExhibitCleared   bool   `json:"exhibit_cleared,omitempty"`
 	ProductionID     string `json:"production_id,omitempty"`
 	ProductionName   string `json:"production_name,omitempty"`
 	Bates            string `json:"bates,omitempty"`
@@ -87,11 +88,12 @@ type recFact struct{ ID, Status string }
 
 // fileFacts is what the module knows about the files on one matter.
 type fileFacts struct {
-	marks    map[string]string
-	exhibits map[string]exhibitFact
-	produced map[string]productionFact
-	redacted map[string]redactedCopy
-	recs     map[string]recFact
+	marks           map[string]string
+	exhibits        map[string]exhibitFact
+	clearedExhibits map[string]bool
+	produced        map[string]productionFact
+	redacted        map[string]redactedCopy
+	recs            map[string]recFact
 }
 
 // fill copies the facts about f.FileID onto f.
@@ -102,6 +104,8 @@ func (ff fileFacts) fill(f *producedFile) {
 	}
 	if e, ok := ff.exhibits[f.FileID]; ok {
 		f.ExhibitID, f.ExhibitNumber = e.ID, e.Number
+	} else if ff.clearedExhibits[f.FileID] {
+		f.ExhibitCleared = true
 	}
 	if p, ok := ff.produced[f.FileID]; ok {
 		f.ProductionID, f.ProductionName, f.Bates = p.ID, p.Name, p.Bates
@@ -123,7 +127,13 @@ func batesRangeText(prefix string, first, last int) string {
 }
 
 func (s *Server) loadFileFacts(ctx context.Context, matterID string) (fileFacts, error) {
-	ff := fileFacts{marks: map[string]string{}, exhibits: map[string]exhibitFact{}, produced: map[string]productionFact{}, recs: map[string]recFact{}}
+	ff := fileFacts{
+		marks:           map[string]string{},
+		exhibits:        map[string]exhibitFact{},
+		clearedExhibits: map[string]bool{},
+		produced:        map[string]productionFact{},
+		recs:            map[string]recFact{},
+	}
 	db := s.c.DB
 	rows, err := db.QueryContext(ctx, `SELECT file_id, status FROM file_producibility WHERE matter_id = $1`, matterID)
 	if err != nil {
@@ -138,17 +148,22 @@ func (s *Server) loadFileFacts(ctx context.Context, matterID string) (fileFacts,
 		ff.marks[id] = st
 	}
 	rows.Close()
-	rows, err = db.QueryContext(ctx, `SELECT id, file_id, exhibit_number FROM exhibit_assignments WHERE matter_id = $1 AND cleared_at IS NULL`, matterID)
+	rows, err = db.QueryContext(ctx, `SELECT id, file_id, exhibit_number, cleared_at IS NOT NULL FROM exhibit_assignments WHERE matter_id = $1`, matterID)
 	if err != nil {
 		return ff, err
 	}
 	for rows.Next() {
 		var id, fid, num string
-		if err := rows.Scan(&id, &fid, &num); err != nil {
+		var cleared bool
+		if err := rows.Scan(&id, &fid, &num, &cleared); err != nil {
 			rows.Close()
 			return ff, err
 		}
-		ff.exhibits[fid] = exhibitFact{ID: id, Number: num}
+		if cleared {
+			ff.clearedExhibits[fid] = true
+		} else {
+			ff.exhibits[fid] = exhibitFact{ID: id, Number: num}
+		}
 	}
 	rows.Close()
 	rows, err = db.QueryContext(ctx, `

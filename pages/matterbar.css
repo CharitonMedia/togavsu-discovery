@@ -1,0 +1,69 @@
+/* Slice A (matterbar): the info bar on the core matter screen, the top of the matter's
+   Discovery tab, the document picker and the deadlines page. Rules stay under .matterbar. */
+
+/* The info bar: one line that wraps on narrow frames. */
+.matterbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4);
+  font-size: var(--text-small);
+}
+.matterbar-title { font-size: 1rem; margin: 0; }
+.matterbar-sets { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.matterbar-set {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+  padding-left: var(--space-2); border-left: 4px solid var(--st-edge);
+  min-width: 0;
+}
+.matterbar-set-title { font-weight: 650; overflow-wrap: anywhere; }
+.matterbar-set .progress-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.matterbar-none { margin: 0; color: var(--ink-2); }
+.matterbar-next { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.matterbar-label { font-weight: 650; }
+.matterbar-flags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.matterbar-pick { font-weight: 600; color: var(--st-attention-ink); }
+
+/* The ROGs / RFP menu: a details element, so it works without JavaScript. */
+.matterbar-menu { position: relative; margin-left: auto; }
+.matterbar-menu > summary { list-style: none; cursor: pointer; }
+.matterbar-menu > summary::-webkit-details-marker { display: none; }
+.matterbar-menu > summary::after { content: ""; display: inline-block; margin-left: var(--space-2); border: 0.3em solid transparent; border-top-color: currentColor; transform: translateY(0.15em); }
+.matterbar-menu-list {
+  list-style: none; margin: var(--space-1) 0 0; padding: var(--space-1) 0;
+  position: absolute; right: 0; z-index: 20; min-width: 15rem; max-width: calc(100vw - 2rem);
+  background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.matterbar-menu-list a { display: block; padding: var(--space-2) var(--space-3); text-decoration: none; color: var(--ink); }
+.matterbar-menu-list a:hover { background: var(--accent-tint); color: var(--accent-strong); }
+.matterbar-menu-list li:last-child { border-top: 1px solid var(--rule); }
+
+/* The top of the matter tab. */
+.matterbar-summary-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.matterbar-facts dd { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; }
+.matterbar-summary .matterbar-flags { margin-top: var(--space-3); }
+.matterbar-summary .notice { margin-top: var(--space-3); }
+.matterbar-pick-link { margin: var(--space-2) 0 0; }
+
+/* The document picker. */
+.matterbar-tag {
+  display: inline-block; margin-left: var(--space-1); padding: 0 var(--space-2);
+  font-size: var(--text-small); font-weight: 600; color: var(--accent); background: var(--paper);
+  border: 1px solid var(--accent); border-radius: 999px;
+}
+.matterbar-used { color: var(--st-attention-ink); font-size: var(--text-small); font-weight: 600; }
+.matterbar-picked { margin-bottom: var(--space-4); }
+.matterbar-picked-label { margin: 0; font-size: var(--text-small); color: var(--muted); font-weight: 500; }
+.matterbar-picked-name { margin: 0; font-weight: 650; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.matterbar-types { margin-top: var(--space-4); }
+
+/* The deadlines page. */
+.matterbar-side-due { margin-bottom: var(--space-2); }
+.matterbar-side-note { color: var(--ink-2); }
+.matterbar-override .field input { max-width: 14rem; }
+
+@media (max-width: 599px) {
+  .matterbar-menu { margin-left: 0; }
+  .matterbar-menu-list { left: 0; right: auto; }
+}
+
+@media print {
+  .matterbar-menu { display: none; }
+}

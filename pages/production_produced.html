@@ -68,7 +68,7 @@
 <span class="production-meta">{{.SourceWord}}{{if .RedactedFileID}}; redacted copy made{{end}}</span></td>
 <td data-label="Uploaded">{{if .Uploaded}}<time datetime="{{.UploadedAt}}">{{.Uploaded}}</time>{{else}}<span class="muted">Not known</span>{{end}}</td>
 <td data-label="Mark">{{template "badge" (dict "Status" .StatusKey "Word" .StatusWord)}}{{if .Recommended}}<span class="production-meta">Recommended: {{.RecommendedWord}}</span>{{end}}</td>
-<td data-label="Exhibit">{{if .ExhibitNumber}}Exhibit {{.ExhibitNumber}}{{else}}<span class="muted">None</span>{{end}}</td>
+<td data-label="Exhibit">{{if .ExhibitNumber}}Exhibit {{.ExhibitNumber}}{{else if .ExhibitCleared}}<span class="muted">Cleared</span>{{else}}<span class="muted">None</span>{{end}}</td>
 <td data-label="Production">{{if .ProductionName}}{{.ProductionName}}<span class="production-meta">{{.Bates}}</span>{{else}}<span class="muted">Not produced</span>{{end}}</td>
 <td data-label="Actions"><div class="production-actions">
 {{if $d.MayMark}}{{if ne .Producibility "discoverable"}}{{template "production-post" (dict "API" (printf "matters/%s/producibility/bulk" $d.MatterID) "Label" "Mark discoverable" "Kind" "secondary" "Return" $d.Marked "Fields" (dict "file_ids" .FileID "status" "discoverable") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
@@ -76,7 +76,7 @@
 {{if .RecommendationID}}{{template "production-post" (dict "API" (printf "matters/%s/recommendations/%s/accept" $d.MatterID .RecommendationID) "Label" (printf "Accept: %s" .RecommendedWord) "Kind" "secondary" "Return" $d.Marked "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
 {{else}}{{template "production-post" (dict "API" (printf "matters/%s/recommendations" $d.MatterID) "Label" "Recommend discoverable" "Kind" "secondary" "Return" $d.Recommended "Fields" (dict "file_id" .FileID "status" "discoverable") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}
 {{template "production-post" (dict "API" (printf "matters/%s/recommendations" $d.MatterID) "Label" "Recommend privileged" "Kind" "secondary" "Return" $d.Recommended "Fields" (dict "file_id" .FileID "status" "privileged") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
-{{if not .ExhibitNumber}}{{template "production-post" (dict "API" (printf "matters/%s/exhibits" $d.MatterID) "Label" "Assign exhibit number" "Kind" "secondary" "Return" $d.Assigned "Fields" (dict "file_id" .FileID) "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
+{{if and (not .ExhibitNumber) (not .ExhibitCleared)}}{{template "production-post" (dict "API" (printf "matters/%s/exhibits" $d.MatterID) "Label" "Assign exhibit number" "Kind" "secondary" "Return" $d.Assigned "Fields" (dict "file_id" .FileID) "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
 {{if ne .Producibility "privileged"}}{{if $d.Redact}}{{template "production-post" (dict "API" (printf "matters/%s/files/%s/redact" $d.MatterID .FileID) "Label" (or (and .RedactedFileID "Redact again") "Redact") "Kind" "secondary" "Return" $d.Redacted "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{else}}<span class="production-meta">Redact: needs the PDF module</span>{{end}}{{end}}
 {{if eq .Source "firm_attached"}}{{template "production-post" (dict "API" (printf "sets/%s/questions/%s/attached-files/%s/remove" $d.SetID $q.QuestionID .FileID) "Label" "Take off this request" "Kind" "danger" "Return" $d.Removed "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
 </div></td>
