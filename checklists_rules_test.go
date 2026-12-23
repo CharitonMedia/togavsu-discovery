@@ -188,11 +188,11 @@ VALUES ($1,'Circuit Court','circuit court','','',$2,'old.txt','text','waiting',$
 	entered := 0
 	bothIn := make(chan struct{})
 	s := &Server{c: Config{
-		DB:     db,
-		Core:   core.URL,
-		Token:  "tok",
-		HTTP:   core.Client(),
-		Now:    time.Now,
+		DB:    db,
+		Core:  core.URL,
+		Token: "tok",
+		HTTP:  core.Client(),
+		Now:   time.Now,
 		AICall: func(ctx context.Context, tok, task, matterID string, input map[string]any) (string, error) {
 			mu.Lock()
 			entered++
