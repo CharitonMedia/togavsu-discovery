@@ -412,6 +412,34 @@ VALUES ($1,$2,$3,$4,$5,'preview',$6,$7,$8,$9)`, id, set.ID, f.ID, f.Name, target
 	return s.loadImport(ctx, set.ID, id)
 }
 
+func importOnFileTx(ctx context.Context, tx *sql.Tx, target, qid, clientAns string) (string, error) {
+	if target == importSupplements {
+		var firm sql.NullString
+		var text string
+		err := tx.QueryRowContext(ctx, `
+SELECT firm_text, answer_text FROM supplements WHERE question_id = $1 ORDER BY created_at DESC LIMIT 1`, qid).Scan(&firm, &text)
+		if err == nil {
+			if firm.Valid {
+				return firm.String, nil
+			}
+			return text, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+	}
+	var ans string
+	err := tx.QueryRowContext(ctx, `
+SELECT answer_text FROM firm_answers WHERE question_id = $1 ORDER BY version_number DESC LIMIT 1`, qid).Scan(&ans)
+	if err == nil {
+		return ans, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	return clientAns, nil
+}
+
 // loadImportAnswers loads the chosen matches: new firm answer versions marked as
 // imported, or, once the set is served, supplements in the firm's words, reviewed by
 // the person who loaded them. An answer the same as what's on file is skipped.
@@ -445,6 +473,17 @@ func (s *Server) loadImportAnswers(ctx context.Context, v viewer, set setRow, ri
 		if !(pick[m.QuestionID] || (all && m.Differs)) || !m.Differs {
 			continue
 		}
+		var clientAns string
+		if err := tx.QueryRowContext(ctx, `SELECT client_answer FROM questions WHERE id = $1 FOR UPDATE`, m.QuestionID).Scan(&clientAns); err != nil {
+			return zero, err
+		}
+		curOnFile, err := importOnFileTx(ctx, tx, ri.Target, m.QuestionID, clientAns)
+		if err != nil {
+			return zero, err
+		}
+		if normalAnswer(curOnFile) != normalAnswer(m.OnFile) {
+			return zero, conflict("request " + m.Number + " changed on file after this preview was made; preview the document again before loading")
+		}
 		if ri.Target == importSupplements {
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO supplements (id, set_id, question_id, answer_text, answer_files, created_by, created_at, firm_text, firm_notes, reviewed_at, reviewed_by)
@@ -452,9 +491,6 @@ VALUES ($1,$2,$3,'','[]',$4,$5,$6,$7,$5,$4)`, s.id(), set.ID, m.QuestionID, v.Us
 				return zero, err
 			}
 		} else {
-			if _, err := tx.ExecContext(ctx, `SELECT 1 FROM questions WHERE id = $1 FOR UPDATE`, m.QuestionID); err != nil {
-				return zero, err
-			}
 			id, err := s.insertFirmAnswer(ctx, tx, m.QuestionID, m.Imported, v.UserID, v.UserID)
 			if err != nil {
 				return zero, err
