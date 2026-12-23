@@ -114,7 +114,7 @@ help:
       keywords: [client, submit, review, objection, privilege]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Share a processed set with the client. The client answers per question with uploads, saves on blur and navigation, and submits to lock. Staff review with notes, objections, privilege claims and a versioned firm answer, then mark Firm review done and Attorney approved.
+        Share a processed set with the client. The client answers per question with uploads, saves on blur and navigation, and submits to lock. Staff review with notes, objections, privilege claims and a versioned firm answer, then mark Firm review done and Attorney approved. Attorneys, staff and admins can each approve a set.
     - id: answers-received
       title: Answers received
       keywords: [opposing, compel, candor, admissions]
@@ -126,7 +126,7 @@ help:
       keywords: [exhibit, Bates, privilege log, producibility]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Mark files unreviewed, discoverable or privileged. Exhibit numbers are numerals for petitioner/plaintiff and letters for respondent/defendant. Production sets Bates-stamp discoverable files and serve the privilege log beside them.
+        Mark files unreviewed, discoverable or privileged. Every attorney, staff member and admin can mark, unless the admin lists who may in the producibility setting; everyone else then recommends a mark. Exhibit numbers are numerals for petitioner/plaintiff and letters for respondent/defendant. Production sets Bates-stamp discoverable files and serve the privilege log beside them.
     - id: agents
       title: Agent endpoints
       keywords: [api, openapi, agent]
@@ -267,7 +267,7 @@ settings:
     type: string
     default: "attorney"
   - key: producibility_markers
-    label: User ids that may mark producibility (comma-separated); admins always may
+    label: User ids that may mark producibility (comma-separated); empty lets every attorney, staff member and admin mark; admins always may
     type: string
     default: ""
   - key: notify_on_submit

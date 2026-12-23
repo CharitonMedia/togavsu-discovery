@@ -377,13 +377,14 @@ func (s *Server) reviewDone(w http.ResponseWriter, r *http.Request, v viewer) {
 	s.done(w, r, http.StatusOK, out)
 }
 
+// canApproveSet: attorneys, staff and admins approve the same way.
 func (v viewer) canApproveSet() bool {
-	return v.has("attorney") || v.admin()
+	return v.firm()
 }
 
 func (s *Server) attorneyApprove(w http.ResponseWriter, r *http.Request, v viewer) {
 	if !v.canApproveSet() {
-		s.fail(w, r, forbidden("only an attorney or admin may approve"))
+		s.fail(w, r, forbidden("only the firm's attorneys, staff and admins may approve"))
 		return
 	}
 	ctx := r.Context()
