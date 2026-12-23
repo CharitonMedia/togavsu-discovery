@@ -43,16 +43,16 @@ func (k *kit) plantAIPasses(setID string) {
 	k.plantPass(setID, "candor", `{"internal": true, "items": [{"question_number": "10", "quote": "", "reason": "`+candorSecret+`"}]}`)
 }
 
-// loadTemplate makes kind's template a firm file and the active template row, as the
+// loadTextTemplate makes kind's template a firm file and the active template row, as the
 // setup screen does.
-func (k *kit) loadTemplate(matter, kind, body string) {
+func (k *kit) loadTextTemplate(matter, kind, body string) {
 	k.t.Helper()
 	fid := k.file(coretest.Admin, matter, kind+"-template.txt", []byte(body), nil)
 	if _, err := k.ModuleDB("discovery").Exec(`UPDATE templates SET active = false WHERE kind = $1`, kind); err != nil {
 		k.t.Fatal(err)
 	}
 	if _, err := k.ModuleDB("discovery").Exec(`
-INSERT INTO templates (id, kind, name, file_id, active, updated_at) VALUES ($1, $2, $3, $4, true, now())`,
+INSERT INTO templates (id, kind, name, file_id, active, updated_at, origin) VALUES ($1, $2, $3, $4, true, now(), 'firm')`,
 		"tmpl-test-"+kind, kind, kind+" template", fid); err != nil {
 		k.t.Fatal(err)
 	}
@@ -259,8 +259,8 @@ func TestReceivedLetterMotionAndTemplates(t *testing.T) {
 	k := installed(t)
 	matter, id := k.receivedSet("answers-outputs.pdf")
 	k.plantAIPasses(id)
-	k.loadTemplate(matter, "motion", "MOTION TO COMPEL\n{{matter}}\n{{discovery}}\n{{body}}")
-	k.loadTemplate(matter, "letter", "GOLDEN RULE LETTER\n{{date}}\n{{recipient}}\nDear {{salutation}}:\n{{body}}")
+	k.loadTextTemplate(matter, "motion", "MOTION TO COMPEL\n{{matter}}\n{{discovery}}\n{{body}}")
+	k.loadTextTemplate(matter, "letter", "GOLDEN RULE LETTER\n{{date}}\n{{recipient}}\nDear {{salutation}}:\n{{body}}")
 
 	page := k.want(k.do(coretest.Staff, "GET", "/sets/"+id+"/received?tab=deficiencies", matter, nil), http.StatusOK).Body
 	for _, want := range []string{"Draft the motion to compel", "Draft the Golden Rule letter", `/api/sets/` + id + `/motion"`, `/api/sets/` + id + `/letter"`} {

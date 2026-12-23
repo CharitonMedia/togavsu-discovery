@@ -807,14 +807,15 @@ UPDATE productions SET status = 'failed' WHERE id = $1`, productionID)
 func (s *Server) serveProduction(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	matterID := r.PathValue("matter_id")
-	if _, err := s.requireMatter(ctx, v.Token, matterID); err != nil {
+	m, err := s.requireMatter(ctx, v.Token, matterID)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	pid := r.PathValue("id")
-	var status string
-	err := s.c.DB.QueryRowContext(ctx, `
-SELECT status FROM productions WHERE id = $1 AND matter_id = $2`, pid, matterID).Scan(&status)
+	var status, prodName string
+	err = s.c.DB.QueryRowContext(ctx, `
+SELECT status, name FROM productions WHERE id = $1 AND matter_id = $2`, pid, matterID).Scan(&status, &prodName)
 	if err == sql.ErrNoRows {
 		s.fail(w, r, notFound())
 		return
@@ -860,25 +861,14 @@ SELECT stamped_file_id FROM production_items WHERE production_id = $1 ORDER BY p
 			return
 		}
 	}
-	// Build privilege log text and publish beside the production.
-	rows, err := s.c.DB.QueryContext(ctx, `SELECT exhibit_number, description, basis FROM privilege_entries WHERE matter_id = $1 ORDER BY exhibit_number`, matterID)
+	// Build the privilege log (using the firm's privilege_log template when loaded, or
+	// plain text otherwise) and publish beside the production.
+	logName, logMedia, logData, err := s.buildServedPrivilegeLog(ctx, v.Token, m, prodName)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	var b strings.Builder
-	b.WriteString("PRIVILEGE LOG\n")
-	for rows.Next() {
-		var num, desc, basis string
-		if err := rows.Scan(&num, &desc, &basis); err != nil {
-			rows.Close()
-			s.fail(w, r, err)
-			return
-		}
-		b.WriteString(num + "\t" + desc + "\t" + basis + "\n")
-	}
-	rows.Close()
-	f, err := s.publishMatterFile(ctx, v.Token, matterID, "privilege-log.txt", "text/plain", []byte(b.String()), false)
+	f, err := s.publishMatterFile(ctx, v.Token, matterID, logName, logMedia, logData, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -893,4 +883,93 @@ SELECT stamped_file_id FROM production_items WHERE production_id = $1 ORDER BY p
 		s.c.Log.Printf("discovery: writeEvent production_served: %v", err)
 	}
 	s.done(w, r, http.StatusOK, map[string]any{"privilege_log_file_id": f.ID})
+}
+
+type privilegeLogLine struct {
+	ExhibitNumber  string
+	QuestionNumber string
+	Description    string
+	Basis          string
+}
+
+func privilegeLogBody(entries []privilegeLogLine) string {
+	if len(entries) == zero {
+		return "No privileged items withheld."
+	}
+	lines := make([]string, zero, len(entries))
+	for _, e := range entries {
+		desc := strings.TrimSpace(e.Description)
+		basis := strings.TrimSpace(e.Basis)
+		var head string
+		switch {
+		case e.ExhibitNumber != "" && e.QuestionNumber != "":
+			head = "Exhibit " + e.ExhibitNumber + " (Request " + e.QuestionNumber + "): "
+		case e.ExhibitNumber != "":
+			head = "Exhibit " + e.ExhibitNumber + ": "
+		case e.QuestionNumber != "":
+			head = "Request " + e.QuestionNumber + ": "
+		}
+		line := head + desc
+		if basis != "" {
+			line += " Basis: " + basis + "."
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// buildServedPrivilegeLog builds the privilege log served beside a production: the firm's
+// uploaded privilege_log template filled for the matter when present, or plain text when
+// no template is loaded.
+func (s *Server) buildServedPrivilegeLog(ctx context.Context, tok string, m coreMatter, prodName string) (name, media string, data []byte, err error) {
+	rows, err := s.c.DB.QueryContext(ctx, `
+SELECT p.exhibit_number, COALESCE(q.number, ''), p.description, p.basis
+  FROM privilege_entries p
+  LEFT JOIN questions q ON q.id = p.question_id
+ WHERE p.matter_id = $1
+ ORDER BY p.exhibit_number, p.created_at, p.id`, m.ID)
+	if err != nil {
+		return "", "", nil, err
+	}
+	var entries []privilegeLogLine
+	for rows.Next() {
+		var e privilegeLogLine
+		if err := rows.Scan(&e.ExhibitNumber, &e.QuestionNumber, &e.Description, &e.Basis); err != nil {
+			rows.Close()
+			return "", "", nil, err
+		}
+		entries = append(entries, e)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", "", nil, err
+	}
+	tmpl, err := s.loadTemplate(ctx, tok, "privilege_log")
+	if err == nil {
+		vals, c, err := s.mergeValues(ctx, tok, m, "")
+		if err != nil {
+			return "", "", nil, err
+		}
+		title := strings.TrimSpace(prodName)
+		if title == "" {
+			title = "Privilege Log"
+		}
+		vals["title"] = title
+		vals["discovery"] = "Privilege Log"
+		vals["body"] = privilegeLogBody(entries)
+		out, _, err := tmpl.render(vals, map[string]string{"caption": c.XML()}, nil)
+		if err != nil {
+			return "", "", nil, err
+		}
+		return "privilege-log.docx", docxMedia, out, nil
+	}
+	if !isTemplateMissing(err) {
+		return "", "", nil, err
+	}
+	var b strings.Builder
+	b.WriteString("PRIVILEGE LOG\n")
+	for _, e := range entries {
+		b.WriteString(e.ExhibitNumber + "\t" + e.Description + "\t" + e.Basis + "\n")
+	}
+	return "privilege-log.txt", "text/plain", []byte(b.String()), nil
 }
