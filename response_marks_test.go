@@ -16,7 +16,7 @@ func TestAnswerBookmarksInEveryLayout(t *testing.T) {
 	c := caption{Layout: "centered", Heading: []string{"IN THE CIRCUIT COURT OF TESTCOUNTY"}, Top: []string{"AVERY SAMPLE"},
 		TopRole: "Petitioner", Bottom: []string{"RILEY PLACEHOLDER"}, BottomRole: "Respondent", CaseLine: "Case No. 2026-0001"}
 
-	plain, err := markDOCXBookmarks(plainResponseDOCX(c, vals, plainLines(body), nil))
+	plain, err := markDOCXBookmarks(plainResponseDOCX(c, vals, body, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
