@@ -183,7 +183,10 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			return nil, err
 		}
 		byQ := map[string][]string{}
+		byQFiles := map[string][]string{}
+		hasQ := map[string]bool{}
 		for _, sp := range sups {
+			hasQ[sp.QuestionID] = true
 			text := ""
 			if sp.FirmText != nil {
 				text = strings.TrimSpace(*sp.FirmText)
@@ -191,22 +194,31 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			if text == "" {
 				text = strings.TrimSpace(sp.Text)
 			}
-			if produced := filesProduced(sp.Files); produced != "" {
-				text = strings.TrimSpace(text + "\n" + produced)
+			if text != "" {
+				byQ[sp.QuestionID] = append(byQ[sp.QuestionID], text)
 			}
-			byQ[sp.QuestionID] = append(byQ[sp.QuestionID], text)
+			if produced := filesProduced(sp.Files); produced != "" {
+				byQFiles[sp.QuestionID] = append(byQFiles[sp.QuestionID], produced)
+			}
 		}
-		if len(byQ) == zero {
+		if len(hasQ) == zero {
 			return nil, errNoSupplements
 		}
 		for _, q := range set.Questions {
-			texts, ok := byQ[q.ID]
-			if !ok {
+			if !hasQ[q.ID] {
 				continue
 			}
-			// The supplemental answer is bookmarked by number so edits in the editor
-			// can be read back (response_readback.go).
-			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:", markAnswer(q.Number, strings.Join(texts, "\n\n")), "")
+			// Keep the editable supplemental text inside the bookmark and any generated
+			// produced-files line outside it, so read-back never saves generated file
+			// lists into firm_text and duplicates them on later exports.
+			bodyParts = append(bodyParts, "QUESTION "+q.Number+":", q.ExactText, "SUPPLEMENTAL ANSWER:")
+			if texts := byQ[q.ID]; len(texts) > zero {
+				bodyParts = append(bodyParts, markAnswer(q.Number, strings.Join(texts, "\n\n")))
+			}
+			for _, produced := range byQFiles[q.ID] {
+				bodyParts = append(bodyParts, produced)
+			}
+			bodyParts = append(bodyParts, "")
 		}
 	} else {
 		logNum, claims, err := s.setPrivilegeLog(ctx, tok, set)

@@ -212,4 +212,26 @@ UPDATE firm_answers SET created_at = now() + interval '1 hour'
 	}
 	// Read the document again on demand.
 	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/response/read-back", matter, map[string]any{}), http.StatusOK)
+
+	// Editing the working copy after a final PDF was made invalidates the stale final PDF.
+	pdfID := k.file(coretest.Staff, matter, "final-response.pdf", minimalPDF(), nil)
+	if _, err := k.ModuleDB("discovery").Exec(`
+UPDATE response_copies SET final_pdf_file_id = $2, final_pdf_at = now()
+ WHERE file_id = $1`, fid, pdfID); err != nil {
+		t.Fatal(err)
+	}
+	if st := k.responseState(coretest.Staff, matter, setID); st.Status != "final_pdf" {
+		t.Fatalf("expected final_pdf before new edit, got %+v", st)
+	}
+	// Re-reading the same version keeps the final PDF intact.
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/response/read-back", matter, map[string]any{}), http.StatusOK)
+	if st := k.responseState(coretest.Staff, matter, setID); st.Status != "final_pdf" {
+		t.Fatalf("re-reading same version cleared final_pdf: %+v", st)
+	}
+	// Saving a new version of the working copy clears the stale final PDF.
+	k.version(coretest.Attorney, fid, "", "set-responses.docx", v3)
+	k.DeliverEvents()
+	if st := k.responseState(coretest.Staff, matter, setID); st.Status != "working_copy" {
+		t.Fatalf("new working copy version did not invalidate final_pdf: %+v", st)
+	}
 }

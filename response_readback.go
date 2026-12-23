@@ -244,6 +244,8 @@ func (s *Server) readBackCopy(ctx context.Context, tok, copyID string, force boo
 	if perr != nil {
 		if _, err := tx.ExecContext(ctx, `
 UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4, read_status = 'failed', read_message = $5,
+       final_pdf_file_id = CASE WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
+       final_pdf_at = CASE WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
        last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, "This version isn't a DOCX Discovery can read.", now); err != nil {
 			return sum, err
 		}
@@ -274,6 +276,9 @@ UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4
 	for _, q := range set.Questions {
 		a := copyAnswer{QuestionID: q.ID, Number: q.Number}
 		old, had := prev[q.ID]
+		if c.Kind == copySupplemental && !had {
+			continue
+		}
 		text, found := read.Bookmarks[answerBookmark(q.Number)]
 		switch {
 		case !found:
@@ -313,6 +318,8 @@ ON CONFLICT (copy_id, question_id) DO UPDATE SET number = $3, doc_text = $4, res
 	}
 	if _, err := tx.ExecContext(ctx, `
 UPDATE response_copies SET version_id = $2, version_number = $3, version_at = $4, read_status = 'read', read_message = $5,
+       final_pdf_file_id = CASE WHEN version_id <> $2 THEN NULL ELSE final_pdf_file_id END,
+       final_pdf_at = CASE WHEN version_id <> $2 THEN NULL ELSE final_pdf_at END,
        last_read_at = $6, updated_at = $6 WHERE id = $1`, c.ID, ver.ID, ver.Number, verAt, msg, now); err != nil {
 		return sum, err
 	}

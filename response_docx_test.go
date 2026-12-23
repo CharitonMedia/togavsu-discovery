@@ -206,7 +206,8 @@ func TestResponseHonorsNoObjectionsAndNotApplicable(t *testing.T) {
 	}
 }
 
-// Supplemental answers are bookmarked too, so their edits can come back.
+// Supplemental answers are bookmarked too, so their edits can come back, while generated
+// file lists sit outside the bookmark so read-back never duplicates them into firm_text.
 func TestSupplementalExportBookmarks(t *testing.T) {
 	lines := []string{"QUESTION 1:", "State your name.", "SUPPLEMENTAL ANSWER:", markAnswer("1", "New name\nsince May"), ""}
 	read, err := readDOCX(buildMarkedDOCX(lines))
@@ -218,5 +219,29 @@ func TestSupplementalExportBookmarks(t *testing.T) {
 	}
 	if !strings.Contains(read.Text(), "SUPPLEMENTAL ANSWER:\nNew name\nsince May") {
 		t.Fatalf("text %q", read.Text())
+	}
+
+	s, db := responseTestServer(t, "")
+	if _, err := db.Exec(`
+CREATE TABLE supplements (id TEXT PRIMARY KEY, set_id TEXT, question_id TEXT, answer_text TEXT, answer_files JSONB NOT NULL DEFAULT '[]', created_by TEXT, created_at TIMESTAMPTZ, firm_text TEXT, firm_notes TEXT NOT NULL DEFAULT '', reviewed_at TIMESTAMPTZ, reviewed_by TEXT);
+INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q1','s1','1',1);
+INSERT INTO supplements (id, set_id, question_id, answer_text, answer_files, created_by, created_at, reviewed_at)
+VALUES ('sup1','s1','q1','Updated name.','[{"file_id":"f1","name":"id-card.pdf"}]','u1',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	body, err := s.buildResponseDOCX(context.Background(), "", sampleSet, sampleMatter, "Petitioner", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := docxPlainText(body)
+	if !strings.Contains(text, "Updated name.") || !strings.Contains(text, "id-card.pdf") {
+		t.Fatalf("supplemental export missing answer or file list:\n%s", text)
+	}
+	read, err = readDOCX(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := normalAnswer(read.Bookmarks[answerBookmark("1")]); got != "Updated name." {
+		t.Fatalf("supplement bookmark should hold only editable answer text, got %q", got)
 	}
 }
