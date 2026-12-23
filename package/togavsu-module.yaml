@@ -54,6 +54,9 @@ permissions:
     reason: Show each person's arrangement of the Discovery screens.
   - scope: layouts:write
     reason: Save each person's changes to how the Discovery screens are arranged.
+  - scope: contracts:call
+    required: false
+    reason: Ask the PDF module (togavsu-pdf) for a redacted copy of a file before it is produced.
 widgets:
   - id: due
     title: Discovery due
@@ -250,7 +253,6 @@ help:
       covers: [/modules/discovery/tabs/matter]
       body: |
         Every action on a Discovery screen is a JSON endpoint under `/m/discovery/api/`. See `/m/discovery/api/openapi.json` for the full list. Authenticate with a context token from `POST /api/v1/modules/discovery/context-tokens`.
-
         Screen layouts work the same way for the person the context token names. `GET /m/discovery/api/layouts/{page}` reads the arrangement. To change it, post to `/m/discovery/api/layouts/{page}/panels/{panel}/{op}` (op is hide, show, up, down, side, or main), `/setups` (save as), `/setups/{setup_id}/apply`, `/default`, `/rename`, or `/overwrite`, `/reset`, or `/role-layout` (admins only), and send DELETE to `/setups/{setup_id}`. The pages are home, matter, start, set, review, and library.
     - id: client-sharing
       title: Sharing a set with the client
@@ -272,6 +274,21 @@ help:
       covers: [/modules/discovery/tabs/matter, /modules/discovery/tabs/home]
       body: |
         A client answering in the client portal can press **Ask your attorney** on any request. The question goes to **Questions from clients** in the Discovery navigation, grouped by matter and set, and the set's notify list hears about it. **Send reply** puts the reply under the request on the client's page; **Mark done** takes the question off the open list. **Print this list** prints the questions and replies.
+    - id: productions
+      title: Producing files
+      keywords: [produced, production, Bates, redact, exhibit, privilege log]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        **Produced list:** every file sent for each request, the client's uploads and files the firm attached, with its mark, exhibit number and the production it went out in. Select several files and mark them in one step, or recommend a mark when you may not apply it.
+
+        **Productions:** pick discoverable files, check the Bates prefix and the next number, and create the production. Serve it with the privilege log beside it.
+
+        **Redact:** the Redact button asks the PDF module (togavsu-pdf) for a redacted copy. The copy is a new file and the original never changes; a production uses the copy. Without the PDF module installed and linked, the button says so.
+
+        **Exhibits** and the **Privilege log** have their screens in the left navigation. Stamping an exhibit makes a new copy; the original file is never changed.
+consumes:
+  # Slice H (production): redacted copies before production. docs/contracts/pdf.redact.v1.md.
+  - contract: pdf.redact.v1
 events: [file.updated, file.trashed, doc_tender.category_updated]
 notifications:
   - kind: client_submitted
@@ -289,6 +306,7 @@ emits:
   - discovery.served
   - discovery.exhibit_assigned
   - discovery.production_served
+  - discovery.file_redacted
 ai_tasks:
   # Underscore slugs map 1:1 to SPEC §8.5 dotted ids (discovery_metadata ↔ discovery.metadata).
   - id: discovery_metadata
