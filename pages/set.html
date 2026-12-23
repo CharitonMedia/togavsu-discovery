@@ -20,6 +20,7 @@
 <p>The certificate of service gives a different date than the day the served file came in. Until someone picks, the certificate date counts. <a href="{{.}}">Pick the date</a></p></div>{{end}}
 {{range .Flags}}{{template "notice" (dict "Tone" "attention" "Text" .)}}
 {{end}}
+{{with .AutoStart}}{{template "reminders-autostart" (dict "P" . "Ctx" $.Context "CSRF" $.CSRF)}}{{end}}
 {{with .Tabs}}{{template "tabs" (dict "Label" "Parts of this set" "Tabs" .)}}{{end}}
 {{with .Client}}{{template "setpage-client" (dict "P" . "Ctx" $.Context "CSRF" $.CSRF)}}{{else}}
 <div class="with-panel">
@@ -88,4 +89,5 @@
 {{range .Open}}<li><span class="setpage-open-num">Request {{.Number}}</span> {{.Text}}</li>
 {{end}}</ol>{{end}}
 </section>
+{{with .Reminders}}{{template "reminders-status" (dict "P" . "Ctx" $.Ctx "CSRF" $.CSRF)}}{{end}}
 {{end}}{{end}}

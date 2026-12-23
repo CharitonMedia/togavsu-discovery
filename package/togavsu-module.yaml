@@ -37,7 +37,7 @@ permissions:
   - scope: events:read
     reason: Hear file.updated, file.trashed and doc_tender.category_updated.
   - scope: events:write
-    reason: Write discovery.set_started, shared, client_submitted, firm_reviewed, attorney_approved, served, exhibit_assigned and production_served.
+    reason: Write discovery.set_started, shared, client_submitted, firm_reviewed, attorney_approved, served, exhibit_assigned, production_served and set_deleted.
   - scope: settings:read
     reason: Read response days, chunk size, Bates settings, role labels and notify list.
   - scope: ai:use
@@ -53,6 +53,9 @@ permissions:
   - scope: contracts:call
     required: false
     reason: Ask the PDF module (togavsu-pdf) for a redacted copy of a file before it is produced.
+  - scope: mail:send
+    required: false
+    reason: Email the client a reminder of the requests still open before their due date.
 widgets:
   - id: due
     title: Discovery due
@@ -209,9 +212,19 @@ help:
         **Discovery** on Home lists every open set on the matters you can see, soonest firm deadline first, in four groups: Overdue (in red), Due in the next 7 days, Later and No deadline yet. Each row shows the matter, the set's type and status, its request strip, how many requests the client has answered, the firm and client due dates, and one button for the next step. The line on top counts the open sets, the overdue ones and the ones waiting on the firm, and links the open questions from clients.
 
         Narrow the list by type, by what the set is waiting on (the client, firm review, the response or service) or with the search box. The **Discovery due** widget shows the sets due in the next 14 days (the widget_due_days setting), overdue first. Agents read the same list at `GET /m/discovery/api/home` with the same filters.
+    - id: reminders
+      title: Reminders and sets started from filed documents
+      keywords: [reminder, text, email, auto, filed, Doc Tender, type check]
+      covers: [/modules/discovery/tabs/matter]
+      body: |
+        **Reminders:** once a set is sent to the client, Discovery reminds the client before the client due date, on the days the reminder_days_before setting names (7, 3 and 1 days before, unless the firm changes it), by email, text or both (reminder_channels). Each reminder lists only the requests still open; a request the firm objected to is left out. Texts go through the texting module, which keeps the client's consent, opt-out and quiet hours. Nothing goes once the client submits, when nothing is open, or when staff turn reminders off on the set's **Client** tab, which also shows the next reminder and how the last one went.
+
+        **Sets started from filed documents:** when Doc Tender files a matter document as discovery, Discovery starts a set of requests from it and tells the notify list. The set shows **Parsed, waiting for review**: confirm the type, or delete the set if the document isn't discovery for the client to answer. A document starts a set this way once. Turn this off with the auto_parse_on_tag setting.
 consumes:
   # Slice H (production): redacted copies before production. docs/contracts/pdf.redact.v1.md.
   - contract: pdf.redact.v1
+  # Slice L (reminders): reminder texts to the client. Texting keeps consent, opt-out and quiet hours.
+  - contract: sms.send.v1
 events: [file.updated, file.trashed, doc_tender.category_updated, file.version_created]
 notifications:
   - kind: client_submitted
@@ -219,6 +232,9 @@ notifications:
     default_channels: [in_app, email]
   - kind: client_question
     label: A client asked a question about discovery
+    default_channels: [in_app, email]
+  - kind: set_auto_started
+    label: A document filed as discovery started a set that needs its type checked
     default_channels: [in_app, email]
 emits:
   - discovery.set_started
@@ -230,6 +246,7 @@ emits:
   - discovery.exhibit_assigned
   - discovery.production_served
   - discovery.file_redacted
+  - discovery.set_deleted
 ai_tasks:
   # Underscore slugs map 1:1 to SPEC §8.5 dotted ids (discovery_metadata ↔ discovery.metadata).
   - id: discovery_metadata
@@ -369,3 +386,16 @@ settings:
   # Slice K (setup) settings:
 
   # Slice L (reminders) settings:
+  - key: reminder_days_before
+    label: Days before the client due date that reminders go, separated by commas (leave empty for no reminders)
+    type: string
+    default: "7,3,1"
+  - key: reminder_channels
+    label: How reminders reach the client
+    type: enum
+    options: [both, email, text]
+    default: both
+  - key: auto_parse_on_tag
+    label: Start a set when Doc Tender files a matter document as discovery
+    type: bool
+    default: "true"

@@ -1,0 +1,42 @@
+{{/* Slice L (reminders): the set page's notice for a set started from a filed document,
+     and the reminder card on the Client tab. Both take dict P, Ctx and CSRF. */}}
+
+{{define "reminders-autostart"}}{{with .P}}
+<section class="card reminders-autostart" aria-labelledby="reminders-autostart-title">
+<div class="card-head">
+<h2 class="card-title" id="reminders-autostart-title">Check this set's type</h2>
+<p class="card-sub">{{template "badge" (dict "Status" "attention" "Word" "Parsed, waiting for review")}}</p>
+</div>
+<p>Discovery started this set when Doc Tender filed the document as discovery. Confirm the type it found, or delete the set if the document isn't discovery for the client to answer.</p>
+<form method="post" action="{{prefix}}/api/{{.Confirm.API}}" class="reminders-typecheck">
+{{template "ctx" $.Ctx}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{.Confirm.Return}}">
+<fieldset class="choice-list">
+<legend>Type of requests</legend>
+{{range .Types}}<label class="choice"><input type="radio" name="type" value="{{.Key}}"{{if .Checked}} checked{{end}}>
+<span class="choice-text"><span class="choice-name">{{.Label}}</span> <span class="choice-meta">{{.Help}}</span></span></label>
+{{end}}</fieldset>
+<div class="card-actions"><button type="submit" class="{{.Confirm.Class}}">{{.Confirm.Label}}</button></div>
+</form>
+{{with .Delete}}<div class="reminders-delete">{{template "action" (dict "A" . "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "reminders-status"}}{{with .P}}
+<section class="card reminders-card" aria-labelledby="reminders-title">
+<div class="card-head">
+<h2 class="card-title" id="reminders-title">Reminders</h2>
+<p class="card-sub">{{.Schedule}} Each reminder lists only what's still open.</p>
+</div>
+{{if .Off}}{{template "notice" (dict "Tone" "attention" "Title" "Reminders are off for this set" "Text" .OffLine)}}{{end}}
+<dl class="facts">
+<div><dt>Next reminder</dt><dd>{{or .Next "None planned"}}</dd></div>
+{{with .Last}}<div><dt>Last reminder</dt><dd>{{.SentAt}}, {{.Items}} {{if eq .Items 1}}request{{else}}requests{{end}} open</dd></div>
+<div><dt>Email</dt><dd>{{.Email}}</dd></div>
+<div><dt>Text</dt><dd>{{.Text}}</dd></div>{{else}}<div><dt>Last reminder</dt><dd>None sent yet</dd></div>{{end}}
+</dl>
+{{if .Waiting}}<ul class="reminders-waiting">{{range .Waiting}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<div class="card-actions">{{template "action" (dict "A" .Toggle "Ctx" $.Ctx "CSRF" $.CSRF)}}</div>
+</section>
+{{end}}{{end}}

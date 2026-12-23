@@ -1,0 +1,9 @@
+/* Slice L (reminders): the reminder card on a set's Client tab and the type check on a
+   set started from a filed document. Every rule is scoped under a .reminders- class. */
+.reminders-card, .reminders-autostart { margin-top: var(--space-5); }
+.reminders-autostart .card-sub { margin-top: var(--space-1); }
+.reminders-typecheck { margin-top: var(--space-4); }
+.reminders-delete { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--rule); }
+.reminders-waiting { padding-left: var(--space-5); margin: var(--space-3) 0; }
+.reminders-waiting li { margin-bottom: var(--space-2); overflow-wrap: anywhere; }
+.reminders-card .facts dd { overflow-wrap: anywhere; }
