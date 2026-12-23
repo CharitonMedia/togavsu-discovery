@@ -1,12 +1,500 @@
-:root { --ink:#1a1a1a; --muted:#5a5a5a; --line:#d0d0d0; --flag:#7a2e2e; --bg:#f7f7f5; }
-body { margin:0; font:16px/1.45 "Source Serif 4", "Iowan Old Style", Georgia, serif; color:var(--ink); background:var(--bg); }
-.top { padding:.75rem 1.25rem; border-bottom:1px solid var(--line); background:#fff; }
-main { padding:1.25rem; max-width:52rem; }
-h1,h2,h3 { font-family:"IBM Plex Sans", "Helvetica Neue", sans-serif; font-weight:600; }
-pre { white-space:pre-wrap; background:#fff; border:1px solid var(--line); padding:.75rem; }
-.flag { display:inline-block; margin-right:.35rem; padding:.1rem .4rem; background:#f0e0e0; color:var(--flag); font-size:.85rem; }
-.hint,.val { color:var(--muted); }
-.msg { background:#eef5ee; padding:.5rem .75rem; }
-table { width:100%; border-collapse:collapse; }
-th,td { text-align:left; padding:.4rem .3rem; border-bottom:1px solid var(--line); }
-label { display:block; margin:.5rem 0; }
+/*
+Discovery design system. Every page in the module, firm and client, draws from these
+tokens and components. Build slices add only small scoped rules in pages/<slice>.css,
+which the layout links after this file in name order.
+
+Sections:
+  1. Tokens          5. Page header        9. Request strip      13. Tables
+  2. Base            6. Buttons           10. Progress, due      14. Client shell
+  3. Shell           7. Cards, facts      11. Chips, tabs        15. Small frames
+  4. Navigation      8. Status badges     12. Panels, forms      16. Print
+*/
+
+/* 1. Tokens ------------------------------------------------------------------------ */
+:root {
+  /* Type: system fonts only; nothing is fetched. */
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --text-base: 1rem;      /* 16px on firm pages; 18px on client pages (.client-root) */
+  --text-small: 0.875rem;
+  --text-large: 1.25rem;
+  --text-title: 1.625rem;
+  --leading: 1.5;
+
+  /* Ink and paper. */
+  --ink: #17202c;         /* 16.4:1 on paper */
+  --ink-2: #4b5563;       /* 7.5:1 on paper, 6.7:1 on desk */
+  --muted: #5d6878;       /* 5.6:1 on paper, 5.0:1 on desk */
+  --paper: #ffffff;
+  --desk: #eef1f5;        /* page background */
+  --rule: #d5dbe3;        /* decorative lines only */
+  --edge: #737e8f;        /* borders a person needs to see: fields, empty cells (3:1+) */
+
+  /* Accent: the purple of the law hood. Links, the primary button, focus. */
+  --accent: #4a2a7a;      /* 11:1 on paper */
+  --accent-strong: #3a1f62;
+  --accent-tint: #f1ecf8;
+
+  /* The binder spine (left navigation). */
+  --spine: #221433;
+  --spine-ink: #e9e3f2;   /* 13.8:1 on spine */
+  --spine-muted: #b9add0; /* 8.2:1 on spine */
+
+  /* Focus: the accent on light ground, gold on the spine. */
+  --focus: var(--accent);
+  --focus-on-dark: #ffd34d;
+
+  /* Status: one set everywhere, always with a word beside the color.
+     -fill is the cell or bar, -ink is text and borders on light ground, -tint a wash. */
+  --st-none-fill: #ffffff;   --st-none-ink: #4b5563;   --st-none-tint: #f2f4f7;   --st-none-edge: #7b8594;
+  --st-progress-fill: #1a5fb4; --st-progress-ink: #1a5fb4; --st-progress-tint: #e8f0fb; --st-progress-edge: #154c90;
+  --st-attention-fill: #f0b429; --st-attention-ink: #8a5a00; --st-attention-tint: #fff4dc; --st-attention-edge: #8a5a00;
+  --st-done-fill: #1b7340;   --st-done-ink: #1b7340;   --st-done-tint: #e6f4ec;   --st-done-edge: #145732;
+  --st-overdue-fill: #b42318; --st-overdue-ink: #b42318; --st-overdue-tint: #fdecea; --st-overdue-edge: #8c1b12;
+
+  /* Space, shape, motion. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --radius: 6px;
+  --tab-radius: 7px 7px 0 0;
+  --shadow: 0 1px 0 rgba(23, 32, 44, 0.06), 0 1px 3px rgba(23, 32, 44, 0.08);
+  --measure: 44rem;
+  --nav-width: 14.5rem;
+  --ease: 120ms ease-out;
+}
+
+/* Each status key sets the same four variables, so any component can color by status:
+   class="... st-done" then use var(--st-fill) and friends. */
+.st-none      { --st-fill: var(--st-none-fill);      --st-ink: var(--st-none-ink);      --st-tint: var(--st-none-tint);      --st-edge: var(--st-none-edge);      --st-on: var(--ink); }
+.st-progress  { --st-fill: var(--st-progress-fill);  --st-ink: var(--st-progress-ink);  --st-tint: var(--st-progress-tint);  --st-edge: var(--st-progress-edge);  --st-on: #ffffff; }
+.st-attention { --st-fill: var(--st-attention-fill); --st-ink: var(--st-attention-ink); --st-tint: var(--st-attention-tint); --st-edge: var(--st-attention-edge); --st-on: #2b1d00; }
+.st-done      { --st-fill: var(--st-done-fill);      --st-ink: var(--st-done-ink);      --st-tint: var(--st-done-tint);      --st-edge: var(--st-done-edge);      --st-on: #ffffff; }
+.st-overdue   { --st-fill: var(--st-overdue-fill);   --st-ink: var(--st-overdue-ink);   --st-tint: var(--st-overdue-tint);   --st-edge: var(--st-overdue-edge);   --st-on: #ffffff; }
+
+/* 2. Base -------------------------------------------------------------------------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading);
+  color: var(--ink);
+  background: var(--desk);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+h1, h2, h3, h4 { line-height: 1.25; margin: 0 0 var(--space-2); font-weight: 650; letter-spacing: -0.01em; }
+h1 { font-size: var(--text-title); }
+h2 { font-size: var(--text-large); }
+h3 { font-size: 1.0625rem; }
+p { margin: 0 0 var(--space-3); }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { color: var(--accent-strong); text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+img, svg { max-width: 100%; }
+.sr {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.muted { color: var(--muted); }
+.lede { font-size: 1.0625em; max-width: var(--measure); color: var(--ink-2); }
+.kept-text { white-space: pre-wrap; }
+.skip {
+  position: absolute; left: var(--space-3); top: -4rem; z-index: 50;
+  background: var(--paper); color: var(--accent); padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--accent); border-radius: var(--radius); font-weight: 600;
+}
+.skip:focus { top: var(--space-3); }
+.back-link { margin-bottom: var(--space-4); font-size: var(--text-small); }
+.section-title { margin-top: var(--space-2); }
+[hidden] { display: none !important; }
+
+/* 3. Shell: navigation on the left, the page on the right --------------------------- */
+.frame { min-height: 100vh; }
+.frame.has-nav { display: grid; grid-template-columns: var(--nav-width) minmax(0, 1fr); }
+.main { min-width: 0; outline: none; }
+.page-body { padding: var(--space-5) var(--space-5) var(--space-7); max-width: 72rem; }
+.page-body > * + * { margin-top: var(--space-4); }
+.page-body > .with-panel { margin-top: var(--space-5); }
+
+/* 4. Navigation: the binder spine. The current item is a tab joined to the page. ---- */
+.side-nav {
+  background: var(--spine); color: var(--spine-ink);
+  padding: var(--space-5) 0 var(--space-5) var(--space-3);
+  --focus: var(--focus-on-dark);
+}
+.side-nav-name {
+  color: var(--spine-muted); font-size: var(--text-small); font-weight: 600;
+  margin: 0 var(--space-3) var(--space-3);
+}
+.side-nav ul { list-style: none; margin: 0; padding: 0; position: sticky; top: var(--space-4); }
+.side-nav li + li { margin-top: 2px; }
+.side-nav a {
+  display: block; padding: var(--space-2) var(--space-3); color: var(--spine-ink);
+  text-decoration: none; border-radius: var(--radius) 0 0 var(--radius);
+  transition: background-color var(--ease);
+}
+.side-nav a:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+.side-nav a[aria-current="page"] {
+  background: var(--desk); color: var(--ink); font-weight: 650;
+  box-shadow: inset 4px 0 0 var(--accent);
+  --focus: var(--accent);
+}
+
+@media (max-width: 719px) {
+  .frame.has-nav { display: block; }
+  .side-nav { padding: var(--space-2) var(--space-3) 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .side-nav-name { margin: 0 var(--space-2) 0 0; }
+  .side-nav ul { position: static; display: flex; flex-wrap: wrap; gap: 2px; }
+  .side-nav li + li { margin-top: 0; }
+  .side-nav a { border-radius: var(--tab-radius); padding: var(--space-2) var(--space-3); }
+  .side-nav a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--accent); }
+}
+
+/* 5. Page header: stays at the top while the page scrolls -------------------------- */
+.page-head {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  background: var(--paper); border-bottom: 1px solid var(--rule);
+}
+.page-head h1 { margin: 0; }
+.page-sub { margin: var(--space-1) 0 0; color: var(--ink-2); }
+.page-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* 6. Buttons: say what they do. One primary per card or header. ------------------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 2.75rem; padding: var(--space-2) var(--space-4);
+  font: inherit; font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none;
+  border: 2px solid transparent; border-radius: var(--radius); cursor: pointer;
+  transition: background-color var(--ease), border-color var(--ease), color var(--ease);
+}
+.btn-primary { background: var(--accent); color: #ffffff; }
+.btn-primary:hover { background: var(--accent-strong); color: #ffffff; }
+.btn-secondary { background: var(--paper); color: var(--accent); border-color: var(--accent); }
+.btn-secondary:hover { background: var(--accent-tint); color: var(--accent-strong); }
+.btn-danger { background: var(--paper); color: var(--st-overdue-ink); border-color: var(--st-overdue-ink); }
+.btn-danger:hover { background: var(--st-overdue-ink); color: #ffffff; }
+.btn-small { min-height: 2.25rem; padding: var(--space-1) var(--space-3); font-size: var(--text-small); }
+.btn[disabled], .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.inline-form { display: inline; margin: 0; }
+
+/* 7. Cards and facts --------------------------------------------------------------- */
+.card {
+  background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: var(--space-5);
+}
+.card-head { margin-bottom: var(--space-4); }
+.card-title { font-size: var(--text-large); margin: 0 0 var(--space-1); }
+.card-sub { color: var(--ink-2); margin: 0; }
+.card-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--rule);
+}
+.facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: var(--space-3) var(--space-5); margin: 0 0 var(--space-5);
+}
+.facts dt { font-size: var(--text-small); color: var(--muted); font-weight: 500; }
+.facts dd { margin: var(--space-1) 0 0; font-weight: 600; }
+
+/* A set as a row: a colored left edge, title, status, deadline, then its strip. */
+.set-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.set-row {
+  background: var(--paper); border: 1px solid var(--rule); border-left: 6px solid var(--st-fill);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: var(--space-4) var(--space-5);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-5);
+}
+.set-row.st-none { border-left-color: var(--st-none-edge); }
+.set-row-title { font-size: 1.0625rem; font-weight: 650; margin: 0; }
+.set-row-matter { margin: var(--space-1) 0 0; color: var(--ink-2); font-size: var(--text-small); }
+.set-row-meta { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); text-align: right; }
+.set-row-strip { grid-column: 1 / -1; }
+@media (max-width: 599px) {
+  .set-row { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); }
+  .set-row-meta { align-items: flex-start; text-align: left; }
+}
+
+/* A request: the number sits in a file tab on the card's top edge. */
+.request { margin-top: var(--space-5); scroll-margin-top: 6.5rem; }
+.request-head { display: flex; align-items: flex-end; gap: var(--space-3); }
+.request-tab {
+  position: relative; top: 1px; z-index: 1;
+  display: inline-block; min-width: 3rem; padding: var(--space-1) var(--space-3);
+  background: var(--paper); border: 1px solid var(--rule); border-bottom: 0; border-radius: var(--tab-radius);
+  font-weight: 700; font-size: 1.0625rem; text-align: center;
+}
+.request-type { color: var(--muted); font-size: var(--text-small); padding-bottom: var(--space-1); }
+.request-body {
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 0 var(--radius) var(--radius) var(--radius);
+  box-shadow: var(--shadow); padding: var(--space-5);
+}
+.request-body > :last-child { margin-bottom: 0; }
+.request-plain { font-size: 1.0625em; font-weight: 600; max-width: var(--measure); }
+.request-served {
+  border-left: 3px solid var(--rule); padding: var(--space-1) 0 var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-4); color: var(--ink-2); max-width: var(--measure);
+}
+.request-served-label, .request-answer-label {
+  font-size: var(--text-small); font-weight: 600; color: var(--muted); margin-bottom: var(--space-1);
+}
+.request-parts { margin: 0 0 var(--space-4); padding-left: var(--space-5); }
+.request-hint, .request-notes { font-size: var(--text-small); color: var(--ink-2); }
+.request-hint-label { font-weight: 600; }
+.request-answer, .request-objection {
+  background: var(--desk); border-radius: var(--radius); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4);
+}
+.request:target .request-body, .request:target .request-tab { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
+/* Empty states say what to do next. */
+.empty {
+  background: var(--paper); border: 2px dashed var(--edge); border-radius: var(--radius);
+  padding: var(--space-6) var(--space-5); text-align: center;
+}
+.empty-title { font-size: var(--text-large); font-weight: 650; margin-bottom: var(--space-2); }
+.empty-body { color: var(--ink-2); max-width: 34rem; margin-left: auto; margin-right: auto; }
+.empty p:last-child { margin-bottom: 0; }
+
+/* Notices: info, done, attention, overdue. A word or title carries the meaning too. */
+.notice {
+  border: 1px solid var(--rule); border-left: 5px solid var(--accent); background: var(--accent-tint);
+  border-radius: var(--radius); padding: var(--space-3) var(--space-4);
+}
+.notice p:last-child { margin-bottom: 0; }
+.notice-title { font-weight: 650; margin-bottom: var(--space-1); }
+.notice-done { border-left-color: var(--st-done-ink); background: var(--st-done-tint); }
+.notice-attention { border-left-color: var(--st-attention-ink); background: var(--st-attention-tint); }
+.notice-overdue { border-left-color: var(--st-overdue-ink); background: var(--st-overdue-tint); }
+.notice-overdue .notice-title { color: var(--st-overdue-ink); }
+
+/* 8. Status badges: a colored mark and the word. ----------------------------------- */
+.badge {
+  display: inline-flex; align-items: center; gap: 0.45em;
+  padding: 0.15em 0.6em 0.15em 0.45em; border: 1px solid var(--st-edge); border-radius: 4px;
+  background: var(--st-tint); color: var(--st-ink); font-size: var(--text-small); font-weight: 650;
+  line-height: 1.4; white-space: nowrap;
+}
+.badge.st-none { color: var(--ink-2); }
+.badge-mark { width: 0.7em; height: 0.7em; border-radius: 2px; background: var(--st-fill); border: 1px solid var(--st-edge); flex: none; }
+
+/* 9. Request strip: each request one cell, like a row of file tabs on a binder edge. */
+.strip { margin: 0; }
+.strip-summary { font-size: var(--text-small); color: var(--ink-2); margin-bottom: var(--space-2); }
+.strip-name { font-weight: 650; color: var(--ink); }
+.strip-cells {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 3px;
+  border-bottom: 2px solid var(--ink);
+}
+.cell { flex: 1 1 0.5rem; min-width: 0.5rem; max-width: 3rem; }
+.cell-face {
+  display: block; height: 0.75rem; border-radius: 3px 3px 0 0;
+  background: var(--st-fill); border: 1px solid var(--st-edge); border-bottom: 0;
+  color: var(--st-on); text-decoration: none;
+}
+.cell-num { display: none; }
+a.cell-face:hover { filter: brightness(0.92); }
+/* Not started reads as an empty tab; overdue carries stripes so it differs in gray too. */
+.cell.st-none .cell-face { background: var(--paper); }
+.cell.st-overdue .cell-face {
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(0, 0, 0, 0.22) 4px 7px);
+}
+.strip-large .cell { flex: 0 0 auto; min-width: 2.5rem; max-width: none; }
+.strip-large .cell-face {
+  height: auto; min-height: 2.25rem; padding: var(--space-1) var(--space-2);
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--tab-radius);
+}
+.strip-large .cell-num { display: inline; font-weight: 700; font-size: var(--text-small); }
+.strip-large a.cell-face:hover { filter: none; transform: translateY(-2px); }
+.strip-large .cell-face { transition: transform var(--ease); }
+
+/* 10. Progress bar and deadlines --------------------------------------------------- */
+.progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: var(--text-small); }
+.progress-label { font-weight: 650; }
+.progress progress {
+  -webkit-appearance: none; appearance: none; flex: 1 1 8rem; min-width: 6rem; height: 0.75rem;
+  border: 1px solid var(--edge); border-radius: 3px; background: var(--st-none-tint); color: var(--st-done-fill);
+}
+.progress progress::-webkit-progress-bar { background: var(--st-none-tint); border-radius: 3px; }
+.progress progress::-webkit-progress-value { background: var(--st-done-fill); border-radius: 2px; }
+.progress progress::-moz-progress-bar { background: var(--st-done-fill); border-radius: 2px; }
+.progress-text { color: var(--ink-2); white-space: nowrap; }
+
+.due { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5em; font-weight: 600; }
+.due-note { font-weight: 500; color: var(--ink-2); font-size: var(--text-small); }
+.due-today .due-note { color: var(--st-attention-ink); font-weight: 650; }
+.due-overdue, .due-overdue .due-note { color: var(--st-overdue-ink); }
+.due-overdue .due-note strong { font-weight: 750; }
+.due-none { color: var(--muted); font-weight: 500; }
+
+/* 11. Chips and tabs --------------------------------------------------------------- */
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chip {
+  display: inline-flex; align-items: center; min-height: 2.25rem; padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--edge); border-left: 4px solid var(--st-fill, var(--accent)); border-radius: var(--radius);
+  background: var(--paper); color: var(--ink); text-decoration: none; font-weight: 600; font-size: var(--text-small);
+}
+.chip.st-none { border-left-color: var(--st-none-edge); }
+.chip:hover { background: var(--accent-tint); color: var(--accent-strong); }
+
+.tabs ul {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px;
+  border-bottom: 2px solid var(--ink);
+}
+.tabs a {
+  display: block; padding: var(--space-2) var(--space-4); text-decoration: none; color: var(--ink-2);
+  border: 1px solid transparent; border-bottom: 0; border-radius: var(--tab-radius); font-weight: 600;
+}
+.tabs a:hover { background: var(--paper); color: var(--accent); }
+.tabs a[aria-current="page"] { background: var(--ink); color: #ffffff; }
+.tab-count {
+  display: inline-block; min-width: 1.5em; padding: 0 0.4em; margin-left: 0.25em; border-radius: 999px;
+  background: var(--desk); color: var(--ink); font-size: 0.8em; text-align: center;
+}
+
+/* 12. Side panel and forms --------------------------------------------------------- */
+.with-panel { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--space-5); align-items: start; }
+.with-panel-main { min-width: 0; }
+.side-panel { position: sticky; top: 6.5rem; max-height: calc(100vh - 7.5rem); overflow-y: auto; }
+.side-panel-box { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); }
+.side-panel-box > summary { padding: var(--space-3) var(--space-4); font-weight: 650; cursor: pointer; border-bottom: 1px solid var(--rule); }
+.side-panel-section { padding: var(--space-3) var(--space-4); font-size: var(--text-small); color: var(--ink-2); }
+.side-panel-section h2 { font-size: 0.9375rem; color: var(--ink); }
+.side-panel-section + .side-panel-section { border-top: 1px solid var(--rule); }
+@media (max-width: 959px) {
+  .with-panel { grid-template-columns: minmax(0, 1fr); }
+  .side-panel { position: static; max-height: none; order: -1; }
+}
+
+.field { margin: 0 0 var(--space-4); max-width: var(--measure); }
+.field label, fieldset legend { display: block; font-weight: 650; margin-bottom: var(--space-1); }
+.field-help { color: var(--ink-2); font-size: var(--text-small); margin: 0 0 var(--space-2); }
+.field-optional { font-weight: 400; color: var(--muted); }
+input[type="text"], input[type="email"], input[type="tel"], input[type="date"], input[type="number"],
+input[type="search"], input:not([type]), select, textarea {
+  display: block; width: 100%; min-height: 2.75rem; padding: var(--space-2) var(--space-3);
+  font: inherit; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--edge); border-radius: var(--radius);
+}
+textarea { min-height: 7rem; resize: vertical; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: var(--accent); }
+fieldset { border: 0; margin: 0 0 var(--space-5); padding: 0; min-width: 0; }
+.choice-list { display: grid; gap: var(--space-2); max-width: var(--measure); }
+.choice {
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius);
+  background: var(--paper); cursor: pointer;
+}
+.choice:hover { border-color: var(--accent); }
+.choice:has(input:checked) { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); background: var(--accent-tint); }
+.choice input { margin-top: 0.3em; width: 1.15rem; height: 1.15rem; accent-color: var(--accent); flex: none; }
+.choice-text { display: flex; flex-direction: column; }
+.choice-name { font-weight: 600; overflow-wrap: anywhere; }
+.choice-meta { color: var(--ink-2); font-size: var(--text-small); }
+.form-card { max-width: 48rem; }
+
+/* 13. Tables ----------------------------------------------------------------------- */
+.table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+.table th, .table td { text-align: left; vertical-align: top; padding: var(--space-3); border-bottom: 1px solid var(--rule); }
+.table thead th { font-size: var(--text-small); color: var(--muted); font-weight: 600; border-bottom: 2px solid var(--ink); }
+.table tbody th { font-weight: 650; }
+.table tbody tr:hover { background: var(--desk); }
+@media (max-width: 599px) {
+  .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-stack tr { display: block; padding: var(--space-3) 0; border-bottom: 1px solid var(--rule); }
+  .table-stack th, .table-stack td { display: block; border: 0; padding: var(--space-1) 0; }
+  .table-stack td[data-label]::before { content: attr(data-label); display: block; font-size: var(--text-small); color: var(--muted); font-weight: 600; }
+}
+
+/* Narrow firm screens ---------------------------------------------------------------- */
+@media (max-width: 599px) {
+  .page-head { position: static; padding: var(--space-3) var(--space-4); }
+  .page-body { padding: var(--space-4) var(--space-3) var(--space-6); }
+  .card, .request-body { padding: var(--space-4); }
+  .side-panel { top: var(--space-2); }
+}
+
+/* 14. Client shell: phone first, larger type, A- / A+ ------------------------------- */
+/* The client root sets the rem: 18px, and A- / A+ step it, so every size scales. */
+.client-root { font-size: 112.5%; }
+.client-root[data-text-size="-1"] { font-size: 100%; }
+.client-root[data-text-size="1"] { font-size: 125%; }
+.client-root[data-text-size="2"] { font-size: 143.75%; }
+.shell-client .btn { min-height: 3rem; }
+.client-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding: var(--space-2) var(--space-4); background: var(--spine); color: var(--spine-ink);
+  --focus: var(--focus-on-dark);
+}
+.client-bar-name { margin: 0; font-weight: 650; }
+.text-size { display: flex; gap: var(--space-2); }
+.client-bar .btn-secondary { background: transparent; color: var(--spine-ink); border-color: var(--spine-muted); }
+.client-bar .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); color: #ffffff; }
+.client-main { max-width: 40rem; margin: 0 auto; padding: var(--space-5) var(--space-4) var(--space-7); outline: none; }
+.client-main > * + * { margin-top: var(--space-4); }
+.client-title { font-size: 1.5rem; }
+.client-overview .card-title { font-size: 1.125rem; }
+.todo-intro { margin: var(--space-4) 0 var(--space-2); font-weight: 600; }
+.shell-client .chip { font-size: 0.9375rem; min-height: 2.75rem; }
+.client-help { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); }
+.client-help > summary { padding: var(--space-3) var(--space-4); font-weight: 650; cursor: pointer; min-height: 2.75rem; }
+.client-help > .kept-text { padding: 0 var(--space-4) var(--space-4); color: var(--ink-2); }
+.shell-client .request { margin-top: var(--space-6); }
+.shell-client .request-plain { font-size: 1.125rem; }
+.shell-client .card { padding: var(--space-4); }
+.shell-client .request-body { padding: var(--space-4); }
+
+/* 15. Small frames: the widget and the error page ----------------------------------- */
+.shell-bare { background: var(--paper); }
+.bare-main { padding: var(--space-3) var(--space-4); }
+.widget-title { font-size: 1.0625rem; margin-bottom: var(--space-3); }
+.due-list { list-style: none; margin: 0; padding: 0; }
+.due-item {
+  display: grid; gap: var(--space-1); padding: var(--space-2) 0 var(--space-2) var(--space-3);
+  border-left: 4px solid var(--st-fill); border-bottom: 1px solid var(--rule);
+}
+.due-item.st-none { border-left-color: var(--st-none-edge); }
+.due-item-title { font-weight: 650; }
+.due-item-matter { color: var(--ink-2); font-size: var(--text-small); }
+.shell-bare .empty { padding: var(--space-4); }
+.error-page { max-width: 36rem; padding: var(--space-6) var(--space-5); }
+
+/* Motion: none for people who ask for less. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  .strip-large a.cell-face:hover { transform: none; }
+}
+
+/* Windows high contrast: keep cell and badge edges visible. */
+@media (forced-colors: active) {
+  .cell-face, .badge-mark, .progress progress { border: 1px solid CanvasText; }
+  .side-nav a[aria-current="page"] { outline: 2px solid CanvasText; }
+}
+
+/* 16. Print: receipts and anything a person prints read in the serif. ---------------- */
+@media print {
+  @page { margin: 2cm; }
+  body { background: #ffffff; color: #000000; font-family: var(--font-serif); font-size: 11pt; line-height: 1.4; }
+  .side-nav, .page-actions, .text-size, .client-bar, .skip, .back-link, .chips, .btn, .card-actions, .side-panel { display: none !important; }
+  .frame.has-nav { display: block; }
+  .page-head { position: static; border: 0; padding: 0 0 12pt; }
+  .page-body, .client-main { padding: 0; max-width: none; }
+  .card, .set-row, .notice, .empty, .side-panel-box { box-shadow: none; border: 1px solid #999999; break-inside: avoid; }
+  .request { margin-top: 12pt; break-inside: avoid; }
+  .request-body { box-shadow: none; border: 1px solid #999999; }
+  .request-tab { border: 1px solid #999999; border-bottom: 0; }
+  a { color: #000000; text-decoration: none; }
+  .strip-cells { border-bottom-color: #000000; }
+  .receipt { font-family: var(--font-serif); }
+  .receipt h1, .receipt h2 { font-family: var(--font-serif); font-weight: 700; }
+}

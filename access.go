@@ -6,7 +6,7 @@ import (
 )
 
 // requireMatter confirms the viewer may see the matter; core not_found/forbidden become
-// the module's not_found (matter wall).
+// the module's not_found.
 func (s *Server) requireMatter(ctx context.Context, tok, matterID string) (coreMatter, error) {
 	if matterID == "" {
 		return coreMatter{}, notFound()
@@ -71,18 +71,31 @@ func (s *Server) requireQuestion(ctx context.Context, tok, setID, qid string) (s
 
 // visibleMatterIDs lists every matter the viewer may see (paginated core list).
 func (s *Server) visibleMatterIDs(ctx context.Context, tok string) (map[string]bool, error) {
-	matters, err := listAll[coreMatter](ctx, s, "/api/v1/matters", nil, tok)
+	matters, err := s.visibleMatters(ctx, tok)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]bool, len(matters))
-	for _, m := range matters {
-		out[m.ID] = true
+	for id := range matters {
+		out[id] = true
 	}
 	return out, nil
 }
 
-// requireFileOnMatter loads the file and confirms it belongs to matterID and the wall.
+// visibleMatters is every matter the viewer can see, by id.
+func (s *Server) visibleMatters(ctx context.Context, tok string) (map[string]coreMatter, error) {
+	matters, err := listAll[coreMatter](ctx, s, "/api/v1/matters", nil, tok)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]coreMatter, len(matters))
+	for _, m := range matters {
+		out[m.ID] = m
+	}
+	return out, nil
+}
+
+// requireFileOnMatter loads the file and confirms it belongs to matterID and the viewer may see it.
 func (s *Server) requireFileOnMatter(ctx context.Context, tok, matterID, fileID string) (coreFile, error) {
 	if _, err := s.requireMatter(ctx, tok, matterID); err != nil {
 		return coreFile{}, err

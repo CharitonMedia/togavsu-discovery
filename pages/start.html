@@ -1,18 +1,49 @@
 {{define "start"}}{{template "head" .}}
 {{with .Data}}
-<form method="post" action="{{prefix}}/api/sets">
+{{if and .Listed (not .Files) (not .Picked)}}
+{{template "empty" (dict "Title" "This matter has no documents yet" "Body" "Upload the served requests or the answers you received to the matter's Documents, then come back here to start the set.")}}
+{{else}}
+<form method="post" action="{{prefix}}/api/sets" class="card form-card matterbar-start">
 {{template "ctx" $.Context}}
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<input type="hidden" name="_return" value="/matter">
+<input type="hidden" name="_return" value="{{if .Return}}{{.Return}}{{else}}/matter{{end}}">
 <input type="hidden" name="matter_id" value="{{.MatterID}}">
-<label>File id <input name="file_id" required></label>
-<label>Direction
-<select name="direction">
-<option value="requests_received">Requests received</option>
-<option value="answers_received">Answers received</option>
-</select>
+{{if .Picked}}{{with .Picked}}
+<div class="matterbar-picked">
+<p class="matterbar-picked-label">Document</p>
+<p class="matterbar-picked-name">{{.Name}}</p>
+{{if or .AddedText .Size}}<p class="choice-meta">{{if .AddedText}}Added <time datetime="{{.Added}}">{{.AddedText}}</time>{{end}}{{if and .AddedText .Size}}, {{end}}{{.Size}}</p>{{end}}
+{{range .Sets}}<p class="matterbar-used">Already started <a href="{{.Href}}">{{.Title}}</a></p>
+{{end}}<input type="hidden" name="file_id" value="{{.ID}}">
+</div>
+{{end}}{{else if .Listed}}
+<fieldset class="choice-list matterbar-files">
+<legend>Which document was served?</legend>
+<p class="field-help">Documents Doc Tender filed as discovery come first, then the newest.</p>
+{{range $i, $f := .Files}}<label class="choice">
+<input type="radio" name="file_id" value="{{$f.ID}}"{{if $f.Checked}} checked{{end}} required>
+<span class="choice-text"><span class="choice-name">{{$f.Name}}</span>{{if $f.Discovery}} <span class="matterbar-tag">Discovery</span>{{end}}
+<span class="choice-meta">{{if $f.AddedText}}Added <time datetime="{{$f.Added}}">{{$f.AddedText}}</time>{{else if $f.Added}}Added <time datetime="{{$f.Added}}">{{$f.Added}}</time>{{end}}{{if $f.Size}}{{if or $f.AddedText $f.Added}}, {{end}}{{$f.Size}}{{end}}</span>
+{{range $f.Sets}}<span class="matterbar-used">Already started: {{.Title}}</span>
+{{end}}</span>
 </label>
-<button type="submit">Start</button>
+{{end}}</fieldset>
+{{else}}
+{{template "notice" (dict "Tone" "attention" "Text" "The matter's document list could not be read just now, so type the document's id instead.")}}
+{{template "field" (dict "ID" "file-id" "Name" "file_id" "Label" "Document id" "Help" "Copy it from the document's details in the matter's Documents." "Required" true)}}
+{{end}}
+<fieldset class="choice-list matterbar-types">
+<legend>What is it?</legend>
+{{if .Types}}{{range $i, $t := .Types}}<label class="choice"><input type="radio" name="type" value="{{$t.Key}}"{{if $t.Checked}} checked{{end}}{{if eq $i 0}} required{{end}}> <span class="choice-text"><span class="choice-name">{{$t.Label}}</span> <span class="choice-meta">{{$t.Help}}</span></span></label>
+{{end}}{{else}}<label class="choice"><input type="radio" name="direction" value="requests_received" checked> <span class="choice-text"><span class="choice-name">Requests served on our client</span> <span class="choice-meta">Interrogatories, requests for production or admission to answer</span></span></label>
+<label class="choice"><input type="radio" name="direction" value="answers_received"> <span class="choice-text"><span class="choice-name">Answers from the other side</span> <span class="choice-meta">Their responses to requests we served, to check</span></span></label>
+{{end}}</fieldset>
+<p class="field-help">A document starts one set of requests and one set of answers at most. Starting it again opens the set it already started.</p>
+<div class="card-actions">
+<button type="submit" class="btn btn-primary">Start the set</button>
+<a class="btn btn-secondary" href="{{.Back}}">Cancel</a>
+</div>
 </form>
+{{end}}
 {{end}}
 {{template "foot" .}}{{end}}

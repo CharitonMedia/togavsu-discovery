@@ -1,0 +1,116 @@
+/* Slice D (portal): the client side in the client portal and the firm's inbox of
+   questions from clients. Every rule is scoped under a .portal-... class. Client pages
+   are one column for a phone held in one hand: nothing here sets a width wider than the
+   screen, and long words wrap. */
+
+.portal { min-width: 0; }
+.portal > * + * { margin-top: var(--space-4); }
+.portal-crumb { font-size: var(--text-small); margin: 0; }
+
+/* Status words wrap at the largest text size instead of pushing the page wider. */
+.portal .badge, .portal-set-list .badge { white-space: normal; }
+
+/* Overview: status, due date, strip, a bar for each kind of question, what's left. */
+.portal-overview > * + * { margin-top: var(--space-3); }
+.portal-overview-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.portal-due { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5em; }
+.portal-due-label { font-size: var(--text-small); color: var(--muted); font-weight: 600; }
+.portal-types { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.portal-types .progress { font-size: 0.9375rem; }
+
+/* A question card. The title and its status sit together; the status wraps under the
+   title on a narrow screen. */
+.portal-request-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.portal-title { margin: 0 0 var(--space-3); flex: 1 1 12rem; min-width: 0; line-height: 1.35; }
+.portal-help-link { font-size: var(--text-small); margin: var(--space-2) 0 var(--space-4); }
+.portal-instructions:target, .portal-instructions[open] { border-color: var(--accent); }
+
+/* The answer box, Not applicable with its reason, and the saved line. */
+.portal-answer { margin: var(--space-4) 0 0; }
+.portal-answer-field textarea { min-height: 8rem; }
+.portal-na { margin: 0 0 var(--space-4); max-width: var(--measure); }
+.portal-na-choice { margin-bottom: var(--space-2); }
+.portal-na-reason { margin: var(--space-2) 0 0; }
+.portal-na:not(:has(input[data-portal-na]:checked)) .portal-na-reason { display: none; }
+.portal-save-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.portal-saved { margin: 0; color: var(--st-done-ink); font-size: var(--text-small); font-weight: 600; min-height: 1.5em; }
+.portal-saved.portal-saved-error { color: var(--st-overdue-ink); }
+.portal-check { margin-top: var(--space-4); }
+.portal-check:empty { display: none; }
+.portal-missing { margin: var(--space-1) 0 0; }
+
+/* Documents sent: name and time on one line, wrapping on a phone. */
+.portal-files, .portal-supplements, .portal-ask { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--rule); }
+.portal-files h3, .portal-supplements h3, .portal-ask-title { font-size: 1rem; margin-bottom: var(--space-2); }
+.portal-file-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: var(--space-2); }
+.portal-file-list li { padding: var(--space-2) var(--space-3); background: var(--desk); border-radius: var(--radius); overflow-wrap: anywhere; }
+.portal-file-name { font-weight: 600; }
+.portal-file-time { color: var(--ink-2); font-size: var(--text-small); }
+.portal-files-none { margin: 0 0 var(--space-3); }
+
+/* Uploads: a drop area with two large buttons (camera and files). The file inputs are
+   hidden from sight but stay reachable through their labels. */
+.portal-drop {
+  border: 2px dashed var(--edge); border-radius: var(--radius); background: var(--paper);
+  padding: var(--space-4); text-align: center;
+}
+.portal-drop.portal-drop-over { border-color: var(--accent); background: var(--accent-tint); }
+.portal-drop-text { margin-bottom: var(--space-3); }
+.portal-drop-hint { margin: var(--space-3) 0 0; font-size: var(--text-small); }
+.portal-pick { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.portal-pick-btn { flex: 1 1 9rem; }
+.portal-file-input {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.portal-file-input:focus-visible + .portal-pick-btn { outline: 3px solid var(--focus); outline-offset: 2px; }
+.portal-upload-status { margin: var(--space-2) 0 0; font-size: var(--text-small); font-weight: 600; min-height: 1.5em; }
+
+/* Ask your attorney and the replies. A summary drawn as a button opens the form. */
+.portal-asks { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: var(--space-3); }
+.portal-asked { padding: var(--space-3); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); }
+.portal-asked-text { font-size: var(--text-small); color: var(--ink-2); margin-bottom: var(--space-1); }
+.portal-who { font-weight: 650; color: var(--ink); }
+.portal-reply { margin-top: var(--space-3); padding: var(--space-3); border-left: 4px solid var(--st-done-edge); background: var(--st-done-tint); border-radius: var(--radius); }
+.portal-ask-box > summary, .portal-more > summary { list-style: none; }
+.portal-ask-box > summary::-webkit-details-marker, .portal-more > summary::-webkit-details-marker { display: none; }
+.portal-ask-form, .portal-more-form { margin-top: var(--space-3); }
+.portal-more { margin-top: var(--space-4); }
+
+/* Back and Next at the foot of each card, big enough for a thumb. */
+.portal-steps { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-5); }
+.portal-steps .btn { flex: 1 1 7rem; }
+.portal-steps .btn:only-child { margin-left: auto; flex-grow: 0; }
+
+/* Send my answers. */
+.portal-send { border-top: 4px solid var(--accent); }
+.portal-send .btn-primary { width: 100%; }
+
+/* The receipt. */
+.portal-receipt-list { list-style: none; margin: 0; padding: 0; }
+.portal-receipt-item { padding: var(--space-4) 0; border-bottom: 1px solid var(--rule); }
+.portal-receipt-q { font-size: 1.0625rem; }
+.portal-receipt-label { font-size: var(--text-small); color: var(--muted); font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
+.portal-receipt-sent { font-weight: 600; }
+
+/* The firm's inbox. */
+.portal-inbox-matter + .portal-inbox-matter { margin-top: var(--space-6); }
+.portal-inbox-set { margin-top: var(--space-4); }
+.portal-inbox-set > * + * { margin-top: var(--space-3); }
+.portal-inbox-text { margin-bottom: var(--space-3); }
+.portal-inbox-reply { margin-top: var(--space-4); }
+.portal-inbox-reply .card-actions { margin-top: 0; padding-top: 0; border-top: 0; }
+.portal-inbox-done { margin-top: var(--space-2); }
+.portal-print { padding: var(--space-4); }
+.portal-print-list > li { margin-bottom: var(--space-4); }
+
+@media (max-width: 599px) {
+  .portal-steps .btn { min-width: 0; }
+  .portal-drop { padding: var(--space-3); }
+}
+
+@media print {
+  .portal-crumb, .portal-steps, .portal-upload, .portal-ask-box, .portal-more, .portal-help-link { display: none !important; }
+  .portal-file-list li { background: none; padding: 0; }
+  .portal-receipt-item { break-inside: avoid; }
+}

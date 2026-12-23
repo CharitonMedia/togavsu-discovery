@@ -1,8 +1,10 @@
 package discovery
 
 import (
+	"fmt"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -24,8 +26,63 @@ type route struct {
 	handler http.HandlerFunc
 }
 
+// routeGroup is one feature's routes. Each feature registers its group from an init() in
+// a routes_<feature>.go file, so features add routes without editing a shared
+// table. routes() joins every group in name order and wraps each route's guard in one
+// place.
+type routeGroup struct {
+	Name   string
+	Routes func(*Server) []route
+}
+
+// routeGroups holds every registered group. Only registerRoutes appends to it.
+var routeGroups []routeGroup
+
+// registerRoutes adds a feature's route group. Call it from init() in
+// routes_<feature>.go. A name used twice panics at start, so two features can't
+// silently share a group.
+func registerRoutes(name string, fn func(*Server) []route) {
+	for _, g := range routeGroups {
+		if g.Name == name {
+			panic(fmt.Sprintf("discovery: route group %q registered twice", name))
+		}
+	}
+	routeGroups = append(routeGroups, routeGroup{Name: name, Routes: fn})
+}
+
+// sortedGroups is every registered group in name order, so the route list and the
+// OpenAPI document come out the same on every start.
+func sortedGroups() []routeGroup {
+	gs := append([]routeGroup(nil), routeGroups...)
+	sort.Slice(gs, func(i, j int) bool { return gs[i].Name < gs[j].Name })
+	return gs
+}
+
+func init() { registerRoutes("core", (*Server).coreRoutes) }
+
+// routes is every page and endpoint the module serves: each group's routes, guarded,
+// then the OpenAPI document.
 func (s *Server) routes() []route {
-	rs := []route{
+	var rs []route
+	for _, g := range sortedGroups() {
+		rs = append(rs, g.Routes(s)...)
+	}
+	for i := range rs {
+		if rs[i].Client {
+			rs[i].handler = s.guardClient(rs[i].h)
+		} else {
+			rs[i].handler = s.guard(rs[i].Admin, rs[i].h)
+		}
+	}
+	rs = append(rs, route{Method: "GET", Path: "/api/openapi.json", Summary: "This document", handler: s.openapi},
+		route{Method: "GET", Path: "/api/{$}", Summary: "API index", handler: s.openapi})
+	return rs
+}
+
+// coreRoutes is build 1's table: every page and endpoint that existed before the
+// route groups. Its paths and operationIds don't change.
+func (s *Server) coreRoutes() []route {
+	return []route{
 		{Method: "GET", Path: "/home", Summary: "Home Discovery tab", Page: true, h: s.homePage},
 		{Method: "GET", Path: "/matter", Summary: "Matter Discovery tab", Page: true, h: s.matterPage},
 		{Method: "GET", Path: "/matter/start", Summary: "Start discovery from file", Page: true, h: s.startPage},
@@ -93,16 +150,6 @@ func (s *Server) routes() []route {
 		{Method: "GET", Path: "/api/widget/due", Op: "listDueSets", Query: []string{"limit", "offset"}, Summary: "Sets due in widget_due_days", h: s.widgetAPI},
 		{Method: "POST", Path: "/api/people/{id}/add-contact", Op: "addPersonAsContact", Summary: "Add a found person as witness contact", h: s.addContact},
 	}
-	for i := range rs {
-		if rs[i].Client {
-			rs[i].handler = s.guardClient(rs[i].h)
-		} else {
-			rs[i].handler = s.guard(rs[i].Admin, rs[i].h)
-		}
-	}
-	rs = append(rs, route{Method: "GET", Path: "/api/openapi.json", Summary: "This document", handler: s.openapi},
-		route{Method: "GET", Path: "/api/{$}", Summary: "API index", handler: s.openapi})
-	return rs
 }
 
 var pathParam = regexp.MustCompile(`\{([a-z_]+)\}`)

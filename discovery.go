@@ -4,7 +4,7 @@
 // analysis.
 //
 // The module runs in its own container. It reaches core records only through the core
-// API with its scoped token and the viewer's context token, so walls, roles and
+// API with its scoped token and the viewer's context token, so roles and
 // attorney-only rules come from the core. It keeps its own rows in its own schema
 // (mod_discovery) through its own database login, and never keeps file bytes: every
 // source document, upload, export and stamped exhibit is a core file.
@@ -28,7 +28,7 @@ import (
 const ID = "discovery"
 
 // Version is the module version from the manifest.
-const Version = "1.0.3"
+const Version = "1.0.4"
 
 // Prefix is where the core serves the module's pages (PRD 9.4).
 const Prefix = "/m/" + ID
