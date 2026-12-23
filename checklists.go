@@ -221,14 +221,25 @@ func (s *Server) getChecklist(w http.ResponseWriter, r *http.Request, v viewer) 
 	writeJSON(w, http.StatusOK, c)
 }
 
+// uploadLimitBytes reads an upload limit setting in megabytes, falling back to
+// fallbackMB when the setting can't be read or isn't positive.
+func (s *Server) uploadLimitBytes(ctx context.Context, key string, fallbackMB int) int64 {
+	mb, err := s.intSetting(ctx, key)
+	if err != nil || mb < one {
+		mb = fallbackMB
+	}
+	return int64(mb) << megabyteShift
+}
+
 // previewChecklist reads a checklist file and answers what it holds, keeping nothing.
 func (s *Server) previewChecklist(w http.ResponseWriter, r *http.Request, v viewer) {
-	name, _, data, err := readFormFile(w, r, int64(checklistFileMax))
+	limit := s.uploadLimitBytes(r.Context(), "checklist_upload_max_mb", fallbackChecklistUploadMB)
+	name, _, data, err := readFormFile(w, r, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	c, err := parseChecklistFile(name, data)
+	c, err := parseChecklistFile(name, data, limit)
 	if err != nil {
 		s.fail(w, r, checklistRefusal(err))
 		return
@@ -241,12 +252,13 @@ func (s *Server) previewChecklist(w http.ResponseWriter, r *http.Request, v view
 // checklist's title and items.
 func (s *Server) uploadChecklist(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
-	name, _, data, err := readFormFile(w, r, int64(checklistFileMax))
+	limit := s.uploadLimitBytes(ctx, "checklist_upload_max_mb", fallbackChecklistUploadMB)
+	name, _, data, err := readFormFile(w, r, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	parsed, err := parseChecklistFile(name, data)
+	parsed, err := parseChecklistFile(name, data, limit)
 	if err != nil {
 		s.fail(w, r, checklistRefusal(err))
 		return

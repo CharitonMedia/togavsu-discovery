@@ -2,10 +2,8 @@ package discovery
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"sort"
@@ -172,18 +170,21 @@ type setMeta struct {
 	Title, Type, ServingParty string
 	DateServed                time.Time
 	HasDate                   bool
+	ServiceMethod             string // how it was served, from the certificate of service
 }
 
-// metadataPass reads title, type, serving party and date served (SPEC 8.2), by rule
-// first and then by the discovery_metadata task, saves the pass, and moves the response
-// deadline to the date served plus the response_days setting. An AI failure leaves the
-// rule-based values in place and the pass shows Retry.
+// metadataPass reads title, type, serving party, date served and the method of service
+// (SPEC 8.2, PRD-2 section 3), by rule first and then by the discovery_metadata task,
+// saves the pass, and works the deadlines out again from the received and served dates
+// (applyService). An AI failure leaves the rule-based values in place and the pass shows
+// Retry.
 func (s *Server) metadataPass(ctx context.Context, tok, setID, matterID, md string, items []ParsedItem, override string) setMeta {
 	_ = s.savePass(ctx, setID, "metadata", "running", map[string]any{}, "")
 	meta := setMeta{Title: localTitle(md), Type: detectSetType(items)}
 	if d, ok := localDateServed(md); ok {
 		meta.DateServed, meta.HasDate = d, true
 	}
+	meta.ServiceMethod = localServiceMethod(md)
 	var ans metadataAnswer
 	aiErr := s.aiJSON(ctx, tok, aiTaskMetadata, matterID, systemPrompt(aiTaskMetadata, nil), "<document>\n"+md+"\n</document>", &ans)
 	if aiErr == nil {
@@ -201,19 +202,24 @@ func (s *Server) metadataPass(ctx context.Context, tok, setID, matterID, md stri
 		if d, ok := ans.dateServed(); ok {
 			meta.DateServed, meta.HasDate = d, true
 		}
+		if m := normalMethod(ans.ServiceMethod.String()); m != "" && meta.ServiceMethod == "" {
+			// The certificate's own words decide the method when the rule reads them; the
+			// model fills in only when the rule found none. Older answers have no method.
+			meta.ServiceMethod = m
+		}
 	} else {
 		s.logf("discovery: metadata AI on %s: %v", setID, aiErr)
 	}
 	if override != "" {
 		meta.Type = override
 	}
-	result := map[string]any{"title": meta.Title, "type": meta.Type, "serving_party": meta.ServingParty}
+	result := map[string]any{"title": meta.Title, "type": meta.Type, "serving_party": meta.ServingParty, "service_method": meta.ServiceMethod}
 	if meta.HasDate {
 		result["date_served"] = meta.DateServed.Format(time.DateOnly)
-		if err := s.applyDateServed(ctx, tok, setID, meta.DateServed); err != nil {
-			s.logf("discovery: response deadline for %s: %v", setID, err)
-			result["deadline_error"] = err.Error()
-		}
+	}
+	if err := s.applyService(ctx, tok, setID, meta.DateServed, meta.HasDate, meta.ServiceMethod); err != nil {
+		s.logf("discovery: response deadline for %s: %v", setID, err)
+		result["deadline_error"] = err.Error()
 	}
 	if aiErr != nil {
 		_ = s.savePass(ctx, setID, "metadata", "failed", result, aiErr.Error())
@@ -221,26 +227,6 @@ func (s *Server) metadataPass(ctx context.Context, tok, setID, matterID, md stri
 		_ = s.savePass(ctx, setID, "metadata", "done", result, "")
 	}
 	return meta
-}
-
-// applyDateServed stores the served date and sets the response deadline to that date
-// plus the response_days setting, on the set and on its core deadline.
-func (s *Server) applyDateServed(ctx context.Context, tok string, setID string, served time.Time) error {
-	days, err := s.intSetting(ctx, "response_days")
-	if err != nil || days < one {
-		days = fallbackResponseDays
-	}
-	due := served.AddDate(zero, zero, days).Format(time.DateOnly)
-	var deadlineID sql.NullString
-	if err := s.c.DB.QueryRowContext(ctx, `
-UPDATE sets SET date_served = $2::date, response_deadline = $3::date, updated_at = $4 WHERE id = $1
-RETURNING deadline_id`, setID, served.Format(time.DateOnly), due, s.now()).Scan(&deadlineID); err != nil {
-		return err
-	}
-	if !deadlineID.Valid || deadlineID.String == "" {
-		return nil
-	}
-	return s.call(ctx, http.MethodPatch, "/api/v1/deadlines/"+deadlineID.String, tok, map[string]any{"due_on": due}, nil)
 }
 
 // questionsAI runs discovery_questions over the items in chunks of the chunk_size
@@ -481,7 +467,7 @@ func coveredByMerge(existing []questionOrigin, num string) bool {
 }
 
 // deleteOrphanQuestions removes parsed numbers that disappeared, but never deletes a
-// staff split/merge or a question that holds answers, history or privilege.
+// staff split/merge or a question that holds answers, history, privilege or client Q&A.
 func (s *Server) deleteOrphanQuestions(ctx context.Context, setID string, keep map[string]bool) error {
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT q.id, q.number, q.origin, q.client_answer,
@@ -512,7 +498,9 @@ SELECT q.id, q.number, q.origin, q.client_answer,
 		return err
 	}
 	for _, id := range toDelete {
-		if _, err := s.c.DB.ExecContext(ctx, `DELETE FROM questions WHERE id = $1`, id); err != nil {
+		if _, err := s.c.DB.ExecContext(ctx, `
+DELETE FROM questions q WHERE q.id = $1
+  AND NOT EXISTS (SELECT 1 FROM client_questions a WHERE a.question_id = q.id)`, id); err != nil {
 			return err
 		}
 	}

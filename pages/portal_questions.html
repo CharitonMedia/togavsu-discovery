@@ -1,0 +1,42 @@
+{{/* portal-questions: the firm's inbox of questions from clients (Ask your
+     attorney), grouped by matter and set, with Reply, Mark done and Print. */}}
+{{define "portal-questions"}}{{template "head" .}}
+{{with .Data}}{{template "tabs" (dict "Label" "Which questions" "Tabs" .Tabs)}}
+{{if .Groups}}{{range .Groups}}<section class="portal-inbox-matter" aria-labelledby="m-{{.ID}}">
+<h2 id="m-{{.ID}}" class="section-title">{{.Name}}</h2>
+{{range .Sets}}<div class="portal-inbox-set">
+<h3><a href="{{.Href}}">{{.Title}}</a></h3>
+{{range .Items}}<article class="card portal-inbox-item" aria-labelledby="ask-{{.ID}}">
+<div class="card-head">
+<p class="card-title" id="ask-{{.ID}}">Request {{.Number}}</p>
+<p class="card-sub">{{.Request}}</p>
+</div>
+<p class="portal-asked-text"><span class="portal-who">The client asked</span> <time datetime="{{.Asked.ISO}}">{{.Asked.Text}}</time></p>
+<div class="kept-text portal-inbox-text">{{.Text}}</div>
+{{if .ReplyText}}<div class="portal-reply"><p class="portal-asked-text"><span class="portal-who">Replied</span> <time datetime="{{.Replied.ISO}}">{{.Replied.Text}}</time></p>
+<div class="kept-text">{{.ReplyText}}</div></div>{{end}}
+{{if .Closed.Set}}<p>{{template "badge" (dict "Status" "done" "Word" "Done")}} <time datetime="{{.Closed.ISO}}">{{.Closed.Text}}</time></p>{{end}}
+<form method="post" action="{{prefix}}/api/questions/{{.ID}}/reply" class="portal-inbox-reply">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{$.Data.Return}}">
+<div class="field">
+<label for="reply-{{.ID}}">{{if .ReplyText}}Change the reply{{else}}Reply to the client{{end}}</label>
+<p class="field-help" id="reply-{{.ID}}-help">The client sees this under the request.</p>
+<textarea id="reply-{{.ID}}" name="reply" rows="3" required aria-describedby="reply-{{.ID}}-help">{{.ReplyText}}</textarea>
+</div>
+<div class="card-actions">
+<button type="submit" class="btn btn-primary">Send reply</button>
+</div>
+</form>
+{{if not .Closed.Set}}<form method="post" action="{{prefix}}/api/questions/{{.ID}}/done" class="portal-inbox-done">
+{{template "ctx" $.Context}}
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="_return" value="{{$.Data.Return}}">
+<button type="submit" class="btn btn-secondary">Mark done</button>
+</form>{{end}}
+</article>
+{{end}}</div>
+{{end}}</section>
+{{end}}{{else}}{{if eq .Status "open"}}{{template "empty" (dict "Title" "No open questions from clients" "Body" "When a client presses Ask your attorney on a request, the question shows up here.")}}{{else}}{{template "empty" (dict "Title" "Nothing here" "Body" "Questions you mark done show up under Done.")}}{{end}}{{end}}{{end}}
+{{template "foot" .}}{{end}}

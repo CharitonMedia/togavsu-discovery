@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -46,10 +47,10 @@ const localRulesNote = "These rules are a reference. Discovery never changes a d
 
 // Fixed sizes, named per MODULE-KIT.md.
 var (
-	ruleHeadingMax  = (one << 7) + (one << 4) // 144 characters: a longer first line is the rule's text
-	courtNameMax    = one << 8                // 256 characters
-	rulesUploadMax  = one << 26               // 64 MiB for a court's rules
-	localRuleSearch = "rules_q"               // the search box's query parameter
+	ruleHeadingMax        = (one << 7) + (one << 4) // 144 characters: a longer first line is the rule's text
+	courtNameMax          = one << 8                // 256 characters
+	fallbackRulesUploadMB = one << 6                // 64 MiB, the local_rules_upload_max_mb default
+	localRuleSearch       = "rules_q"               // the search box's query parameter
 )
 
 const promptLocalRules = `You split a court's local rules into its numbered rules.
@@ -76,11 +77,12 @@ type localRule struct {
 // Rule-based split, used when the AI call fails.
 
 var (
-	ruleMarkup   = regexp.MustCompile(`^\s*#{1,6}\s*`)
-	ruleBold     = regexp.MustCompile(`^\s*(\*\*|__)(.*?)(\*\*|__)\s*(.*)$`)
-	rulePrefixed = regexp.MustCompile(`(?i)^\s*(?:local\s+rules?|rules?|l\.?\s?r\.?|section|sec\.|\x{00a7}+)\s*(\d+(?:[.\-]\d+)*[a-z]?)\b\.?\s*(.*)$`)
-	ruleDotted   = regexp.MustCompile(`^\s*(\d+\.\d+(?:\.\d+)*[a-zA-Z]?)\.?\s+(\S.*)$`)
-	ruleBare     = regexp.MustCompile(`^\s*(\d+[a-zA-Z]?)\.?\s+(\S.*)$`)
+	ruleMarkup    = regexp.MustCompile(`^\s*#{1,6}\s*`)
+	ruleBold      = regexp.MustCompile(`^\s*(\*\*|__)(.*?)(\*\*|__)\s*(.*)$`)
+	rulePrefixed  = regexp.MustCompile(`(?i)^\s*(?:local\s+rules?|rules?|l\.?\s?r\.?|section|sec\.|\x{00a7}+)\s*(\d+(?:[.\-]\d+)*[a-z]?)\b\.?\s*(.*)$`)
+	ruleDotted    = regexp.MustCompile(`^\s*(\d+\.\d+(?:\.\d+)*[a-zA-Z]?)\.?\s+(\S.*)$`)
+	ruleBare      = regexp.MustCompile(`^\s*(\d+[a-zA-Z]?)\.?\s+(\S.*)$`)
+	rulePlainBare = regexp.MustCompile(`^\s*(\d+[a-zA-Z]?)[.)]\s+(\S.*)$`)
 )
 
 // ruleLine is one line of the source with what the splitter can see in it.
@@ -106,10 +108,10 @@ func ruleLines(md string) []ruleLine {
 }
 
 // splitLocalRules splits rules text on its rule numbers. It tries, in order: lines that
-// start with Rule, LR, Section or a section mark and a number; numbered Markdown
-// headings; and lines that start with a dotted number such as 33.01. The first kind
-// found decides. A number listed twice (a table of contents, say) keeps the copy with
-// the most text.
+// start with Rule, LR, Section or a section mark and a number; numbered Markdown or bold
+// headings; lines that start with a dotted number such as 33.01; and plain-text integer
+// headings such as "1. Scope". The first kind found decides. A number listed twice (a
+// table of contents, say) keeps the copy with the most text.
 func splitLocalRules(md string) []localRule {
 	lines := ruleLines(md)
 	starts := func(match func(ruleLine) (num, rest string, ok bool)) []localRule {
@@ -159,6 +161,13 @@ func splitLocalRules(md string) []localRule {
 		func(l ruleLine) (string, string, bool) {
 			m := ruleDotted.FindStringSubmatch(l.text)
 			if m == nil {
+				return "", "", false
+			}
+			return m[one], cleanHeading(m[one+one]), true
+		},
+		func(l ruleLine) (string, string, bool) {
+			m := rulePlainBare.FindStringSubmatch(l.text)
+			if m == nil || utf8.RuneCountInString(l.text) > ruleHeadingMax {
 				return "", "", false
 			}
 			return m[one], cleanHeading(m[one+one]), true
@@ -482,9 +491,24 @@ func (s *Server) readRuleSource(ctx context.Context, tok string, c ruleCourt) (t
 	return md, true, nil
 }
 
-// parseRuleCourt reads a court's source again and replaces its rules.
+func (s *Server) loadRuleCourtForParse(ctx context.Context, id string) (ruleCourt, time.Time, error) {
+	var c ruleCourt
+	var updated time.Time
+	err := s.c.DB.QueryRowContext(ctx, `SELECT `+ruleCourtCols+`, c.updated_at FROM local_rule_courts c WHERE c.id = $1`, id).Scan(
+		&c.ID, &c.Court, &c.CountyID, &c.CountyName, &c.SourceFileID, &c.SourceName, &c.SourceKind,
+		&c.Status, &c.ParsedBy, &c.Message, &c.UpdatedAt, &c.RuleCount, &updated)
+	if err == sql.ErrNoRows {
+		return ruleCourt{}, time.Time{}, notFound()
+	}
+	return c, updated, err
+}
+
+// parseRuleCourt reads a court's source again and replaces its rules. Replacement is
+// serialized per court with FOR UPDATE on the court row, and a parse whose source file
+// or parsed version has since been superseded is skipped so concurrent parses neither
+// duplicate rules nor overwrite a newer upload.
 func (s *Server) parseRuleCourt(ctx context.Context, tok, id string) (ruleCourt, error) {
-	c, err := s.loadRuleCourt(ctx, id, false)
+	c, seenUpdated, err := s.loadRuleCourtForParse(ctx, id)
 	if err != nil {
 		return ruleCourt{}, err
 	}
@@ -511,6 +535,19 @@ func (s *Server) parseRuleCourt(ctx context.Context, tok, id string) (ruleCourt,
 		return ruleCourt{}, err
 	}
 	defer tx.Rollback()
+	var curSource, curStatus string
+	var curUpdated time.Time
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(source_file_id, ''), status, updated_at FROM local_rule_courts WHERE id = $1 FOR UPDATE`, id).Scan(&curSource, &curStatus, &curUpdated)
+	if err == sql.ErrNoRows {
+		return ruleCourt{}, notFound()
+	}
+	if err != nil {
+		return ruleCourt{}, err
+	}
+	if curSource != c.SourceFileID || (curStatus == "parsed" && (status == "waiting" || !curUpdated.Equal(seenUpdated))) {
+		_ = tx.Rollback()
+		return s.loadRuleCourt(ctx, id, true)
+	}
 	now := s.now()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM local_rules WHERE court_id = $1`, id); err != nil {
 		return ruleCourt{}, err
@@ -595,7 +632,8 @@ func (s *Server) getLocalRules(w http.ResponseWriter, r *http.Request, v viewer)
 // and county that already have rules replaces them.
 func (s *Server) uploadLocalRules(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
-	name, media, data, err := readFormFile(w, r, int64(rulesUploadMax))
+	limit := s.uploadLimitBytes(ctx, "local_rules_upload_max_mb", fallbackRulesUploadMB)
+	name, media, data, err := readFormFile(w, r, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -635,21 +673,31 @@ func (s *Server) uploadLocalRules(w http.ResponseWriter, r *http.Request, v view
 		s.fail(w, r, err)
 		return
 	}
+	tx, err := s.c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer tx.Rollback()
 	now := s.now()
 	var id, oldFile string
-	err = s.c.DB.QueryRowContext(ctx, `SELECT id, COALESCE(source_file_id, '') FROM local_rule_courts WHERE court_key = $1 AND county_id = $2`,
+	err = tx.QueryRowContext(ctx, `SELECT id, COALESCE(source_file_id, '') FROM local_rule_courts WHERE court_key = $1 AND county_id = $2 FOR UPDATE`,
 		courtKey(court), countyID).Scan(&id, &oldFile)
 	switch {
 	case err == sql.ErrNoRows:
 		id = s.id()
-		_, err = s.c.DB.ExecContext(ctx, `INSERT INTO local_rule_courts (id, court, court_key, county_id, county_name, source_file_id, source_name, source_kind,
+		_, err = tx.ExecContext(ctx, `INSERT INTO local_rule_courts (id, court, court_key, county_id, county_name, source_file_id, source_name, source_kind,
   status, created_by, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'waiting',$9,$10,$10)`,
 			id, court, courtKey(court), countyID, countyName, f.ID, name, kind, v.UserID, now)
 	case err == nil:
-		_, err = s.c.DB.ExecContext(ctx, `UPDATE local_rule_courts SET court = $2, county_name = $3, source_file_id = $4, source_name = $5, source_kind = $6,
+		_, err = tx.ExecContext(ctx, `UPDATE local_rule_courts SET court = $2, county_name = $3, source_file_id = $4, source_name = $5, source_kind = $6,
   status = 'waiting', parsed_by = '', message = '', updated_at = $7 WHERE id = $1`, id, court, countyName, f.ID, name, kind, now)
 	}
 	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		s.fail(w, r, err)
 		return
 	}

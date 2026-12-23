@@ -16,10 +16,10 @@ import (
 
 // Fixed sizes for a checklist, named per MODULE-KIT.md.
 var (
-	checklistFileMax  = one << 20 // 1 MiB: a checklist file is a short text file
-	checklistMaxItems = one << 9  // 512 items
-	checklistTitleMax = one << 8  // 256 characters
-	checklistItemMax  = one << 13 // 8192 characters
+	fallbackChecklistUploadMB = one       // 1 MiB, the checklist_upload_max_mb default
+	checklistMaxItems         = one << 9  // 512 items
+	checklistTitleMax         = one << 8  // 256 characters
+	checklistItemMax          = one << 13 // 8192 characters
 )
 
 // checklistItem is one item: the text the client sees as the request, and an optional
@@ -64,13 +64,14 @@ func checklistKind(name string) string {
 	return ""
 }
 
-// parseChecklistFile reads a dropped checklist file by its name's extension.
-func parseChecklistFile(name string, data []byte) (parsedChecklist, error) {
+// parseChecklistFile reads a dropped checklist file by its name's extension. When
+// maxBytes is positive, files larger than maxBytes are refused.
+func parseChecklistFile(name string, data []byte, maxBytes int64) (parsedChecklist, error) {
 	kind := checklistKind(name)
 	if kind == "" {
 		return parsedChecklist{}, lineErr(zero, "Drop a .txt or .ts file.")
 	}
-	if len(data) > checklistFileMax {
+	if maxBytes > int64(zero) && int64(len(data)) > maxBytes {
 		return parsedChecklist{}, lineErr(zero, "The file is too large for a checklist.")
 	}
 	if !utf8.Valid(data) {

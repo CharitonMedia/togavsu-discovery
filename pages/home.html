@@ -1,7 +1,15 @@
 {{define "home"}}{{template "head" .}}
-{{with .Data}}{{if .Sets}}
+{{template "screen" .}}
+{{template "foot" .}}{{end}}
+
+{{/* Panels of the home screen (layout page home). Each gets the pageData. */}}
+{{define "home-sets"}}{{with .Data}}{{if .Sets}}
 <ol class="set-list">
 {{range .Sets}}{{template "set-row" (dict "S" . "Ctx" $.Context "ShowMatter" true)}}
 {{end}}</ol>
-{{else}}{{template "empty" (dict "Title" "No open discovery sets" "Body" "A set shows here once someone starts it from a served document on a matter's Discovery tab.")}}{{end}}{{end}}
-{{template "foot" .}}{{end}}
+{{else}}{{template "empty" (dict "Title" "No open discovery sets" "Body" "A set shows here once someone starts it from a served document on a matter's Discovery tab.")}}{{end}}{{end}}{{end}}
+
+{{define "home-about"}}<section class="card lay-note">
+<p>This list shows open sets on every matter you can see, soonest deadline first.</p>
+<p>To start a set, open a matter's Discovery tab and pick Start a set from a document.</p>
+</section>{{end}}

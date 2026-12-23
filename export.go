@@ -50,7 +50,15 @@ func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer,
 			return
 		}
 	}
-	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental)
+	noObjections := false
+	if !supplemental {
+		noObjections, err = s.noObjections(ctx, set.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	body, err := s.buildResponseDOCX(ctx, v.Token, set, m, role, supplemental, noObjections)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -155,7 +163,7 @@ Attorney for {{role}}`
 var errNoSupplements = &inputError{Status: http.StatusConflict, Code: "no_supplements",
 	Msg: "This set has no client supplements to export."}
 
-func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental bool) ([]byte, error) {
+func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, m coreMatter, role string, supplemental, noObjections bool) ([]byte, error) {
 	var bodyParts, exhibit []string
 	if supplemental {
 		sups, err := s.loadSupplements(ctx, set.ID, true)
@@ -201,8 +209,11 @@ func (s *Server) buildResponseDOCX(ctx context.Context, tok string, set setRow, 
 			ans := s.latestFirmAnswer(ctx, q.ID)
 			if ans == "" {
 				ans = q.ClientAnswer
+				if q.NotApplicableReason != "" {
+					ans = "Not applicable: " + q.NotApplicableReason
+				}
 			}
-			if q.ObjectionText != "" {
+			if !noObjections && q.ObjectionText != "" {
 				bodyParts = append(bodyParts, q.ObjectionText)
 				bodyParts = append(bodyParts, "Subject to and without waiving the foregoing objection, "+role+" states:")
 			}
@@ -273,18 +284,16 @@ func (s *Server) libraryTemplateText(ctx context.Context, tok, kind string) (str
 	if s.c.TemplateText != nil {
 		return s.c.TemplateText(kind)
 	}
-	var fileID string
-	err := s.c.DB.QueryRowContext(ctx, `
-SELECT file_id FROM templates WHERE kind = $1 AND active
- ORDER BY updated_at DESC LIMIT 1`, kind).Scan(&fileID)
-	if err == sql.ErrNoRows {
+	fileID, err := s.activeTemplateFileID(ctx, kind)
+	if err != nil {
+		return "", err
+	}
+	if fileID == "" {
 		f, err := s.ensureLibraryTemplate(ctx, tok, kind)
 		if err != nil {
 			return "", fmt.Errorf("discovery: could not publish the %s template to the firm library: %w", kind, err)
 		}
 		fileID = f.ID
-	} else if err != nil {
-		return "", err
 	}
 	b, err := s.downloadFileBytes(ctx, tok, fileID)
 	if err != nil {
@@ -294,6 +303,20 @@ SELECT file_id FROM templates WHERE kind = $1 AND active
 		return "", fmt.Errorf("discovery: the %s template in the firm library is empty", kind)
 	}
 	return string(b), nil
+}
+
+// activeTemplateFileID is the library file of the firm's active template of kind, or ""
+// when none is loaded. The answers received page reads the same lookup to decide
+// whether the letter and motion buttons show.
+func (s *Server) activeTemplateFileID(ctx context.Context, kind string) (string, error) {
+	var fileID string
+	err := s.c.DB.QueryRowContext(ctx, `
+SELECT file_id FROM templates WHERE kind = $1 AND active
+ ORDER BY updated_at DESC LIMIT 1`, kind).Scan(&fileID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return fileID, err
 }
 
 func (s *Server) ensureLibraryTemplate(ctx context.Context, tok, kind string) (coreFile, error) {
@@ -351,12 +374,12 @@ func (s *Server) draftMotion(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxMedia, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-motion-to-compel.docx", docxMedia, body, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"file_id": f.ID}, "The motion to compel is on the matter as a draft Word file.")
 }
 
 func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -378,12 +401,12 @@ func (s *Server) draftLetter(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	text = stripCandor(text)
 	body := buildDOCX(strings.Split(text, "\n"))
-	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxMedia, body, true)
+	f, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-golden-rule-letter.docx", docxMedia, body, false)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"file_id": f.ID})
+	s.doneMessage(w, r, http.StatusCreated, map[string]any{"file_id": f.ID}, "The Golden Rule letter is on the matter as a draft Word file.")
 }
 
 func stripCandor(s string) string {

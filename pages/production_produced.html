@@ -1,0 +1,103 @@
+{{/* Slice H (production): shared blocks for the production screens. */}}
+
+{{/* production-post: dict API (path after /api/), Label, Kind (primary, secondary or
+     danger), Return, Fields (optional map), For (optional words for screen readers),
+     Ctx, CSRF. A small button that posts to a JSON endpoint and comes back. */}}
+{{define "production-post"}}<form method="post" action="{{prefix}}/api/{{.API}}" class="inline-form">
+{{template "ctx" .Ctx}}
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="_return" value="{{.Return}}">
+{{range $k, $v := .Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">
+{{end}}<button type="submit" class="btn btn-small {{if eq .Kind "danger"}}btn-danger{{else if eq .Kind "primary"}}btn-primary{{else}}btn-secondary{{end}}">{{.Label}}{{if .For}}<span class="sr">: {{.For}}</span>{{end}}</button>
+</form>{{end}}
+
+{{/* production-links: map of the production screens' links. */}}
+{{define "production-links"}}<nav class="production-links" aria-label="Production screens">
+<ul>
+<li><a href="{{.Productions}}">Productions</a></li>
+<li><a href="{{.Exhibits}}">Exhibits</a></li>
+<li><a href="{{.Privilege}}">Privilege log</a></li>
+</ul>
+</nav>{{end}}
+
+{{define "production-produced"}}{{template "head" .}}
+{{$ctx := .Context}}{{$csrf := .CSRF}}
+{{with .Data}}{{$d := .}}
+<p class="back-link"><a href="{{.SetLink}}">Back to the set</a></p>
+{{template "production-links" .Links}}
+<p class="lede">Every file sent for each request: the client's uploads and files the firm attached. Select files to mark them in one step.</p>
+{{if not .Redact}}{{template "notice" (dict "Tone" "info" "Title" "Redaction is not set up" "Text" .RedactText)}}{{end}}
+{{if not .MayMark}}{{template "notice" (dict "Tone" "info" "Title" "You recommend marks here" "Text" "Your firm's settings let other people apply producibility marks. Recommend a mark and one of them can accept it.")}}{{end}}
+
+<section class="card production-bulk" aria-labelledby="production-bulk-title">
+<h2 id="production-bulk-title" class="card-title">Selected files</h2>
+<p class="card-sub">Tick files in the lists below, then choose the mark.</p>
+<form id="production-bulk" method="post" action="{{prefix}}/api/matters/{{.MatterID}}/{{if .MayMark}}producibility{{else}}recommendations{{end}}/bulk" class="production-bulk-form">
+{{template "ctx" $ctx}}
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<input type="hidden" name="_return" value="{{if .MayMark}}{{.Marked}}{{else}}{{.Recommended}}{{end}}">
+<div class="field">
+<label for="production-bulk-status">{{if .MayMark}}Mark selected files as{{else}}Recommend for selected files{{end}}</label>
+<select id="production-bulk-status" name="status">
+<option value="discoverable">Discoverable</option>
+<option value="privileged">Privileged</option>
+<option value="unreviewed">Not reviewed</option>
+</select>
+</div>
+{{if .MayMark}}{{template "field" (dict "ID" "production-bulk-basis" "Name" "basis" "Label" "Privilege basis" "Help" "Used when the mark is Privileged, for the privilege log." "Optional" true)}}
+{{else}}{{template "field" (dict "ID" "production-bulk-note" "Name" "note" "Label" "Note for the person who accepts" "Optional" true)}}{{end}}
+<button type="submit" class="btn btn-primary">{{if .MayMark}}Mark selected files{{else}}Recommend for selected files{{end}}</button>
+</form>
+</section>
+
+<h2 class="section-title">Requests</h2>
+{{if .Requests}}{{range $q := .Requests}}<article class="request production-request" id="{{$q.Anchor}}">
+<header class="request-head">
+<span class="request-tab"><span class="sr">Request </span>{{$q.Number}}</span>
+<span class="request-type">{{itemTypeWord $q.ItemType}}</span>
+</header>
+<div class="request-body">
+{{if $q.Text}}<p class="request-plain">{{$q.Text}}</p>{{end}}
+{{if $q.Files}}<table class="table table-stack production-files">
+<caption class="sr">Files for request {{$q.Number}}</caption>
+<thead><tr><th scope="col"><span class="sr">Select</span></th><th scope="col">File</th><th scope="col">Uploaded</th><th scope="col">Mark</th><th scope="col">Exhibit</th><th scope="col">Production</th><th scope="col">Actions</th></tr></thead>
+<tbody>
+{{range $q.Files}}<tr>
+<td data-label="Select"><input type="checkbox" class="production-pick" id="pick-{{$q.QuestionID}}-{{.FileID}}" name="file_ids" value="{{.FileID}}" form="production-bulk"><label class="sr" for="pick-{{$q.QuestionID}}-{{.FileID}}">Select {{.Name}}</label></td>
+<td data-label="File"><span class="production-file-name">{{.Name}}</span>
+<span class="production-meta">{{.SourceWord}}{{if .RedactedFileID}}; redacted copy made{{end}}</span></td>
+<td data-label="Uploaded">{{if .Uploaded}}<time datetime="{{.UploadedAt}}">{{.Uploaded}}</time>{{else}}<span class="muted">Not known</span>{{end}}</td>
+<td data-label="Mark">{{template "badge" (dict "Status" .StatusKey "Word" .StatusWord)}}{{if .Recommended}}<span class="production-meta">Recommended: {{.RecommendedWord}}</span>{{end}}</td>
+<td data-label="Exhibit">{{if .ExhibitNumber}}Exhibit {{.ExhibitNumber}}{{else if .ExhibitCleared}}<span class="muted">Cleared</span>{{else}}<span class="muted">None</span>{{end}}</td>
+<td data-label="Production">{{if .ProductionName}}{{.ProductionName}}<span class="production-meta">{{.Bates}}</span>{{else}}<span class="muted">Not produced</span>{{end}}</td>
+<td data-label="Actions"><div class="production-actions">
+{{if $d.MayMark}}{{if ne .Producibility "discoverable"}}{{template "production-post" (dict "API" (printf "matters/%s/producibility/bulk" $d.MatterID) "Label" "Mark discoverable" "Kind" "secondary" "Return" $d.Marked "Fields" (dict "file_ids" .FileID "status" "discoverable") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
+{{if ne .Producibility "privileged"}}{{template "production-post" (dict "API" (printf "matters/%s/producibility/bulk" $d.MatterID) "Label" "Mark privileged" "Kind" "secondary" "Return" $d.Marked "Fields" (dict "file_ids" .FileID "status" "privileged") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
+{{if .RecommendationID}}{{template "production-post" (dict "API" (printf "matters/%s/recommendations/%s/accept" $d.MatterID .RecommendationID) "Label" (printf "Accept: %s" .RecommendedWord) "Kind" "secondary" "Return" $d.Marked "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
+{{else}}{{template "production-post" (dict "API" (printf "matters/%s/recommendations" $d.MatterID) "Label" "Recommend discoverable" "Kind" "secondary" "Return" $d.Recommended "Fields" (dict "file_id" .FileID "status" "discoverable") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}
+{{template "production-post" (dict "API" (printf "matters/%s/recommendations" $d.MatterID) "Label" "Recommend privileged" "Kind" "secondary" "Return" $d.Recommended "Fields" (dict "file_id" .FileID "status" "privileged") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
+{{if and (not .ExhibitNumber) (not .ExhibitCleared)}}{{template "production-post" (dict "API" (printf "matters/%s/exhibits" $d.MatterID) "Label" "Assign exhibit number" "Kind" "secondary" "Return" $d.Assigned "Fields" (dict "file_id" .FileID) "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
+{{if ne .Producibility "privileged"}}{{if $d.Redact}}{{template "production-post" (dict "API" (printf "matters/%s/files/%s/redact" $d.MatterID .FileID) "Label" (or (and .RedactedFileID "Redact again") "Redact") "Kind" "secondary" "Return" $d.Redacted "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{else}}<span class="production-meta">Redact: needs the PDF module</span>{{end}}{{end}}
+{{if eq .Source "firm_attached"}}{{template "production-post" (dict "API" (printf "sets/%s/questions/%s/attached-files/%s/remove" $d.SetID $q.QuestionID .FileID) "Label" "Take off this request" "Kind" "danger" "Return" $d.Removed "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
+</div></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}<p class="muted">No files for this request yet. The client's uploads show here, and the firm can attach a matter file below.</p>{{end}}
+{{if $d.Files}}<form method="post" action="{{prefix}}/api/sets/{{$d.SetID}}/questions/{{$q.QuestionID}}/attached-files" class="production-attach">
+{{template "ctx" $ctx}}
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<input type="hidden" name="_return" value="{{$d.Attached}}">
+<div class="field">
+<label for="attach-{{$q.QuestionID}}">Attach a matter file to request {{$q.Number}}</label>
+<select id="attach-{{$q.QuestionID}}" name="file_id">
+{{range $d.Files}}<option value="{{.ID}}">{{.Name}} ({{.Added}})</option>
+{{end}}</select>
+</div>
+<button type="submit" class="btn btn-secondary btn-small">Attach file</button>
+</form>{{end}}
+</div>
+</article>
+{{end}}{{else}}{{template "empty" (dict "Title" "No requests in this set yet" "Body" "Once the set's requests are read, each one shows here with the files sent for it.")}}{{end}}
+{{end}}
+{{template "foot" .}}{{end}}
