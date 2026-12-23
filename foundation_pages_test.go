@@ -64,6 +64,9 @@ func samplePages(t *testing.T) map[string]pageData {
 	for k, v := range portalSamplePages(t) { // slice D's client pages and inbox
 		pages[k] = v
 	}
+	for k, v := range hometabSamplePages(t) { // slice J's Home and widget, in place of build 1's
+		pages[k] = v
+	}
 	return pages
 }
 

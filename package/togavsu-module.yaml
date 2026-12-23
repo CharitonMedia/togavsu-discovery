@@ -204,6 +204,14 @@ help:
         **Firm checklists:** an admin drops a .txt file (the title on the first line, then one item per line, with an optional " | " and a plain version) or a .ts file (one exported object with a title and items) on **Setup > Firm checklists**. Discovery reads the file as data and never runs it. Staff put a checklist on a matter from the ROGs / RFP menu; it becomes a set of type Checklist that goes to the client like served requests.
 
         **Local rules:** an admin uploads a court's local rules (PDF, DOCX or text) and names the court and county on **Setup > Local rules**. Matters in that court show the rules, discovery topics first, as a reference. Discovery never changes a deadline, template or document because of a local rule.
+    - id: home
+      title: Home and the Discovery due widget
+      keywords: [home, overdue, deadline, widget, waiting, filter]
+      covers: [/modules/discovery/tabs/home]
+      body: |
+        **Discovery** on Home lists every open set on the matters you can see, soonest firm deadline first, in four groups: Overdue (in red), Due in the next 7 days, Later and No deadline yet. Each row shows the matter, the set's type and status, its request strip, how many requests the client has answered, the firm and client due dates, and one button for the next step. The line on top counts the open sets, the overdue ones and the ones waiting on the firm, and links the open questions from clients.
+
+        Narrow the list by type, by what the set is waiting on (the client, firm review, the response or service) or with the search box. The **Discovery due** widget shows the sets due in the next 14 days (the widget_due_days setting), overdue first. Agents read the same list at `GET /m/discovery/api/home` with the same filters.
     - id: reminders
       title: Reminders and sets started from filed documents
       keywords: [reminder, text, email, auto, filed, Doc Tender, type check]
