@@ -297,13 +297,13 @@ func (s *Server) importOnFile(ctx context.Context, target string) func(questionR
 			err := s.c.DB.QueryRowContext(ctx, `
 SELECT firm_text, answer_text FROM supplements WHERE question_id = $1 ORDER BY created_at DESC LIMIT 1`, q.ID).Scan(&firm, &text)
 			if err == nil {
-				if firm.Valid && strings.TrimSpace(firm.String) != "" {
+				if firm.Valid {
 					return firm.String
 				}
 				return text
 			}
 		}
-		if a := s.latestFirmAnswer(ctx, q.ID); strings.TrimSpace(a) != "" {
+		if a, ok := s.latestFirmAnswerRecord(ctx, q.ID); ok {
 			return a
 		}
 		return q.ClientAnswer

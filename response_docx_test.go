@@ -174,6 +174,18 @@ INSERT INTO questions (id, set_id, number, sort_order) VALUES ('q9','s1','9',9)`
 	if items[3].Answer != noAnswerText || items[3].Source != "none" {
 		t.Errorf("item 9 %+v", items[3])
 	}
+
+	// An explicitly emptied firm answer does not resurrect the client's answer.
+	if _, err := db.Exec(`INSERT INTO firm_answers VALUES ('f2','q1',2,'','u1',now())`); err != nil {
+		t.Fatal(err)
+	}
+	items, err = s.responseItems(context.Background(), set, "", "", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items[0].Answer != "" || items[0].Source != "firm" {
+		t.Errorf("emptied firm answer resurrected client text: %+v", items[0])
+	}
 }
 
 // The export honors no_objections and Not applicable reasons: no objection text when

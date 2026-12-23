@@ -311,24 +311,25 @@ func (s *Server) responseItems(ctx context.Context, set setRow, role, logNum str
 			it.Objection = q.ObjectionText
 			it.SubjectTo = "Subject to and without waiving the foregoing objection, " + role + " states:"
 		}
-		it.Answer, it.Source = s.latestFirmAnswer(ctx, q.ID), "firm"
-		if strings.TrimSpace(it.Answer) == "" {
+		if firmAns, hasFirm := s.latestFirmAnswerRecord(ctx, q.ID); hasFirm {
+			it.Answer, it.Source = firmAns, "firm"
+		} else {
 			if reason := strings.TrimSpace(q.NotApplicableReason); reason != "" {
 				it.Answer, it.Source = "Not applicable: "+reason, "not_applicable"
 			} else {
 				it.Answer, it.Source = q.ClientAnswer, "client"
 			}
-		}
-		if strings.TrimSpace(it.Answer) == "" && q.ID != "" {
-			// An upload-only answer lists the documents produced.
-			files, err := s.answerFiles(ctx, q.ID)
-			if err != nil {
-				return nil, err
+			if strings.TrimSpace(it.Answer) == "" && q.ID != "" {
+				// An upload-only answer lists the documents produced.
+				files, err := s.answerFiles(ctx, q.ID)
+				if err != nil {
+					return nil, err
+				}
+				it.Answer, it.Source = filesProduced(files), "files"
 			}
-			it.Answer, it.Source = filesProduced(files), "files"
-		}
-		if strings.TrimSpace(it.Answer) == "" {
-			it.Answer, it.Source = noAnswerText, "none"
+			if strings.TrimSpace(it.Answer) == "" {
+				it.Answer, it.Source = noAnswerText, "none"
+			}
 		}
 		if claimed[q.ID] {
 			noun := "request"
@@ -418,12 +419,17 @@ func (s *Server) responseTemplateText(ctx context.Context, tok string) (string, 
 	return s.libraryTemplateText(ctx, tok, "response")
 }
 
-func (s *Server) latestFirmAnswer(ctx context.Context, qid string) string {
+func (s *Server) latestFirmAnswerRecord(ctx context.Context, qid string) (string, bool) {
 	var ans string
 	err := s.c.DB.QueryRowContext(ctx, `SELECT answer_text FROM firm_answers WHERE question_id = $1 ORDER BY version_number DESC LIMIT 1`, qid).Scan(&ans)
-	if err == sql.ErrNoRows {
-		return ""
+	if err != nil {
+		return "", false
 	}
+	return ans, true
+}
+
+func (s *Server) latestFirmAnswer(ctx context.Context, qid string) string {
+	ans, _ := s.latestFirmAnswerRecord(ctx, qid)
 	return ans
 }
 

@@ -68,7 +68,7 @@
 </div>{{end}}
 <div class="request-answer">
 <p class="request-answer-label">{{.SourceWord}}</p>
-<div class="kept-text">{{.Answer}}</div>
+<div class="kept-text">{{or .Answer "[No answer provided.]"}}</div>
 </div>
 {{if .Withheld}}<p class="request-notes">{{.Withheld}}</p>{{end}}
 {{if .Result}}<div class="response-result">{{template "badge" (dict "Status" .ResultStatus "Word" .ResultWord)}}{{if .ResultNote}} <span class="response-result-note">{{.ResultNote}}</span>{{end}}</div>{{end}}
