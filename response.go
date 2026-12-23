@@ -34,8 +34,10 @@ type responseRow struct {
 }
 
 // ResultStatus is the status key the read-back result is drawn with.
-func (r responseRow) ResultStatus() string {
-	switch r.Result {
+func (r responseRow) ResultStatus() string { return resultStatus(r.Result) }
+
+func resultStatus(res string) string {
+	switch res {
 	case readSaved:
 		return stDone
 	case readKept, readUnread:
