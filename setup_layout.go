@@ -31,5 +31,5 @@ func plainResponseDOCX(c caption, vals map[string]string, body, exhibit []string
 	for _, l := range exhibit {
 		b.WriteString(docxPara(l, ""))
 	}
-	return packDOCX(b.String())
+	return packDocument(b.String())
 }

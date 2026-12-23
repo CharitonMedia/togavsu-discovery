@@ -33,21 +33,21 @@ var (
 	docxPartRE   = regexp.MustCompile(`^word/(document|header[0-9]*|footer[0-9]*)\.xml$`)
 )
 
-// errNotDOCX is an upload that isn't a Word document.
-var errNotDOCX = unprocessable("Upload the template as a Word document (.docx).", nil)
+// errUnreadableDOCX is an upload that isn't a Word document.
+var errUnreadableDOCX = unprocessable("Upload the template as a Word document (.docx).", nil)
 
 // docxParts reads a DOCX's parts by name, refusing anything that isn't one.
 func docxParts(b []byte) ([]*zip.File, error) {
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
-		return nil, errNotDOCX
+		return nil, errUnreadableDOCX
 	}
 	for _, f := range zr.File {
 		if f.Name == "word/document.xml" {
 			return zr.File, nil
 		}
 	}
-	return nil, errNotDOCX
+	return nil, errUnreadableDOCX
 }
 
 func readZipFile(f *zip.File) ([]byte, error) {
@@ -72,7 +72,7 @@ func docxFields(b []byte) ([]string, error) {
 		}
 		raw, err := readZipFile(f)
 		if err != nil {
-			return nil, errNotDOCX
+			return nil, errUnreadableDOCX
 		}
 		for _, p := range paragraphRE.FindAllString(string(raw), -one) {
 			for _, m := range mergeFieldRE.FindAllStringSubmatch(paragraphText(p), -one) {
@@ -116,7 +116,7 @@ func fillDOCX(tmpl []byte, values map[string]string, blocks map[string]string, e
 		}
 		raw, err := readZipFile(f)
 		if err != nil {
-			return nil, errNotDOCX
+			return nil, errUnreadableDOCX
 		}
 		xml := fillParts(string(raw), values, blocks)
 		if f.Name == "word/document.xml" && len(extra) > zero {
@@ -264,8 +264,8 @@ func docxParaRun(run, align string) string {
 	return `<w:p><w:pPr><w:spacing w:after="0"/>` + jc + `</w:pPr>` + run + `</w:p>`
 }
 
-// packDOCX packs body markup into a US Letter .docx.
-func packDOCX(body string) []byte {
+// packDocument packs body markup into a US Letter .docx.
+func packDocument(body string) []byte {
 	doc := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
 		`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>` + body +
 		`<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>` +

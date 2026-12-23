@@ -17,7 +17,7 @@ import (
 // processor saves it (synthetic fixture firm).
 func testDOCX(t *testing.T, header string, paragraphs ...string) []byte {
 	t.Helper()
-	base := packDOCX(strings.Join(paragraphs, ""))
+	base := packDocument(strings.Join(paragraphs, ""))
 	zr, err := zip.NewReader(bytes.NewReader(base), int64(len(base)))
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestDOCXFieldsAndRefusals(t *testing.T) {
 		_ = zw.Close()
 		return buf.Bytes()
 	}()} {
-		if _, err := docxFields(bad); err != errNotDOCX {
+		if _, err := docxFields(bad); err != errUnreadableDOCX {
 			t.Errorf("%q: err %v, want the DOCX refusal", bad[:min(len(bad), 8)], err)
 		}
 	}

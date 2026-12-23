@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
 
 // Deadline, reminder and notice settings on the Setup screen. They are module settings,
@@ -81,11 +79,7 @@ var (
 // manifestSettings is the settings the module's manifest declares.
 func manifestSettings() []settingSpec {
 	manifestOnce.Do(func() {
-		b, err := packageFS.ReadFile("package/togavsu-module.yaml")
-		if err != nil {
-			return
-		}
-		m, err := modulekit.ParseManifest(b)
+		m, err := installedManifest()
 		if err != nil {
 			return
 		}

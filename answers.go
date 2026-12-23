@@ -246,11 +246,24 @@ func (s *Server) saveFirmAnswer(w http.ResponseWriter, r *http.Request, v viewer
 		return
 	}
 	now := s.now()
-	_, err := s.c.DB.ExecContext(r.Context(), `
+	tx, err := s.c.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(r.Context(), `SELECT 1 FROM questions WHERE id = $1 FOR UPDATE`, qid); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if _, err := tx.ExecContext(r.Context(), `
 INSERT INTO firm_answers (id, question_id, version_number, answer_text, authored_by, created_at)
 SELECT $1, $2, COALESCE(MAX(version_number),0)+1, $3, $4, $5 FROM firm_answers WHERE question_id = $2`,
-		s.id(), qid, in.Answer, v.UserID, now)
-	if err != nil {
+		s.id(), qid, in.Answer, v.UserID, now); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		s.fail(w, r, err)
 		return
 	}
