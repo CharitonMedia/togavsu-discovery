@@ -172,7 +172,14 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, err)
 		return
 	}
-	orig, err := s.downloadFileBytes(ctx, v.Token, fileID)
+	// The redacted copy is stamped when there is one, by the rules a production follows.
+	sources, restricted, err := s.productionSources(ctx, v.Token, matterID, []string{fileID})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sourceID := sources[fileID]
+	orig, err := s.downloadFileBytes(ctx, v.Token, sourceID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -183,7 +190,7 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, stampFailed("exhibit stamp failed: "+err.Error()))
 		return
 	}
-	f, err := s.publishMatterFile(ctx, v.Token, matterID, "Exhibit-"+num+".pdf", "application/pdf", stamped, srcFile.AttorneyOnly)
+	f, err := s.publishMatterFile(ctx, v.Token, matterID, "Exhibit-"+num+".pdf", "application/pdf", stamped, srcFile.AttorneyOnly || restricted[fileID])
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -192,13 +199,17 @@ func (s *Server) stampExhibit(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, err)
 		return
 	}
-	// Verify original unchanged by re-reading.
-	again, err := s.downloadFileBytes(ctx, v.Token, fileID)
+	// Verify the file that was stamped is unchanged by re-reading it.
+	again, err := s.downloadFileBytes(ctx, v.Token, sourceID)
 	if err != nil || string(again) != string(orig) {
-		s.fail(w, r, conflict("original file bytes changed unexpectedly"))
+		s.fail(w, r, conflict("the stamped file's source changed unexpectedly"))
 		return
 	}
-	s.done(w, r, http.StatusOK, map[string]any{"stamped_file_id": f.ID, "original_file_id": fileID, "exhibit_number": num})
+	out := map[string]any{"stamped_file_id": f.ID, "original_file_id": fileID, "exhibit_number": num}
+	if sourceID != fileID {
+		out["redacted_file_id"] = sourceID
+	}
+	s.done(w, r, http.StatusOK, out)
 }
 
 // canMarkProducibility: admins always may. With producibility_markers empty, every

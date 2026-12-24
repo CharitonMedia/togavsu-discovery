@@ -171,14 +171,20 @@ func (s *Server) producibleFiles(ctx context.Context, tok, matterID, show, q str
 	if err != nil {
 		return nil, err
 	}
+	var fileIDs []string
+	for fid, st := range facts.marks {
+		if st == "discoverable" {
+			fileIDs = append(fileIDs, fid)
+		}
+	}
+	if facts.needsRedaction, err = s.needsRedaction(ctx, fileIDs); err != nil {
+		return nil, err
+	}
 	loc := s.firmNow(ctx, tok).Location()
 	cache := s.newFileCache(tok)
 	q = strings.ToLower(strings.TrimSpace(q))
 	out := []producedFile{}
-	for fid, st := range facts.marks {
-		if st != "discoverable" {
-			continue
-		}
+	for _, fid := range fileIDs {
 		cf, ok := cache.get(ctx, matterID, fid)
 		if !ok {
 			continue
@@ -191,6 +197,7 @@ func (s *Server) producibleFiles(ctx context.Context, tok, matterID, show, q str
 		if q != "" && !strings.Contains(strings.ToLower(pf.Name), q) {
 			continue
 		}
+		facts.setGoesOut(ctx, cache, matterID, &pf)
 		out = append(out, pf)
 	}
 	sortProduced(out)

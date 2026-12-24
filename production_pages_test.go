@@ -21,8 +21,8 @@ func productionSamplePages(t *testing.T) map[string]pageData {
 	}
 	files := []producedFile{
 		{FileID: "f1", Name: "Bank statement March 2026.pdf", Source: srcClientUpload, UploadedAt: "2026-12-18T15:04:00Z", Uploaded: "Dec 18, 2026, 9:04 AM",
-			Producibility: "discoverable", ExhibitNumber: "3", ExhibitID: "a3", ProductionID: "p1", ProductionName: "First production", Bates: "PROD0001 to PROD0004"},
-		{FileID: "f2", Name: "Counsel letter.pdf", Source: srcFirmAttached, Producibility: "unreviewed", RecommendationID: "r1", Recommended: "privileged", RedactedFileID: "f2r"},
+			Producibility: "discoverable", ExhibitNumber: "3", ExhibitID: "a3", ProductionID: "p1", ProductionName: "First production", Bates: "PROD0001 to PROD0004", NeedsRedaction: true, GoesOut: outBlocked},
+		{FileID: "f2", Name: "Counsel letter.pdf", Source: srcFirmAttached, Producibility: "unreviewed", RecommendationID: "r1", Recommended: "privileged", RedactedFileID: "f2r", RedactedFileName: "Counsel letter (redacted).pdf", GoesOut: outRedacted},
 		{FileID: "f3", Name: "Memo.pdf", Source: srcClientSupplement, Producibility: "privileged", ExhibitCleared: true},
 	}
 	reqs := []producedRequest{
@@ -30,11 +30,12 @@ func productionSamplePages(t *testing.T) map[string]pageData {
 		{QuestionID: "q2", Number: "5a", ItemType: "request_for_production", Text: "Send the lease.", Files: []producedFile{}},
 	}
 	choices := []fileChoice{{ID: "f9", Name: "Lease.pdf", Added: "2026-12-01"}}
-	produced := func(mayMark, redact bool, reqs []producedRequest) map[string]any {
+	chooser := &copyChooser{FileID: "f1", Name: "Bank statement March 2026.pdf", Choices: choices}
+	produced := func(mayMark bool, copy *copyChooser, reqs []producedRequest) map[string]any {
 		return map[string]any{"SetID": "s1", "SetTitle": "First requests for production", "MatterID": m.ID, "Requests": reqs, "Total": len(files),
-			"MayMark": mayMark, "Redact": redact, "RedactText": redactUnavailableText, "Files": choices, "Return": "/sets/s1/produced",
+			"MayMark": mayMark, "Copy": copy, "Files": choices, "Return": "/sets/s1/produced",
 			"Marked": "/sets/s1/produced?message=Marks+saved.", "Recommended": "/sets/s1/produced?message=Recommendations+sent.",
-			"Assigned": "/sets/s1/produced", "Redacted": "/sets/s1/produced", "Attached": "/sets/s1/produced", "Removed": "/sets/s1/produced",
+			"Assigned": "/sets/s1/produced", "Chosen": "/sets/s1/produced", "NeedsSet": "/sets/s1/produced", "NeedsCleared": "/sets/s1/produced", "Attached": "/sets/s1/produced", "Removed": "/sets/s1/produced",
 			"SetLink": "/m/discovery/sets/s1?context=ctx-token", "Links": links}
 	}
 	prods := []productionView{
@@ -43,9 +44,9 @@ func productionSamplePages(t *testing.T) map[string]pageData {
 		{ID: "p2", Name: "Second production", Prefix: "PROD", Status: "active", ServedAt: "2026-12-18T15:04:00Z", Served: "Dec 18, 2026, 9:04 AM", Items: []productionItemView{}},
 		{ID: "p3", Name: "Broken production", Prefix: "PROD", Status: "failed", Items: []productionItemView{}},
 	}
-	productions := func(fs []producedFile, ps []productionView, show string) map[string]any {
+	productions := func(copy *copyChooser, fs []producedFile, ps []productionView, show string) map[string]any {
 		return map[string]any{"MatterID": m.ID, "Files": fs, "Show": show, "Query": "", "Tabs": []tab{{Label: "Not produced yet", Href: "#", Current: show == showUnproduced}, {Label: "All discoverable", Href: "#", Current: show == showAll}},
-			"Redact": len(fs) > zero, "RedactText": redactUnavailableText, "Redacted": "/productions?matter_id=m1",
+			"Copy": copy, "Chosen": "/productions?matter_id=m1", "NeedsSet": "/productions?matter_id=m1", "NeedsCleared": "/productions?matter_id=m1",
 			"Prefix": "PROD", "Next": 7, "NextBates": "PROD0007", "Productions": ps, "Sets": []setListItem{{ID: "s1", Title: "First requests for production"}},
 			"Return": "/productions?matter_id=m1", "Created": "/productions?matter_id=m1", "ServedMsg": "/productions?matter_id=m1",
 			"Panel": []panelSection{{Heading: "Privilege log, Exhibit D", Text: "Counsel email (attorney-client)\n"}}, "Links": links, "Context": "ctx-token"}
@@ -71,12 +72,12 @@ func productionSamplePages(t *testing.T) map[string]pageData {
 		return pageData{Title: name, Context: "ctx-token", CSRF: "csrf", Viewer: admin, Matter: m, Head: head(name, nav, actions...), Nav: s.nav(admin, "ctx-token", m.ID, nav), Data: data}
 	}
 	return map[string]pageData{
-		"production-produced":            pd("Produced list", "productions", produced(true, true, reqs)),
-		"production-produced/recommend":  pd("Produced list", "productions", produced(false, false, reqs)),
-		"production-produced/0":          pd("Produced list", "productions", produced(true, false, nil)),
-		"production-productions":         pd("Productions", "productions", productions(files[:1], prods, showUnproduced)),
-		"production-productions/0":       pd("Productions", "productions", productions(nil, nil, showUnproduced)),
-		"production-productions/all":     pd("Productions", "productions", productions(nil, nil, showAll)),
+		"production-produced":            pd("Produced list", "productions", produced(true, chooser, reqs)),
+		"production-produced/recommend":  pd("Produced list", "productions", produced(false, nil, reqs)),
+		"production-produced/0":          pd("Produced list", "productions", produced(true, nil, nil)),
+		"production-productions":         pd("Productions", "productions", productions(&copyChooser{FileID: "f1", Name: "Bank statement March 2026.pdf"}, files[:1], prods, showUnproduced)),
+		"production-productions/0":       pd("Productions", "productions", productions(nil, nil, nil, showUnproduced)),
+		"production-productions/all":     pd("Productions", "productions", productions(nil, nil, nil, showAll)),
 		"production-exhibits":            pd("Exhibits", "exhibits", exhibitData(true, exhibits, choices)),
 		"production-exhibits/unknown":    pd("Exhibits", "exhibits", exhibitData(false, nil, choices)),
 		"production-exhibits/allnumbers": pd("Exhibits", "exhibits", exhibitData(true, exhibits, nil)),
@@ -105,34 +106,36 @@ func TestProductionPagesDraw(t *testing.T) {
 }
 
 // The produced list shows Mark to people who may mark and Recommend to everyone else,
-// one bulk form the row checkboxes point at, and the plain-words redaction note when no
-// PDF module is linked.
+// one bulk form the row checkboxes point at. Both may mark Needs redaction and choose a
+// redacted copy, and each file says what goes out.
 func TestProducedPageMarkOrRecommend(t *testing.T) {
 	sp := productionSamplePages(t)
 	marker := drawPage(t, "production-produced", sp["production-produced"])
 	for _, want := range []string{
 		`id="production-bulk"`, `action="/m/discovery/api/matters/m1/producibility/bulk"`, `form="production-bulk"`,
-		">Mark discoverable<", ">Mark privileged<", ">Accept: Privileged<", "/api/matters/m1/files/f1/redact", ">Redact again<",
+		">Mark discoverable<", ">Mark privileged<", ">Accept: Privileged<", "/api/matters/m1/files/f1/needs-redaction/remove", `"/m/discovery/api/matters/m1/files/f2/needs-redaction"`,
+		"/api/matters/m1/files/f1/redacted-copy", `<option value="f9">Lease.pdf (2026-12-01)</option>`, "copy_for=f2",
+		"Needs redaction: choose the redacted copy", "Redacted copy goes out: Counsel letter (redacted).pdf",
 		"/api/sets/s1/questions/q1/attached-files/f2/remove", "/api/sets/s1/questions/q1/attached-files", "PROD0001 to PROD0004", "Exhibit 3",
 	} {
 		if !strings.Contains(marker, want) {
 			t.Errorf("marker page lacks %q", want)
 		}
 	}
-	if strings.Contains(marker, ">Recommend discoverable<") || strings.Contains(marker, "/api/matters/m1/files/f3/redact") {
-		t.Error("a marker sees Recommend, or a privileged file offers Redact")
+	if strings.Contains(marker, ">Recommend discoverable<") || strings.Contains(marker, "copy_for=f3") {
+		t.Error("a marker sees Recommend, or a privileged file offers a redacted copy")
 	}
 	if !strings.Contains(marker, ">Cleared<") || strings.Contains(marker, `Assign exhibit number<span class="sr">: Memo.pdf`) || strings.Count(marker, "Assign exhibit number<span") != 1 {
 		t.Error("a cleared exhibit assignment should read Cleared and hide Assign exhibit number")
 	}
 	rec := drawPage(t, "production-produced/recommend", sp["production-produced/recommend"])
-	for _, want := range []string{`action="/m/discovery/api/matters/m1/recommendations/bulk"`, ">Recommend discoverable<", ">Recommend privileged<", redactUnavailableText, "Redact: needs the PDF module"} {
+	for _, want := range []string{`action="/m/discovery/api/matters/m1/recommendations/bulk"`, ">Recommend discoverable<", ">Recommend privileged<", "/api/matters/m1/files/f2/needs-redaction", "copy_for=f2"} {
 		if !strings.Contains(rec, want) {
 			t.Errorf("recommender page lacks %q", want)
 		}
 	}
-	if strings.Contains(rec, ">Mark discoverable<") || strings.Contains(rec, "/redact\"") {
-		t.Error("a recommender sees Mark, or a Redact button without a PDF module")
+	if strings.Contains(rec, ">Mark discoverable<") || strings.Contains(rec, "/redacted-copy") {
+		t.Error("a recommender sees Mark, or the copy form before a file is picked")
 	}
 }
 
@@ -143,7 +146,8 @@ func TestProductionsPageShowsBatesAndServe(t *testing.T) {
 	page := drawPage(t, "production-productions", sp["production-productions"])
 	for _, want := range []string{`name="bates_prefix" type="text" value="PROD"`, `name="bates_start" type="number" value="7"`, "PROD0007",
 		"PROD0001 to PROD0006", "Redacted copy", "/api/matters/m1/productions/p1/serve", "Privilege log, Exhibit D", "/sets/s1/produced",
-		`form="production-redact-f1"`, `id="production-redact-f1"`, "/api/matters/m1/files/f1/redact"} {
+		`form="production-mark-f1"`, `id="production-mark-f1"`, "/api/matters/m1/files/f1/needs-redaction/remove", "copy_for=f1",
+		"Needs redaction: choose the redacted copy", "No other PDF on this matter can be the copy yet."} {
 		if !strings.Contains(page, want) {
 			t.Errorf("productions page lacks %q", want)
 		}
@@ -172,10 +176,10 @@ func TestExhibitsPage(t *testing.T) {
 	}
 }
 
-// The writing rules hold in this slice's Go files, pages and contract, comments included.
+// The writing rules hold in this slice's Go files, pages and migrations, comments included.
 func TestProductionCopyRules(t *testing.T) {
 	var files []string
-	for _, g := range []string{"production*.go", "routes_production.go", "pages/production*", "docs/contracts/pdf.redact.v1.md", "package/migrations/0012_production_*.sql"} {
+	for _, g := range []string{"production*.go", "routes_production.go", "pages/production*", "package/migrations/*_production_*.sql"} {
 		m, err := filepath.Glob(g)
 		if err != nil {
 			t.Fatal(err)

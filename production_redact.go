@@ -1,141 +1,240 @@
 package discovery
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
-	"net/url"
+	"strings"
 	"time"
 )
 
-// Redaction before production (slice H). The PDF module (togavsu-pdf) makes the redacted
-// copy through the core-brokered contract pdf.redact.v1 (docs/contracts/pdf.redact.v1.md).
-// The copy is a new core file; the original is never changed. Discovery records the copy
-// and a production stamps the newest copy in place of the original.
+// Redaction before production (slice H). Staff redact in the PDF module, save the result
+// as a new file on the matter, and choose that file here as the redacted copy. The
+// original is never changed. A production or an exhibit stamp uses the newest copy in
+// place of the original, and a file marked Needs redaction never goes out without one.
 
-// redactContract is the contract discovery consumes for redaction.
-const redactContract = "pdf.redact.v1"
-
-// redactUnavailableText is what staff read when no PDF module is linked.
-const redactUnavailableText = "Redaction needs the PDF module (togavsu-pdf) installed and linked to Discovery. An admin can install it and link it on the Modules page."
-
-func redactUnavailable() error {
-	return &inputError{Status: http.StatusConflict, Code: "redaction_unavailable", Msg: redactUnavailableText}
+// needsRedaction reports which of the files are marked Needs redaction. The mark belongs
+// to the file, so it holds when the file moves to another matter.
+func (s *Server) needsRedaction(ctx context.Context, fileIDs []string) (map[string]bool, error) {
+	return s.fileIDSet(ctx, `SELECT file_id FROM redaction_marks WHERE file_id = ANY($1::text[])`, fileIDs)
 }
 
-// redactionUnavailable reports whether a core answer means no provider can be reached:
-// none linked, the contracts:call scope not approved, or a provider without the
-// operation.
-func redactionUnavailable(err error) bool {
-	var ce *coreError
-	if !errors.As(err, &ce) {
-		return false
-	}
-	switch ce.Code {
-	case "contract_unlinked", "scope_denied":
-		return true
-	}
-	return ce.Status == http.StatusForbidden || ce.Status == http.StatusNotFound
+// privilegedFiles reports which of the files are marked Privileged.
+func (s *Server) privilegedFiles(ctx context.Context, fileIDs []string) (map[string]bool, error) {
+	return s.fileIDSet(ctx, `SELECT file_id FROM file_producibility WHERE status = 'privileged' AND file_id = ANY($1::text[])`, fileIDs)
 }
 
-// redactionAvailable asks the core whether a provider of pdf.redact.v1 is linked to
-// Discovery. Any refusal reads as not available.
-func (s *Server) redactionAvailable(ctx context.Context) bool {
-	var out struct {
-		Data []string `json:"data"`
-	}
-	if err := s.call(ctx, http.MethodGet, "/api/v1/modules/contracts/"+url.PathEscape(redactContract)+"/providers", "", nil, &out); err != nil {
-		return false
-	}
-	return len(out.Data) > zero
-}
-
-// contractReply is the shared contract envelope (docs/contracts/README.md).
-type contractReply struct {
-	OK     bool `json:"ok"`
-	Result struct {
-		FileID string `json:"file_id"`
-	} `json:"result"`
-	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-// requestRedaction calls pdf.redact.v1 redact for one file with the viewer's context
-// token and returns the redacted copy's file id.
-func (s *Server) requestRedaction(ctx context.Context, tok, requestID, matterID, fileID string) (string, error) {
-	body := map[string]any{"request_id": requestID, "input": map[string]any{"file_id": fileID, "matter_id": matterID}}
-	var out contractReply
-	err := s.call(ctx, http.MethodPost, "/api/v1/modules/contracts/"+url.PathEscape(redactContract)+"/redact", tok, body, &out)
-	if redactionUnavailable(err) {
-		return "", redactUnavailable()
-	}
+// fileIDSet is the file ids a query over fileIDs returns.
+func (s *Server) fileIDSet(ctx context.Context, query string, fileIDs []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	rows, err := s.c.DB.QueryContext(ctx, query, textArrayValue(fileIDs))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if !out.OK {
-		msg := out.Error.Message
-		if msg == "" {
-			msg = "The PDF module could not make a redacted copy."
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
 		}
-		return "", &inputError{Status: http.StatusUnprocessableEntity, Code: "redaction_failed", Msg: msg, Extra: map[string]any{"provider_code": out.Error.Code}}
+		out[id] = true
 	}
-	if out.Result.FileID == "" || out.Result.FileID == fileID {
-		return "", &inputError{Status: http.StatusBadGateway, Code: "redaction_failed", Msg: "The PDF module did not return a new redacted copy."}
-	}
-	return out.Result.FileID, nil
+	return out, rows.Err()
 }
 
-// redactFile is POST /api/matters/{matter_id}/files/{file_id}/redact.
-func (s *Server) redactFile(w http.ResponseWriter, r *http.Request, v viewer) {
+// markNeedsRedaction is POST /api/matters/{matter_id}/files/{file_id}/needs-redaction.
+func (s *Server) markNeedsRedaction(w http.ResponseWriter, r *http.Request, v viewer) {
+	ctx := r.Context()
+	fileID := r.PathValue("file_id")
+	if _, err := s.requireFileOnMatter(ctx, v.Token, r.PathValue("matter_id"), fileID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if _, err := s.c.DB.ExecContext(ctx, `
+INSERT INTO redaction_marks (file_id, marked_by, marked_at) VALUES ($1,$2,$3)
+ON CONFLICT (file_id) DO NOTHING`, fileID, v.UserID, s.now()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.done(w, r, http.StatusOK, map[string]any{"file_id": fileID, "needs_redaction": true})
+}
+
+// clearNeedsRedaction is POST /api/matters/{matter_id}/files/{file_id}/needs-redaction/remove.
+func (s *Server) clearNeedsRedaction(w http.ResponseWriter, r *http.Request, v viewer) {
+	ctx := r.Context()
+	fileID := r.PathValue("file_id")
+	if _, err := s.requireFileOnMatter(ctx, v.Token, r.PathValue("matter_id"), fileID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if _, err := s.c.DB.ExecContext(ctx, `DELETE FROM redaction_marks WHERE file_id = $1`, fileID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.done(w, r, http.StatusOK, map[string]any{"file_id": fileID, "needs_redaction": false})
+}
+
+// chooseRedactedCopyInput is the body chooseRedactedCopy reads.
+type chooseRedactedCopyInput struct {
+	RedactedFileID string `json:"redacted_file_id"`
+}
+
+// pdfHeaderWindow is how far into a file its PDF header may start.
+var pdfHeaderWindow = one << 10
+
+func looksLikePDF(b []byte) bool {
+	return bytes.Contains(b[:min(len(b), pdfHeaderWindow)], []byte("%PDF-"))
+}
+
+// chooseRedactedCopy is POST /api/matters/{matter_id}/files/{file_id}/redacted-copy: the
+// person names the file on the same matter that is the redacted copy of file_id. Discovery
+// doesn't check how well it was redacted. The Needs redaction mark stays as it is.
+func (s *Server) chooseRedactedCopy(w http.ResponseWriter, r *http.Request, v viewer) {
+	var in chooseRedactedCopyInput
+	if err := bind(r, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	ctx := r.Context()
 	matterID, fileID := r.PathValue("matter_id"), r.PathValue("file_id")
-	if _, err := s.requireFileOnMatter(ctx, v.Token, matterID, fileID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	requestID := s.id()
-	copyID, err := s.requestRedaction(ctx, v.Token, requestID, matterID, fileID)
+	original, err := s.requireFileOnMatter(ctx, v.Token, matterID, fileID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	// The copy must be a live file on the same matter that this viewer can open.
-	f, err := s.requireFileOnMatter(ctx, v.Token, matterID, copyID)
-	if err != nil || f.TrashedAt != nil {
-		s.fail(w, r, &inputError{Status: http.StatusBadGateway, Code: "redaction_failed", Msg: "The redacted copy is not on this matter."})
+	copyID := strings.TrimSpace(in.RedactedFileID)
+	if copyID == "" {
+		s.fail(w, r, unprocessable("choose the redacted copy", nil))
+		return
+	}
+	if copyID == fileID {
+		s.fail(w, r, unprocessable("The redacted copy must be a different file from the original.", nil))
+		return
+	}
+	cp, err := s.requireFileOnMatter(ctx, v.Token, matterID, copyID)
+	if err != nil {
+		s.fail(w, r, unprocessable("Choose a file on this matter that you can open.", nil))
+		return
+	}
+	if cp.TrashedAt != nil {
+		s.fail(w, r, unprocessable("That file is in the trash. Restore it or choose another.", nil))
+		return
+	}
+	privileged, err := s.privilegedFiles(ctx, []string{fileID, copyID})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if privileged[fileID] {
+		s.fail(w, r, unprocessable("This file is marked Privileged, so it doesn't go out and takes no redacted copy.", nil))
+		return
+	}
+	if privileged[copyID] {
+		s.fail(w, r, unprocessable("That file is marked Privileged, so it can't go out as a redacted copy.", nil))
+		return
+	}
+	data, err := s.downloadFileBytes(ctx, v.Token, copyID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !looksLikePDF(data) {
+		s.fail(w, r, unprocessable("The redacted copy must be a PDF.", nil))
 		return
 	}
 	id := s.id()
 	if _, err := s.c.DB.ExecContext(ctx, `
 INSERT INTO redacted_copies (id, matter_id, file_id, redacted_file_id, request_id, created_by, created_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, matterID, fileID, copyID, requestID, v.UserID, s.now()); err != nil {
+VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, matterID, fileID, copyID, s.id(), v.UserID, s.now()); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.writeEvent(ctx, v.Token, "discovery.file_redacted", matterID, "Made a redacted copy of "+f.Name); err != nil {
+	if err := s.writeEvent(ctx, v.Token, "discovery.file_redacted", matterID, "Chose the redacted copy of "+original.Name); err != nil {
 		s.c.Log.Printf("discovery: writeEvent file_redacted: %v", err)
 	}
-	s.done(w, r, http.StatusCreated, map[string]any{"id": id, "file_id": fileID, "redacted_file_id": copyID, "name": f.Name})
+	s.done(w, r, http.StatusCreated, map[string]any{"id": id, "file_id": fileID, "redacted_file_id": copyID, "name": cp.Name})
 }
 
-// redactionStatus is GET /api/matters/{matter_id}/redaction.
-func (s *Server) redactionStatus(w http.ResponseWriter, r *http.Request, v viewer) {
-	if _, err := s.requireMatter(r.Context(), v.Token, r.PathValue("matter_id")); err != nil {
-		s.fail(w, r, err)
+// copyChooser is the form that picks one file's redacted copy.
+type copyChooser struct {
+	FileID  string
+	Name    string
+	Choices []fileChoice
+}
+
+// newCopyChooser is the chooser for fileID when it is one of the listed files and isn't
+// privileged, or nil. It offers the matter's other PDFs, without the privileged ones.
+func (s *Server) newCopyChooser(ctx context.Context, listed []producedFile, fileID string, choices []fileChoice) (*copyChooser, error) {
+	var ch *copyChooser
+	for _, f := range listed {
+		if f.FileID == fileID && f.Producibility != "privileged" {
+			ch = &copyChooser{FileID: f.FileID, Name: f.Name}
+			break
+		}
+	}
+	if ch == nil {
+		return nil, nil
+	}
+	ids := make([]string, zero, len(choices))
+	for _, c := range choices {
+		ids = append(ids, c.ID)
+	}
+	privileged, err := s.privilegedFiles(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range choices {
+		if c.ID != fileID && !privileged[c.ID] && strings.HasSuffix(strings.ToLower(c.Name), ".pdf") {
+			ch.Choices = append(ch.Choices, c)
+		}
+	}
+	return ch, nil
+}
+
+// What a production sends for a file.
+const (
+	outOriginal = "original"
+	outRedacted = "redacted_copy"
+	outBlocked  = "needs_redaction"
+)
+
+// setGoesOut fills what a production would send for f, by the rules productionSources
+// applies. A chosen copy that is gone blocks the file, so it asks for a copy again. A
+// privileged file is withheld, so it gets nothing.
+func (ff fileFacts) setGoesOut(ctx context.Context, cache *fileCache, matterID string, f *producedFile) {
+	f.NeedsRedaction = ff.needsRedaction[f.FileID]
+	if f.Producibility == "privileged" {
 		return
 	}
-	ok := s.redactionAvailable(r.Context())
-	out := map[string]any{"available": ok, "contract": redactContract}
-	if !ok {
-		out["message"] = redactUnavailableText
+	c, chosen := ff.redacted[f.FileID]
+	switch {
+	case chosen:
+		f.GoesOut = outBlocked
+		if cf, ok := cache.get(ctx, matterID, c.RedactedFileID); ok && ff.marks[c.RedactedFileID] != "privileged" {
+			f.GoesOut, f.RedactedFileName = outRedacted, cf.Name
+		}
+	case f.NeedsRedaction:
+		f.GoesOut = outBlocked
+	default:
+		f.GoesOut = outOriginal
 	}
-	writeJSON(w, http.StatusOK, out)
 }
 
-// redactedCopy is one copy the PDF module made.
+// GoesOutWord is what a production would send, in words.
+func (f producedFile) GoesOutWord() string {
+	switch f.GoesOut {
+	case outRedacted:
+		return "Redacted copy goes out: " + f.RedactedFileName
+	case outBlocked:
+		return "Needs redaction: choose the redacted copy"
+	case outOriginal:
+		return "Original goes out"
+	}
+	return ""
+}
+
+// redactedCopy is one chosen redacted copy.
 type redactedCopy struct {
 	ID             string `json:"id"`
 	FileID         string `json:"file_id"`
@@ -203,12 +302,49 @@ SELECT id, file_id, redacted_file_id, created_at FROM redacted_copies WHERE matt
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
-// productionSources maps each file to the file a production stamps: its newest redacted
-// copy, or the file itself. A copy that was trashed or moved off the matter is refused,
-// so a production never falls back to the unredacted original without anyone knowing. It
-// also reports which chosen redacted copies are attorney-only so stamped copies keep it.
+// fileName is a file's name for a refusal, as the viewer may see it.
+func (s *Server) fileName(ctx context.Context, tok, fileID string) string {
+	f, err := s.getFile(ctx, tok, fileID)
+	if err != nil {
+		return "a file you can't open"
+	}
+	return f.Name
+}
+
+// productionSources maps each file to the file that is stamped and sent: its newest
+// redacted copy, or the file itself. Productions and exhibits both use it. It refuses all
+// the files when any is marked Needs redaction and has no copy, naming each one, and when
+// a copy was trashed, moved off the matter or marked Privileged, so an unredacted original
+// never goes out without anyone knowing. It also reports which chosen redacted copies are
+// attorney-only so stamped copies keep it.
 func (s *Server) productionSources(ctx context.Context, tok, matterID string, fileIDs []string) (map[string]string, map[string]bool, error) {
 	copies, err := s.newestRedactions(ctx, matterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	marked, err := s.needsRedaction(ctx, fileIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	var names, copyIDs []string
+	var blocked []map[string]string
+	for _, fid := range uniqueIDs(fileIDs) {
+		if c, ok := copies[fid]; ok {
+			copyIDs = append(copyIDs, c.RedactedFileID)
+			continue
+		}
+		if !marked[fid] {
+			continue
+		}
+		name := s.fileName(ctx, tok, fid)
+		names = append(names, name)
+		blocked = append(blocked, map[string]string{"file_id": fid, "name": name})
+	}
+	if len(blocked) > zero {
+		return nil, nil, unprocessable("Marked Needs redaction with no redacted copy: "+strings.Join(names, ", ")+". Choose the redacted copy of each file, then try again.",
+			map[string]any{"files": blocked})
+	}
+	privileged, err := s.privilegedFiles(ctx, copyIDs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -222,7 +358,10 @@ func (s *Server) productionSources(ctx context.Context, tok, matterID string, fi
 		}
 		f, err := s.getFile(ctx, tok, c.RedactedFileID)
 		if err != nil || f.TrashedAt != nil || f.matter() != matterID {
-			return nil, nil, unprocessable("the redacted copy of a file is gone; redact the file again before producing it", map[string]any{"file_id": fid})
+			return nil, nil, unprocessable("The redacted copy of "+s.fileName(ctx, tok, fid)+" is gone. Choose its redacted copy again.", map[string]any{"file_id": fid})
+		}
+		if privileged[c.RedactedFileID] {
+			return nil, nil, unprocessable("The redacted copy of "+s.fileName(ctx, tok, fid)+" is marked Privileged. Choose another redacted copy.", map[string]any{"file_id": fid})
 		}
 		out[fid] = c.RedactedFileID
 		if f.AttorneyOnly {

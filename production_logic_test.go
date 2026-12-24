@@ -3,15 +3,9 @@ package discovery
 import (
 	"context"
 	"encoding/csv"
-	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/CharitonMedia/togavsu-discovery/internal/modkit"
 )
 
 func TestUniqueIDs(t *testing.T) {
@@ -97,77 +91,51 @@ func TestReturnToAndFirmTime(t *testing.T) {
 	}
 }
 
-func TestRedactionUnavailable(t *testing.T) {
-	cases := map[string]struct {
-		err  error
-		want bool
-	}{
-		"unlinked":   {&coreError{Status: http.StatusConflict, Code: "contract_unlinked"}, true},
-		"scope":      {&coreError{Status: http.StatusForbidden, Code: "scope_denied"}, true},
-		"forbidden":  {&coreError{Status: http.StatusForbidden, Code: "forbidden"}, true},
-		"no op":      {&coreError{Status: http.StatusNotFound, Code: "not_found"}, true},
-		"core error": {&coreError{Status: http.StatusBadGateway, Code: "provider_down"}, false},
-		"other":      {errors.New("network"), false},
-		"nil":        {nil, false},
+// What goes out for a file follows its chosen copy, then its Needs redaction mark. A copy
+// that is gone or privileged asks for a copy again and never reads as the original.
+func TestSetGoesOut(t *testing.T) {
+	matter, trashed := "m1", "2026-12-24T00:00:00Z"
+	cache := &fileCache{files: map[string]*coreFile{
+		"copy":     {ID: "copy", Name: "Statement (redacted).pdf", MatterID: &matter},
+		"trashed":  {ID: "trashed", Name: "Old copy.pdf", MatterID: &matter, TrashedAt: &trashed},
+		"withheld": {ID: "withheld", Name: "Withheld copy.pdf", MatterID: &matter},
+		"hidden":   nil,
+	}}
+	ff := fileFacts{
+		marks:          map[string]string{"withheld": "privileged"},
+		needsRedaction: map[string]bool{"marked": true, "marked-copied": true, "privileged": true},
+		redacted: map[string]redactedCopy{"marked-copied": {RedactedFileID: "copy"}, "copied": {RedactedFileID: "copy"},
+			"copy-trashed": {RedactedFileID: "trashed"}, "copy-hidden": {RedactedFileID: "hidden"}, "copy-withheld": {RedactedFileID: "withheld"}},
 	}
-	for name, c := range cases {
-		if got := redactionUnavailable(c.err); got != c.want {
-			t.Errorf("%s: %v", name, got)
+	const blocked = "Needs redaction: choose the redacted copy"
+	for id, want := range map[string]string{
+		"plain":         "Original goes out",
+		"marked":        blocked,
+		"marked-copied": "Redacted copy goes out: Statement (redacted).pdf",
+		"copied":        "Redacted copy goes out: Statement (redacted).pdf",
+		"copy-trashed":  blocked,
+		"copy-hidden":   blocked,
+		"copy-withheld": blocked,
+		"privileged":    "",
+	} {
+		f := producedFile{FileID: id, Producibility: "discoverable"}
+		if id == "privileged" {
+			f.Producibility = "privileged"
+		}
+		ff.setGoesOut(context.Background(), cache, matter, &f)
+		if f.GoesOutWord() != want {
+			t.Errorf("%s: %q, want %q", id, f.GoesOutWord(), want)
+		}
+		if f.NeedsRedaction != ff.needsRedaction[id] {
+			t.Errorf("%s: needs redaction %v", id, f.NeedsRedaction)
 		}
 	}
 }
 
-// redactServer is a Server whose core answers the redact contract call with reply.
-func redactServer(t *testing.T, status int, reply any, seen *map[string]any) *Server {
-	t.Helper()
-	return &Server{c: Config{
-		Core: "http://core.test",
-		Now:  func() time.Time { return time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC) },
-		HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Path != "/api/v1/modules/contracts/pdf.redact.v1/redact" || r.Method != http.MethodPost {
-				return jsonResponse(http.StatusNotFound, map[string]string{"code": "not_found"}), nil
-			}
-			if r.Header.Get(modkit.ContextHeader) != "viewer-token" {
-				t.Errorf("the viewer's context token is not forwarded")
-			}
-			b, _ := io.ReadAll(r.Body)
-			if seen != nil {
-				_ = json.Unmarshal(b, seen)
-			}
-			return jsonResponse(status, reply), nil
-		})},
-	}}
-}
-
-func TestRequestRedaction(t *testing.T) {
-	ctx := context.Background()
-	var body map[string]any
-	s := redactServer(t, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"file_id": "copy-1"}}, &body)
-	id, err := s.requestRedaction(ctx, "viewer-token", "req-1", "m1", "f1")
-	if err != nil || id != "copy-1" {
-		t.Fatalf("redact: %q %v", id, err)
-	}
-	in, _ := body["input"].(map[string]any)
-	if body["request_id"] != "req-1" || in["file_id"] != "f1" || in["matter_id"] != "m1" {
-		t.Errorf("envelope %v", body)
-	}
-
-	s = redactServer(t, http.StatusConflict, map[string]any{"code": "contract_unlinked", "detail": "no provider is linked"}, nil)
-	_, err = s.requestRedaction(ctx, "viewer-token", "req-2", "m1", "f1")
-	status, out := statusOf(err)
-	if status != http.StatusConflict || out["code"] != "redaction_unavailable" || !strings.Contains(out["message"].(string), "togavsu-pdf") {
-		t.Errorf("unlinked: %d %v", status, out)
-	}
-
-	s = redactServer(t, http.StatusOK, map[string]any{"ok": false, "error": map[string]any{"code": "not_pdf", "message": "This file is not a PDF."}}, nil)
-	_, err = s.requestRedaction(ctx, "viewer-token", "req-3", "m1", "f1")
-	status, out = statusOf(err)
-	if status != http.StatusUnprocessableEntity || out["message"] != "This file is not a PDF." || out["provider_code"] != "not_pdf" {
-		t.Errorf("provider refusal: %d %v", status, out)
-	}
-
-	s = redactServer(t, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"file_id": "f1"}}, nil)
-	if _, err = s.requestRedaction(ctx, "viewer-token", "req-4", "m1", "f1"); err == nil {
-		t.Error("a reply naming the original as the copy was taken")
+func TestLooksLikePDF(t *testing.T) {
+	for in, want := range map[string]bool{"%PDF-1.7\n": true, "\n%PDF-1.4": true, "plain text": false, "": false} {
+		if got := looksLikePDF([]byte(in)); got != want {
+			t.Errorf("%q: %v", in, got)
+		}
 	}
 }
