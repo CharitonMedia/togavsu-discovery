@@ -20,13 +20,33 @@
 </ul>
 </nav>{{end}}
 
+{{/* production-copy: dict Copy (*copyChooser), MatterID, Return, Ctx, CSRF. Picks the file that
+     goes out in place of one original. */}}
+{{define "production-copy"}}<section class="card production-copy" aria-labelledby="production-copy-title">
+<h2 id="production-copy-title" class="card-title">Choose the redacted copy of {{.Copy.Name}}</h2>
+<p class="card-sub">Redact the file in the PDF module and save the result as a new file on this matter, then choose that file here. Discovery doesn't check the redaction: open the file and look before you choose it.</p>
+{{if .Copy.Choices}}<form method="post" action="{{prefix}}/api/matters/{{.MatterID}}/files/{{.Copy.FileID}}/redacted-copy" class="production-copy-form">
+{{template "ctx" .Ctx}}
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="_return" value="{{.Return}}">
+<div class="field">
+<label for="production-copy-file">Redacted copy</label>
+<select id="production-copy-file" name="redacted_file_id" required>
+<option value="">Choose a PDF</option>
+{{range .Copy.Choices}}<option value="{{.ID}}">{{.Name}} ({{.Added}})</option>
+{{end}}</select>
+</div>
+<button type="submit" class="btn btn-primary">Use as the redacted copy</button>
+</form>{{else}}<p class="muted">No other PDF on this matter can be the copy yet.</p>{{end}}
+</section>{{end}}
+
 {{define "production-produced"}}{{template "head" .}}
 {{$ctx := .Context}}{{$csrf := .CSRF}}
 {{with .Data}}{{$d := .}}
 <p class="back-link"><a href="{{.SetLink}}">Back to the set</a></p>
 {{template "production-links" .Links}}
 <p class="lede">Every file sent for each request: the client's uploads and files the firm attached. Select files to mark them in one step.</p>
-{{if not .Redact}}{{template "notice" (dict "Tone" "info" "Title" "Redaction is not set up" "Text" .RedactText)}}{{end}}
+{{if .Copy}}{{template "production-copy" (dict "Copy" .Copy "MatterID" .MatterID "Return" .Chosen "Ctx" $ctx "CSRF" $csrf)}}{{end}}
 {{if not .MayMark}}{{template "notice" (dict "Tone" "info" "Title" "You recommend marks here" "Text" "Your firm's settings let other people apply producibility marks. Recommend a mark and one of them can accept it.")}}{{end}}
 
 <section class="card production-bulk" aria-labelledby="production-bulk-title">
@@ -65,9 +85,10 @@
 {{range $q.Files}}<tr>
 <td data-label="Select"><input type="checkbox" class="production-pick" id="pick-{{$q.QuestionID}}-{{.FileID}}" name="file_ids" value="{{.FileID}}" form="production-bulk"><label class="sr" for="pick-{{$q.QuestionID}}-{{.FileID}}">Select {{.Name}}</label></td>
 <td data-label="File"><span class="production-file-name">{{.Name}}</span>
-<span class="production-meta">{{.SourceWord}}{{if .RedactedFileID}}; redacted copy made{{end}}</span></td>
+<span class="production-meta">{{.SourceWord}}</span>{{if .GoesOutWord}}
+<span class="production-meta">{{.GoesOutWord}}</span>{{end}}</td>
 <td data-label="Uploaded">{{if .Uploaded}}<time datetime="{{.UploadedAt}}">{{.Uploaded}}</time>{{else}}<span class="muted">Not known</span>{{end}}</td>
-<td data-label="Mark">{{template "badge" (dict "Status" .StatusKey "Word" .StatusWord)}}{{if .Recommended}}<span class="production-meta">Recommended: {{.RecommendedWord}}</span>{{end}}</td>
+<td data-label="Mark">{{template "badge" (dict "Status" .StatusKey "Word" .StatusWord)}}{{if .NeedsRedaction}} {{template "badge" (dict "Status" "attention" "Word" "Needs redaction")}}{{end}}{{if .Recommended}}<span class="production-meta">Recommended: {{.RecommendedWord}}</span>{{end}}</td>
 <td data-label="Exhibit">{{if .ExhibitNumber}}Exhibit {{.ExhibitNumber}}{{else if .ExhibitCleared}}<span class="muted">Cleared</span>{{else}}<span class="muted">None</span>{{end}}</td>
 <td data-label="Production">{{if .ProductionName}}{{.ProductionName}}<span class="production-meta">{{.Bates}}</span>{{else}}<span class="muted">Not produced</span>{{end}}</td>
 <td data-label="Actions"><div class="production-actions">
@@ -77,7 +98,8 @@
 {{else}}{{template "production-post" (dict "API" (printf "matters/%s/recommendations" $d.MatterID) "Label" "Recommend discoverable" "Kind" "secondary" "Return" $d.Recommended "Fields" (dict "file_id" .FileID "status" "discoverable") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}
 {{template "production-post" (dict "API" (printf "matters/%s/recommendations" $d.MatterID) "Label" "Recommend privileged" "Kind" "secondary" "Return" $d.Recommended "Fields" (dict "file_id" .FileID "status" "privileged") "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
 {{if and (not .ExhibitNumber) (not .ExhibitCleared)}}{{template "production-post" (dict "API" (printf "matters/%s/exhibits" $d.MatterID) "Label" "Assign exhibit number" "Kind" "secondary" "Return" $d.Assigned "Fields" (dict "file_id" .FileID) "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
-{{if ne .Producibility "privileged"}}{{if $d.Redact}}{{template "production-post" (dict "API" (printf "matters/%s/files/%s/redact" $d.MatterID .FileID) "Label" (or (and .RedactedFileID "Redact again") "Redact") "Kind" "secondary" "Return" $d.Redacted "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{else}}<span class="production-meta">Redact: needs the PDF module</span>{{end}}{{end}}
+{{if .NeedsRedaction}}{{template "production-post" (dict "API" (printf "matters/%s/files/%s/needs-redaction/remove" $d.MatterID .FileID) "Label" "Take off Needs redaction" "Kind" "secondary" "Return" $d.NeedsCleared "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{else}}{{template "production-post" (dict "API" (printf "matters/%s/files/%s/needs-redaction" $d.MatterID .FileID) "Label" "Mark Needs redaction" "Kind" "secondary" "Return" $d.NeedsSet "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
+{{if ne .Producibility "privileged"}}<a class="btn btn-secondary btn-small" href="{{link $ctx (printf "/sets/%s/produced" $d.SetID) "copy_for" .FileID}}">Choose redacted copy<span class="sr">: {{.Name}}</span></a>{{end}}
 {{if eq .Source "firm_attached"}}{{template "production-post" (dict "API" (printf "sets/%s/questions/%s/attached-files/%s/remove" $d.SetID $q.QuestionID .FileID) "Label" "Take off this request" "Kind" "danger" "Return" $d.Removed "For" .Name "Ctx" $ctx "CSRF" $csrf)}}{{end}}
 </div></td>
 </tr>

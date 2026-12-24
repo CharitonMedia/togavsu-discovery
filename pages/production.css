@@ -8,7 +8,7 @@
 .production-files, .production-items, .production-exhibit-list, .production-privilege-list { margin: var(--space-3) 0 var(--space-4); }
 .production-files td, .production-privilege-list td { overflow-wrap: anywhere; }
 .production-attach { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--rule); }
-.production-bulk { margin-bottom: var(--space-5); }
+.production-copy, .production-bulk { margin-bottom: var(--space-5); }
 .production-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin: var(--space-4) 0; }
 .production-filter .field { flex: 1 1 14rem; margin: 0; }
 .production-bates { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0 var(--space-4); }

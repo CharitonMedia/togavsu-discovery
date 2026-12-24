@@ -53,6 +53,9 @@ type producedFile struct {
 	ProductionName   string `json:"production_name,omitempty"`
 	Bates            string `json:"bates,omitempty"`
 	RedactedFileID   string `json:"redacted_file_id,omitempty"`
+	RedactedFileName string `json:"redacted_file_name,omitempty"`
+	NeedsRedaction   bool   `json:"needs_redaction"`
+	GoesOut          string `json:"goes_out,omitempty" enum:"original,redacted_copy,needs_redaction"`
 	RecommendationID string `json:"recommendation_id,omitempty"`
 	Recommended      string `json:"recommended_status,omitempty"`
 	Uploaded         string `json:"-"` // the upload time in the firm's time zone
@@ -93,6 +96,7 @@ type fileFacts struct {
 	clearedExhibits map[string]bool
 	produced        map[string]productionFact
 	redacted        map[string]redactedCopy
+	needsRedaction  map[string]bool
 	recs            map[string]recFact
 }
 
@@ -321,6 +325,15 @@ SELECT rf.question_id, rf.file_id FROM request_files rf JOIN questions q ON q.id
 	if err != nil {
 		return nil, err
 	}
+	var fileIDs []string
+	for _, rs := range refs {
+		for _, ref := range rs {
+			fileIDs = append(fileIDs, ref.FileID)
+		}
+	}
+	if facts.needsRedaction, err = s.needsRedaction(ctx, fileIDs); err != nil {
+		return nil, err
+	}
 	loc := s.firmNow(ctx, tok).Location()
 	cache := s.newFileCache(tok)
 	for i := range out {
@@ -340,6 +353,7 @@ SELECT rf.question_id, rf.file_id FROM request_files rf JOIN questions q ON q.id
 				pf.Name = ref.Name
 			}
 			facts.fill(&pf)
+			facts.setGoesOut(ctx, cache, set.MatterID, &pf)
 			out[i].Files = append(out[i].Files, pf)
 		}
 	}

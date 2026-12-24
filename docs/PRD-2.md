@@ -129,9 +129,9 @@ The client answers through the client portal, beside document completion. Every 
 - **Produced list per request:** every file uploaded for the request, its producibility, exhibit number and the
   production set it went out in.
 - **Producibility, exhibits, productions and the privilege log** get full screens over build 1's endpoints.
-- **Redaction before production:** a Redact button on each file opens the redaction tool from the togavsu-pdf
-  module through a core contract (pdf.redact.v1). The redacted copy is a new core file and the production uses it.
-  Without togavsu-pdf installed, the button says to install it.
+- **Redaction before production:** staff mark a file Needs redaction, redact it in the togavsu-pdf module, save the
+  result as a new file on the matter and choose that file in Discovery as the redacted copy. Productions and exhibit
+  stamps use the copy, and refuse a marked file that has none.
 
 ## 8. Answers received
 
@@ -188,7 +188,7 @@ To do with a button to finish it.
 - **C2 portal link kind:** CORE-42 portal links for a module-registered kind, so discovery can get and regenerate
   a client link for a set, and texting can put it in a text.
 - **C3 per-person layouts:** built by the core layout work now under way; discovery adopts it when it merges.
-- **C4 pdf.redact.v1** contract between togavsu-pdf and consumers.
+- **C4** (a pdf.redact.v1 contract) was dropped: staff choose the redacted copy in Discovery (section 7).
 
 Each is filed in the core's CONTRIBUTOR-GAPS.md. The module ships the fallback described above until the core
 change merges, and lists the waiting parts in package/pending.yaml.

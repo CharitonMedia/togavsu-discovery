@@ -2,11 +2,12 @@
 {{$ctx := .Context}}{{$csrf := .CSRF}}
 {{with .Data}}{{$d := .}}
 {{template "production-links" .Links}}
+{{if .Copy}}{{template "production-copy" (dict "Copy" .Copy "MatterID" .MatterID "Return" .Chosen "Ctx" $ctx "CSRF" $csrf)}}{{end}}
 <div class="with-panel">
 <div class="with-panel-main">
 <section class="card production-make" aria-labelledby="production-make-title">
 <h2 id="production-make-title" class="card-title">Make a production</h2>
-<p class="card-sub">Pick discoverable files. Each one is Bates-stamped in the order shown, on a new copy; the originals never change. A file with a redacted copy goes out as the redacted copy.</p>
+<p class="card-sub">Pick discoverable files. Each one is Bates-stamped in the order shown, on a new copy; the originals never change. A file with a redacted copy goes out as the redacted copy. A file marked Needs redaction stops the production until its redacted copy is chosen.</p>
 {{template "tabs" (dict "Label" "Which files to show" "Tabs" .Tabs)}}
 <form method="get" action="{{prefix}}/productions" class="production-filter" role="search">
 {{template "ctx" $ctx}}
@@ -29,10 +30,14 @@
 <input type="checkbox" name="file_ids" value="{{.FileID}}">
 <span class="choice-text">
 <span class="choice-name">{{.Name}}</span>
-<span class="choice-meta">{{if .Uploaded}}Uploaded {{.Uploaded}}{{end}}{{if .ExhibitNumber}}; Exhibit {{.ExhibitNumber}}{{end}}{{if .RedactedFileID}}; the redacted copy goes out{{end}}{{if .ProductionName}}; already in {{.ProductionName}} ({{.Bates}}){{end}}</span>
+<span class="choice-meta">{{if .Uploaded}}Uploaded {{.Uploaded}}{{end}}{{if .ExhibitNumber}}; Exhibit {{.ExhibitNumber}}{{end}}{{if .ProductionName}}; already in {{.ProductionName}} ({{.Bates}}){{end}}</span>
+<span class="choice-meta">{{.GoesOutWord}}</span>
 </span>
 </label>
-{{if $d.Redact}}<button type="submit" form="production-redact-{{.FileID}}" class="btn btn-secondary btn-small">{{if .RedactedFileID}}Redact again{{else}}Redact{{end}}<span class="sr">: {{.Name}}</span></button>{{end}}
+<div class="production-actions">
+<button type="submit" form="production-mark-{{.FileID}}" class="btn btn-secondary btn-small">{{if .NeedsRedaction}}Take off Needs redaction{{else}}Mark Needs redaction{{end}}<span class="sr">: {{.Name}}</span></button>
+<a class="btn btn-secondary btn-small" href="{{link $ctx "/productions" "matter_id" $d.MatterID "show" $d.Show "q" $d.Query "copy_for" .FileID}}">Choose redacted copy<span class="sr">: {{.Name}}</span></a>
+</div>
 </div>
 {{end}}{{else}}{{template "empty" (dict "Title" (or (and (eq .Show "all") "No discoverable files yet") "Every discoverable file is produced") "Body" "Mark files discoverable on a set's produced list, then they show here.")}}{{end}}
 </fieldset>
@@ -43,13 +48,12 @@
 </div>
 <button type="submit" class="btn btn-primary">Make the production</button>
 </form>
-{{if .Redact}}{{range .Files}}<form id="production-redact-{{.FileID}}" method="post" action="{{prefix}}/api/matters/{{$d.MatterID}}/files/{{.FileID}}/redact" class="inline-form">
+{{range .Files}}<form id="production-mark-{{.FileID}}" method="post" action="{{prefix}}/api/matters/{{$d.MatterID}}/files/{{.FileID}}/needs-redaction{{if .NeedsRedaction}}/remove{{end}}" class="inline-form">
 {{template "ctx" $ctx}}
 <input type="hidden" name="csrf" value="{{$csrf}}">
-<input type="hidden" name="_return" value="{{$d.Redacted}}">
+<input type="hidden" name="_return" value="{{if .NeedsRedaction}}{{$d.NeedsCleared}}{{else}}{{$d.NeedsSet}}{{end}}">
 </form>
-{{end}}{{else if .Files}}<p class="production-meta">{{.RedactText}}</p>{{end}}
-</section>
+{{end}}</section>
 
 <h2 class="section-title">Productions on this matter</h2>
 {{if .Productions}}{{range .Productions}}<section class="card production-card" aria-labelledby="production-{{.ID}}">
@@ -70,7 +74,8 @@
 {{end}}</tbody>
 </table>{{end}}
 {{if .Failed}}<p class="muted">Its files could not all be filed, so its Bates numbers were released. Make the production again.</p>
-{{else if not .ServedAt}}<div class="card-actions">{{template "production-post" (dict "API" (printf "matters/%s/productions/%s/serve" $d.MatterID .ID) "Label" "Serve with the privilege log" "Kind" "primary" "Return" $d.ServedMsg "For" .Name "Ctx" $ctx "CSRF" $csrf)}}</div>
+{{else if not .ServedAt}}{{if .RedactionWarning}}{{template "notice" (dict "Tone" "attention" "Title" "Needs redaction" "Text" .RedactionWarning)}}
+{{end}}<div class="card-actions">{{template "production-post" (dict "API" (printf "matters/%s/productions/%s/serve" $d.MatterID .ID) "Label" "Serve with the privilege log" "Kind" "primary" "Return" $d.ServedMsg "For" .Name "Ctx" $ctx "CSRF" $csrf)}}</div>
 {{else}}<p class="muted">Served with the privilege log filed beside it.</p>{{end}}
 </section>
 {{end}}{{else}}{{template "empty" (dict "Title" "No productions yet" "Body" "Pick discoverable files above and make the first production.")}}{{end}}

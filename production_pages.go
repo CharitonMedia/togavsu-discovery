@@ -32,6 +32,13 @@ func returnTo(p, matterID, message string) string {
 	return p + "?" + q.Encode()
 }
 
+// The messages after a redaction form comes back.
+const (
+	copyChosenText   = "Redacted copy chosen. It goes out in place of the original."
+	needsSetText     = "Marked Needs redaction."
+	needsClearedText = "Needs redaction mark taken off."
+)
+
 // producedPage is GET /sets/{id}/produced.
 func (s *Server) producedPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
@@ -50,19 +57,26 @@ func (s *Server) producedPage(w http.ResponseWriter, r *http.Request, v viewer) 
 		s.fail(w, r, err)
 		return
 	}
-	total := zero
+	var listed []producedFile
 	for _, q := range reqs {
-		total += len(q.Files)
+		listed = append(listed, q.Files...)
+	}
+	choices := s.matterFileChoices(ctx, v.Token, m.ID)
+	chooser, err := s.newCopyChooser(ctx, listed, r.URL.Query().Get("copy_for"), choices)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	ctxTok := contextToken(r)
 	back := "/sets/" + set.ID + "/produced"
 	s.page(w, r, v, "production-produced", pageHead{Title: "Produced list", Subtitle: set.Title + " · " + matterLine(m), Nav: "productions"}, &m,
 		map[string]any{
-			"SetID": set.ID, "SetTitle": set.Title, "MatterID": m.ID, "Requests": reqs, "Total": total,
-			"MayMark": s.canMarkProducibility(ctx, v), "Redact": s.redactionAvailable(ctx), "RedactText": redactUnavailableText,
-			"Files": s.matterFileChoices(ctx, v.Token, m.ID), "Return": back,
+			"SetID": set.ID, "SetTitle": set.Title, "MatterID": m.ID, "Requests": reqs, "Total": len(listed),
+			"MayMark": s.canMarkProducibility(ctx, v), "Copy": chooser,
+			"Files": choices, "Return": back,
 			"Marked": returnTo(back, "", "Marks saved."), "Recommended": returnTo(back, "", "Recommendations sent."),
-			"Assigned": returnTo(back, "", "Exhibit number assigned."), "Redacted": returnTo(back, "", "Redacted copy made. The original file is unchanged."),
+			"Assigned": returnTo(back, "", "Exhibit number assigned."), "Chosen": returnTo(back, "", copyChosenText),
+			"NeedsSet": returnTo(back, "", needsSetText), "NeedsCleared": returnTo(back, "", needsClearedText),
 			"Attached": returnTo(back, "", "File attached to the request."), "Removed": returnTo(back, "", "File taken off the request."),
 			"SetLink": pageLink(ctxTok, "/sets/"+set.ID), "Links": productionLinks(ctxTok, m.ID),
 		})
@@ -85,6 +99,13 @@ func (s *Server) productionsPage(w http.ResponseWriter, r *http.Request, v viewe
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	var chooser *copyChooser
+	if copyFor := r.URL.Query().Get("copy_for"); copyFor != "" {
+		if chooser, err = s.newCopyChooser(ctx, files, copyFor, s.matterFileChoices(ctx, v.Token, m.ID)); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	loc := s.firmNow(ctx, v.Token).Location()
 	prods, err := s.matterProductions(ctx, v.Token, m.ID, "", loc)
@@ -141,12 +162,14 @@ func (s *Server) productionsPage(w http.ResponseWriter, r *http.Request, v viewe
 			"MatterID": m.ID, "Files": files, "Show": show, "Query": q, "Tabs": tabs,
 			"Prefix": prefix, "Next": next, "NextBates": formatBatesNumber(prefix, next),
 			"Productions": prods, "Sets": sets, "Return": back,
-			"Redact": s.redactionAvailable(ctx), "RedactText": redactUnavailableText,
-			"Redacted":  returnTo("/productions", m.ID, "Redacted copy made. The original file is unchanged."),
-			"Created":   returnTo("/productions", m.ID, "Production made. Serve it when it is ready."),
-			"ServedMsg": returnTo("/productions", m.ID, "Production served with the privilege log."),
-			"Panel":     []panelSection{{Heading: logTitle, Text: logText}},
-			"Links":     productionLinks(ctxTok, m.ID), "Context": ctxTok,
+			"Copy":         chooser,
+			"Chosen":       returnTo("/productions", m.ID, copyChosenText),
+			"NeedsSet":     returnTo("/productions", m.ID, needsSetText),
+			"NeedsCleared": returnTo("/productions", m.ID, needsClearedText),
+			"Created":      returnTo("/productions", m.ID, "Production made. Serve it when it is ready."),
+			"ServedMsg":    returnTo("/productions", m.ID, "Production served with the privilege log."),
+			"Panel":        []panelSection{{Heading: logTitle, Text: logText}},
+			"Links":        productionLinks(ctxTok, m.ID), "Context": ctxTok,
 		})
 }
 

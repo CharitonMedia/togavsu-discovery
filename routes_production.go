@@ -28,8 +28,9 @@ func (s *Server) productionRoutes() []route {
 
 		{Method: "POST", Path: "/api/matters/{matter_id}/privilege-log/export", Op: "exportPrivilegeLog", Summary: "File the privilege log as a CSV on the matter", h: s.exportPrivilegeLog},
 
-		{Method: "GET", Path: "/api/matters/{matter_id}/redaction", Op: "getRedactionStatus", Summary: "Whether a PDF module is linked to make redacted copies", h: s.redactionStatus},
-		{Method: "POST", Path: "/api/matters/{matter_id}/files/{file_id}/redact", Op: "redactFile", Summary: "Make a redacted copy through the PDF module (pdf.redact.v1); the original never changes", h: s.redactFile},
+		{Method: "POST", Path: "/api/matters/{matter_id}/files/{file_id}/needs-redaction", Op: "markNeedsRedaction", Summary: "Mark a file Needs redaction: it can't go out until its redacted copy is chosen", h: s.markNeedsRedaction},
+		{Method: "POST", Path: "/api/matters/{matter_id}/files/{file_id}/needs-redaction/remove", Op: "clearNeedsRedaction", Summary: "Take the Needs redaction mark off a file", h: s.clearNeedsRedaction},
+		{Method: "POST", Path: "/api/matters/{matter_id}/files/{file_id}/redacted-copy", Op: "chooseRedactedCopy", In: chooseRedactedCopyInput{}, Require: []string{"redacted_file_id"}, Summary: "Choose the PDF on the matter that is a file's redacted copy (redacted_file_id); productions and exhibits stamp the newest choice", h: s.chooseRedactedCopy},
 		{Method: "GET", Path: "/api/matters/{matter_id}/redacted-copies", Op: "listRedactedCopies", Query: []string{"limit", "offset"}, Summary: "Redacted copies on the matter, newest first", h: s.listRedactedCopies},
 	}
 }
