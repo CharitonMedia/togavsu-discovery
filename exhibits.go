@@ -839,6 +839,19 @@ SELECT status, name FROM productions WHERE id = $1 AND matter_id = $2`, pid, mat
 		s.fail(w, r, conflict("this production failed during publish and cannot be served"))
 		return
 	}
+	// A file marked Needs redaction since the original was stamped stops the production here,
+	// before anything is published.
+	prods, err := s.matterProductions(ctx, v.Token, matterID, pid, nil)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, p := range prods {
+		if warning := p.RedactionWarning(); warning != "" {
+			s.fail(w, r, &inputError{Status: http.StatusConflict, Code: "needs_redaction", Msg: warning, Extra: map[string]any{"files": p.unredactedOriginals()}})
+			return
+		}
+	}
 	itemRows, err := s.c.DB.QueryContext(ctx, `
 SELECT stamped_file_id FROM production_items WHERE production_id = $1 ORDER BY position`, pid)
 	if err != nil {

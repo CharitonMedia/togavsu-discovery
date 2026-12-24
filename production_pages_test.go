@@ -41,6 +41,7 @@ func productionSamplePages(t *testing.T) map[string]pageData {
 	prods := []productionView{
 		{ID: "p1", Name: "First production", Prefix: "PROD", Status: "active", Range: "PROD0001 to PROD0006", First: 1, Last: 6,
 			Items: []productionItemView{{FileID: "f1", Name: "Bank statement March 2026.pdf", Bates: "PROD0001 to PROD0004"}, {FileID: "f4", Name: "Photo.pdf", Bates: "PROD0005 to PROD0006", RedactedFileID: "f4r"}}},
+		{ID: "p4", Name: "Marked production", Prefix: "PROD", Status: "active", Items: []productionItemView{{FileID: "f5", Name: "Tax return.pdf", Bates: "PROD0009", NeedsRedaction: true}}},
 		{ID: "p2", Name: "Second production", Prefix: "PROD", Status: "active", ServedAt: "2026-12-18T15:04:00Z", Served: "Dec 18, 2026, 9:04 AM", Items: []productionItemView{}},
 		{ID: "p3", Name: "Broken production", Prefix: "PROD", Status: "failed", Items: []productionItemView{}},
 	}
@@ -151,6 +152,9 @@ func TestProductionsPageShowsBatesAndServe(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("productions page lacks %q", want)
 		}
+	}
+	if strings.Count(page, "Stamped from the original and now marked Needs redaction: Tax return.pdf.") != one {
+		t.Error("the production stamped from a marked original should warn, and only that one")
 	}
 	if strings.Contains(page, "/productions/p2/serve") || strings.Contains(page, "/productions/p3/serve") {
 		t.Error("a served or failed production offers Serve")

@@ -74,7 +74,8 @@
 {{end}}</tbody>
 </table>{{end}}
 {{if .Failed}}<p class="muted">Its files could not all be filed, so its Bates numbers were released. Make the production again.</p>
-{{else if not .ServedAt}}<div class="card-actions">{{template "production-post" (dict "API" (printf "matters/%s/productions/%s/serve" $d.MatterID .ID) "Label" "Serve with the privilege log" "Kind" "primary" "Return" $d.ServedMsg "For" .Name "Ctx" $ctx "CSRF" $csrf)}}</div>
+{{else if not .ServedAt}}{{if .RedactionWarning}}{{template "notice" (dict "Tone" "attention" "Title" "Needs redaction" "Text" .RedactionWarning)}}
+{{end}}<div class="card-actions">{{template "production-post" (dict "API" (printf "matters/%s/productions/%s/serve" $d.MatterID .ID) "Label" "Serve with the privilege log" "Kind" "primary" "Return" $d.ServedMsg "For" .Name "Ctx" $ctx "CSRF" $csrf)}}</div>
 {{else}}<p class="muted">Served with the privilege log filed beside it.</p>{{end}}
 </section>
 {{end}}{{else}}{{template "empty" (dict "Title" "No productions yet" "Body" "Pick discoverable files above and make the first production.")}}{{end}}

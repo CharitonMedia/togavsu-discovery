@@ -295,6 +295,8 @@ help:
 
         **Redact:** press **Mark Needs redaction** on a file that must not go out as it is. Redact it in the PDF module and save the result as a new file on the same matter. Then press **Choose redacted copy** beside the original and pick that file. Productions and exhibit stamps use the copy, and the original never changes. While a marked file has no redacted copy, a production or exhibit stamp that includes it is refused and the file is named. Each file shows what will go out: the redacted copy, the original, or that it still needs redaction.
 
+        A production made from the original before the file was marked can't be served while the mark is on. The production names the file. Choose its redacted copy and make a new production.
+
         Discovery doesn't check that the file you choose was properly redacted. Whoever chooses it is responsible for opening it and looking.
 
         **Exhibits** and the **Privilege log** have their screens in the left navigation. Stamping an exhibit makes a new copy; the original file is never changed.

@@ -273,3 +273,70 @@ func TestChooseRedactedCopyRefusals(t *testing.T) {
 	k.want(k.do(coretest.Admin, "PUT", "/api/matters/"+w.Matter+"/producibility/"+good, w.Matter, map[string]any{"status": "privileged"}), http.StatusOK)
 	k.refused(k.produce(w.Matter, fid), "statement.pdf", "marked Privileged")
 }
+
+// A file marked Needs redaction after its original was stamped stops Serve: every such
+// file is named, on the page first, and nothing is published or marked served. A file
+// that was stamped from its redacted copy doesn't stop it.
+func TestServeRefusesOriginalMarkedAfterProduction(t *testing.T) {
+	k := installed(t)
+	w := k.world()
+	statement := k.file(coretest.Attorney, w.Matter, "statement.pdf", textPDF(originalText), nil)
+	taxes := k.file(coretest.Attorney, w.Matter, "tax-return.pdf", textPDF(originalText), nil)
+	letter := k.file(coretest.Attorney, w.Matter, "letter.pdf", textPDF(originalText), nil)
+	letterCopy := k.file(coretest.Attorney, w.Matter, "letter (redacted).pdf", textPDF(copyText), nil)
+	k.markDiscoverable(w.Matter, statement, taxes, letter)
+	k.want(k.chooseCopy(coretest.Staff, w.Matter, letter, letterCopy), http.StatusCreated)
+	made := func(files ...string) string {
+		t.Helper()
+		var prod map[string]any
+		k.decode(k.want(k.produce(w.Matter, files...), http.StatusCreated), &prod)
+		return str(prod["id"])
+	}
+	serve := func(id string) coretest.Resp {
+		t.Helper()
+		return k.do(coretest.Staff, "POST", "/api/matters/"+w.Matter+"/productions/"+id+"/serve", w.Matter, nil)
+	}
+	fromOriginals, fromCopy, older := made(statement, taxes, letter), made(letter), made(statement)
+	// An item from before source files were recorded was stamped from its original.
+	if _, err := k.ModuleDB("discovery").Exec(`UPDATE production_items SET source_file_id = NULL WHERE production_id = $1`, older); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{statement, taxes, letter} {
+		k.needsRedaction(w.Matter, f)
+	}
+	// Choosing the copy now doesn't change what was already stamped.
+	k.want(k.chooseCopy(coretest.Staff, w.Matter, statement, letterCopy), http.StatusCreated)
+
+	const warning = "Stamped from the original and now marked Needs redaction: "
+	page := k.want(k.do(coretest.Staff, "GET", "/productions?matter_id="+w.Matter, w.Matter, nil), http.StatusOK).Body
+	if !strings.Contains(page, warning+"statement.pdf, tax-return.pdf.") || strings.Count(page, warning) != 2 {
+		t.Error("the productions page doesn't warn on the two productions stamped from marked originals")
+	}
+	before := k.matterFiles(w.Matter)
+	events := k.Count(`SELECT COUNT(*) FROM core.events WHERE action = 'discovery.production_served'`)
+	for id, names := range map[string][]string{fromOriginals: {"statement.pdf", "tax-return.pdf"}, older: {"statement.pdf"}} {
+		r := k.want(serve(id), http.StatusConflict)
+		for _, want := range append(names, "Choose the redacted copy of each file and make a new production.") {
+			if !strings.Contains(r.Body, want) {
+				t.Errorf("the refusal lacks %q: %s", want, r.Body)
+			}
+		}
+		if strings.Contains(r.Body, "letter.pdf") {
+			t.Errorf("the refusal names a file that went out as its redacted copy: %s", r.Body)
+		}
+	}
+	if n := k.moduleCount(`SELECT COUNT(*) FROM productions WHERE served_at IS NOT NULL OR privilege_log_file_id IS NOT NULL`); n != 0 {
+		t.Fatalf("a refused serve marked %d productions served", n)
+	}
+	if n := k.matterFiles(w.Matter); n != before {
+		t.Fatalf("a refused serve changed the matter's files from %d to %d", before, n)
+	}
+	if n := k.Count(`SELECT COUNT(*) FROM core.events WHERE action = 'discovery.production_served'`); n != events {
+		t.Fatal("a refused serve wrote a served event")
+	}
+
+	k.want(serve(fromCopy), http.StatusOK)
+	if n := k.moduleCount(`SELECT COUNT(*) FROM productions WHERE id = $1 AND served_at IS NOT NULL AND privilege_log_file_id IS NOT NULL`, fromCopy); n != 1 {
+		t.Fatal("the production stamped from the redacted copy was not served")
+	}
+}

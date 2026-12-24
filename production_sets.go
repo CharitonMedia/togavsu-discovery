@@ -22,6 +22,8 @@ type productionItemView struct {
 	Bates          string `json:"bates"`
 	StampedFileID  string `json:"stamped_file_id,omitempty"`
 	RedactedFileID string `json:"redacted_file_id,omitempty"`
+	// NeedsRedaction is set when the original was stamped and is marked Needs redaction now.
+	NeedsRedaction bool `json:"needs_redaction"`
 }
 
 // productionView is one production with its Bates range and files.
@@ -38,6 +40,34 @@ type productionView struct {
 	CreatedAt          string               `json:"created_at"`
 	Items              []productionItemView `json:"items"`
 	Served             string               `json:"-"` // served time in the firm's time zone
+}
+
+// unredactedOriginals is each file, by id and name, that went into the production as the
+// original and is marked Needs redaction now. While there is one, it can't be served.
+func (p productionView) unredactedOriginals() []map[string]string {
+	seen := map[string]bool{}
+	var out []map[string]string
+	for _, it := range p.Items {
+		if it.NeedsRedaction && !seen[it.FileID] {
+			seen[it.FileID] = true
+			out = append(out, map[string]string{"file_id": it.FileID, "name": it.Name})
+		}
+	}
+	return out
+}
+
+// RedactionWarning says why the production can't be served and what to do, or is empty.
+// The screen shows it before anyone presses Serve and the refusal says the same words.
+func (p productionView) RedactionWarning() string {
+	var names []string
+	for _, f := range p.unredactedOriginals() {
+		names = append(names, f["name"])
+	}
+	if len(names) == zero {
+		return ""
+	}
+	return "Stamped from the original and now marked Needs redaction: " + strings.Join(names, ", ") +
+		". This production can't be served. Choose the redacted copy of each file and make a new production."
 }
 
 // Failed reports a production that failed while its files were filed.
@@ -102,6 +132,7 @@ SELECT production_id, file_id, bates_number, bates_first, bates_last, COALESCE(s
 	}
 	defer rows.Close()
 	cache := s.newFileCache(tok)
+	var fileIDs []string
 	for rows.Next() {
 		var pid, fid, number, stamped, source string
 		var first, last sql.NullInt64
@@ -129,13 +160,25 @@ SELECT production_id, file_id, bates_number, bates_first, bates_last, COALESCE(s
 			it.Name = "A file you can't open"
 		}
 		p.Items = append(p.Items, it)
+		fileIDs = append(fileIDs, fid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	marked, err := s.needsRedaction(ctx, fileIDs)
+	if err != nil {
+		return nil, err
 	}
 	for i := range out {
+		for j := range out[i].Items {
+			it := &out[i].Items[j]
+			it.NeedsRedaction = it.RedactedFileID == "" && marked[it.FileID]
+		}
 		if out[i].First > zero {
 			out[i].Range = batesRangeText(out[i].Prefix, out[i].First, out[i].Last)
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // getProduction is GET /api/matters/{matter_id}/productions/{id}.
