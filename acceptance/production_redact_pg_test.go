@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	discovery "github.com/CharitonMedia/togavsu-discovery"
 	"github.com/CharitonMedia/togavsu-discovery/internal/pdffixture"
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 )
@@ -79,6 +80,30 @@ func (k *kit) goesOut(matter, file string) map[string]any {
 	}
 	k.t.Fatalf("file %s is not listed: %#v", file, out)
 	return nil
+}
+
+// copyAttorneyOnly fails the test unless the stamped copy carries the attorney-only setting
+// as want. Attorney-only means firm only in the core: attorneys and staff open the copy
+// either way and read the flag on it, and the module reading as itself, with no person
+// behind the call, opens the copy only when the flag is off.
+func (k *kit) copyAttorneyOnly(file string, want bool) {
+	k.t.Helper()
+	for _, who := range []string{coretest.Attorney, coretest.Staff} {
+		r := k.As(who).Do("GET", "/api/v1/files/"+file, nil)
+		if r.Code != http.StatusOK {
+			k.t.Fatalf("%s can't open the stamped copy: %d %s", who, r.Code, r.Body)
+		}
+		if got := r.JSON["attorney_only"] == true; got != want {
+			k.t.Fatalf("the stamped copy has attorney_only %v, want %v: %s", got, want, r.Body)
+		}
+	}
+	r := k.ModuleClient(discovery.ID).Do("GET", "/api/v1/files/"+file, nil)
+	if want && r.Code != http.StatusNotFound && r.Code != http.StatusForbidden {
+		k.t.Fatalf("the module reading as itself opened an attorney-only stamped copy: %d %s", r.Code, r.Body)
+	}
+	if !want && r.Code != http.StatusOK {
+		k.t.Fatalf("the module reading as itself can't open an unrestricted stamped copy: %d %s", r.Code, r.Body)
+	}
 }
 
 func (k *kit) nothingProduced(matter string, filesBefore int) {
@@ -220,12 +245,15 @@ func TestExhibitStampFollowsRedaction(t *testing.T) {
 	if str(out["redacted_file_id"]) != copyID || str(out["original_file_id"]) != fid {
 		t.Fatalf("stamp answer %#v", out)
 	}
+	k.copyAttorneyOnly(str(out["stamped_file_id"]), false)
 
-	k.want(k.chooseCopy(coretest.Attorney, w.Matter, fid, hidden), http.StatusCreated)
-	k.decode(k.want(k.do(coretest.Attorney, "POST", stamp, w.Matter, nil), http.StatusOK), &out)
-	if r := k.As(coretest.Staff).Do("GET", "/api/v1/files/"+str(out["stamped_file_id"]), nil); r.Code != http.StatusNotFound && r.Code != http.StatusForbidden {
-		t.Fatalf("staff opened the stamped copy of an attorney-only file: %d", r.Code)
+	// Staff read attorney-only files as attorneys do, so staff choose and stamp this copy.
+	k.want(k.chooseCopy(coretest.Staff, w.Matter, fid, hidden), http.StatusCreated)
+	k.decode(k.want(k.do(coretest.Staff, "POST", stamp, w.Matter, nil), http.StatusOK), &out)
+	if str(out["redacted_file_id"]) != hidden {
+		t.Fatalf("stamp answer %#v", out)
 	}
+	k.copyAttorneyOnly(str(out["stamped_file_id"]), true)
 }
 
 // Every file that can't be a redacted copy is refused and nothing is recorded.
@@ -238,7 +266,10 @@ func TestChooseRedactedCopyRefusals(t *testing.T) {
 		"opened_on": "2026-01-15", "client_position": "Petitioner", "responsible_attorney_user_id": k.Attorney.ID,
 	}))
 	elsewhere := k.file(coretest.Attorney, other, "elsewhere.pdf", minimalPDF(), nil)
-	hidden := k.file(coretest.Attorney, w.Matter, "attorney.pdf", minimalPDF(), map[string]any{"attorney_only": true})
+	// Every firm user opens every file on the matter, attorney-only files included, and
+	// only firm users reach this endpoint, so no file here is hidden from the caller. The
+	// core answers not_found for an id that is no file's, as it does for a hidden file.
+	missing := w.Avery
 	trashed := k.file(coretest.Attorney, w.Matter, "trashed.pdf", minimalPDF(), nil)
 	k.trash(trashed)
 	text := k.file(coretest.Attorney, w.Matter, "notes.txt", []byte("Synthetic notes, not a PDF."), nil)
@@ -250,7 +281,7 @@ func TestChooseRedactedCopyRefusals(t *testing.T) {
 		"nothing chosen":      {fid, "", "choose the redacted copy"},
 		"the original":        {fid, fid, "different file"},
 		"another matter":      {fid, elsewhere, "on this matter that you can open"},
-		"can't open":          {fid, hidden, "on this matter that you can open"},
+		"no such file":        {fid, missing, "on this matter that you can open"},
 		"in the trash":        {fid, trashed, "in the trash"},
 		"not a PDF":           {fid, text, "must be a PDF"},
 		"privileged copy":     {fid, withheld, "marked Privileged"},
