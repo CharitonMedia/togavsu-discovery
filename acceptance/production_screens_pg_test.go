@@ -309,33 +309,35 @@ func TestProductionScreenFlow(t *testing.T) {
 	}
 }
 
-// Stamping an exhibit or creating a Bates production preserves an attorney_only source
-// file's restriction on the stamped derivative so staff cannot open it, while copies of
-// unrestricted files stay open to staff.
+// Stamping an exhibit or creating a Bates production keeps an attorney_only source file's
+// setting on the stamped copy, and a copy of an unrestricted file stays unrestricted.
+// Attorney-only means firm only: attorneys, staff and admins open the copy, and the module
+// reading as itself can't.
 func TestProductionPreservesAttorneyOnlySource(t *testing.T) {
 	k := installed(t)
 	w := k.world()
 	restricted := k.file(coretest.Attorney, w.Matter, "restricted-exhibit.pdf", minimalPDF(), map[string]any{"attorney_only": true})
-	k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/producibility/bulk", w.Matter, map[string]any{"file_ids": []string{restricted}, "status": "discoverable"}), http.StatusOK)
+	plain := k.file(coretest.Attorney, w.Matter, "plain-exhibit.pdf", minimalPDF(), nil)
+	k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/producibility/bulk", w.Matter, map[string]any{"file_ids": []string{restricted, plain}, "status": "discoverable"}), http.StatusOK)
 
 	var asg map[string]any
 	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/exhibits", w.Matter, map[string]any{"file_id": restricted}), http.StatusCreated), &asg)
 	var stamped map[string]any
 	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/exhibits/"+str(asg["id"])+"/stamp", w.Matter, nil), http.StatusOK), &stamped)
-	stampedID := str(stamped["stamped_file_id"])
-	if r := k.As(coretest.Staff).Do("GET", "/api/v1/files/"+stampedID, nil); r.Code != http.StatusNotFound && r.Code != http.StatusForbidden {
-		t.Fatalf("staff opened stamped copy of attorney_only file: %d %s", r.Code, r.Body)
-	}
-	k.As(coretest.Attorney).Must(http.StatusOK, "GET", "/api/v1/files/"+stampedID, nil)
+	k.copyAttorneyOnly(str(stamped["stamped_file_id"]), true)
 
 	var prod map[string]any
 	k.decode(k.want(k.do(coretest.Attorney, "POST", "/api/matters/"+w.Matter+"/productions", w.Matter, map[string]any{
-		"name": "Restricted production", "bates_prefix": "AO", "file_ids": []string{restricted},
+		"name": "Restricted production", "bates_prefix": "AO", "file_ids": []string{restricted, plain},
 	}), http.StatusCreated), &prod)
-	item := prod["items"].([]any)[0].(map[string]any)
-	batesID := str(item["stamped_file_id"])
-	if r := k.As(coretest.Staff).Do("GET", "/api/v1/files/"+batesID, nil); r.Code != http.StatusNotFound && r.Code != http.StatusForbidden {
-		t.Fatalf("staff opened Bates copy of attorney_only file: %d %s", r.Code, r.Body)
+	bates := map[string]string{}
+	for _, it := range prod["items"].([]any) {
+		item := it.(map[string]any)
+		bates[str(item["file_id"])] = str(item["stamped_file_id"])
 	}
-	k.As(coretest.Attorney).Must(http.StatusOK, "GET", "/api/v1/files/"+batesID, nil)
+	if bates[restricted] == "" || bates[plain] == "" {
+		t.Fatalf("production items %#v", prod["items"])
+	}
+	k.copyAttorneyOnly(bates[restricted], true)
+	k.copyAttorneyOnly(bates[plain], false)
 }
