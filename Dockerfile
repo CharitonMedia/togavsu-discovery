@@ -31,8 +31,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/discovery ./cmd/discovery
-# The runtime image's /tmp: empty, world-writable, sticky.
-RUN mkdir /out/tmp && chmod 1777 /out/tmp
+# The runtime image's /tmp: empty, world-writable, sticky. It sits inside a root
+# directory that is copied whole, because copying a directory by itself keeps its
+# contents' modes but not its own.
+RUN mkdir -p /out/root/tmp && chmod 1777 /out/root/tmp
 
 # Runtime stage: an empty image holding the CA certificates, the time zone database, an
 # empty /tmp, the notices for those two data sets, and the module binary. No shell, no
@@ -42,7 +44,7 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifica
 COPY --from=build /usr/share/zoneinfo /usr/share/zoneinfo
 COPY --from=build /usr/share/doc/ca-certificates/copyright /usr/share/doc/ca-certificates/copyright
 COPY --from=build /usr/share/doc/tzdata/copyright /usr/share/doc/tzdata/copyright
-COPY --from=build /out/tmp /tmp
+COPY --from=build /out/root/ /
 COPY --from=build /out/discovery /discovery
 USER 65532:65532
 EXPOSE 8080
