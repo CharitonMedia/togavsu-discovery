@@ -11,7 +11,8 @@ The spec is [docs/SPEC.md](docs/SPEC.md), from section 8 of the Togavsu modules 
 Exhibit stamps and Bates numbers are drawn in pure Go inside the module binary
 (`internal/pdfstamp`, built on [pdfcpu](https://github.com/pdfcpu/pdfcpu), Apache-2.0).
 The stamp goes on a new copy of the file; the original stays untouched. The image is
-`distroless/static` with no C library and no outside program to install, for tests or
-for the module.
+built on Ubuntu 26.04 and runs from an empty (`scratch`) base that holds only the CA
+certificates, the time zone database, an empty `/tmp` and the module binary: no C
+library and no outside program to install, for tests or for the module.
 
 License: Same as Togavsu; see LICENSE.

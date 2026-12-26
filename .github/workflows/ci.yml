@@ -1,5 +1,5 @@
 # CI on GitHub-hosted runners for every pull request; the Forgejo workflow is the fallback.
-# Same steps as .forgejo/workflows/ci.yml: gofmt, go vet, go test against Postgres 17,
+# Same steps as .forgejo/workflows/ci.yml: gofmt, go vet, go test against Postgres 17 (Alpine image),
 # scripts/ci/extra.sh, the kit's package check, and a Docker image build.
 name: ci
 on:
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17-alpine
         env:
           POSTGRES_PASSWORD: pg
         ports:
