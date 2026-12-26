@@ -29,6 +29,9 @@
 </section>
 
 {{with .Copy}}{{if eq .ReadStatus "failed"}}{{template "notice" (dict "Tone" "attention" "Title" "Couldn't read the working copy" "Text" (or .ReadMessage "This version isn't a DOCX Discovery can read."))}}{{end}}{{end}}
+{{if eq .ParseBlocked "empty"}}{{template "notice" (dict "Tone" "attention" "Title" "No requests read" "Text" "Discovery read no numbered requests from this document, so the response can't be finalized. Correct the Markdown copy on the matter and reprocess the set.")}}{{end}}
+{{if eq .ParseBlocked "partial"}}{{template "notice" (dict "Tone" "attention" "Title" "Some requests were missed" "Text" (printf "The split left request%s %s untaken. Mark the requests reviewed on the set page to finalize the response as it stands, or correct the document and reprocess the set." (missingPlural (len .ParseMissed)) (join .ParseMissed ", ")))}}{{end}}
+{{if .ResponsesEmpty}}{{template "notice" (dict "Tone" "attention" "Title" "No responses yet" "Text" "Every request still carries a placeholder answer. Add answers or objections before making the final PDF.")}}{{end}}
 {{if .Unread}}{{template "notice" (dict "Tone" "attention" "Title" "Couldn't read back" "Text" (printf "Requests %s: the answer's place in the working copy was removed or changed, so an edit there didn't come back. Copy any edit to the firm answer by hand, or make a new working copy." (join .Unread ", ")))}}{{end}}
 {{if .SupplementUnread}}{{template "notice" (dict "Tone" "attention" "Title" "Supplemental answers couldn't read back" "Text" (printf "Requests %s: the supplemental answer's place in the document was removed or changed, or more than one supplement exists for the request. Edit the supplement on the supplements list." (join .SupplementUnread ", ")))}}{{end}}
 {{with .Supplement}}<section class="card response-status" aria-labelledby="response-supplement-title">
