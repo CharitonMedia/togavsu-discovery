@@ -1,6 +1,9 @@
 package discovery
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -33,8 +36,24 @@ var d02Reads = []struct{ op, path string }{
 // the agent gets a bare "404 page not found" -- the bare 404s D02 reports.
 func TestOpenAPIListsModuleRelativePaths(t *testing.T) {
 	s := &Server{}
-	paths := openapiDoc(t, s)
-	for p := range paths {
+	rec := httptest.NewRecorder()
+	s.openapi(rec, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("openapi: %d", rec.Code)
+	}
+	var doc struct {
+		Servers []struct {
+			URL string `json:"url"`
+		} `json:"servers"`
+		Paths map[string]map[string]map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Servers) != 1 || doc.Servers[0].URL != Prefix {
+		t.Errorf("OpenAPI servers = %+v, want [{URL:%q}] so standard OpenAPI clients resolve %s/api/...", doc.Servers, Prefix, Prefix)
+	}
+	for p := range doc.Paths {
 		if !strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, Prefix) {
 			t.Errorf("OpenAPI lists %q; listed paths must be module-relative /api/... paths, because the core calls \"/m/\"+module id+path", p)
 		}

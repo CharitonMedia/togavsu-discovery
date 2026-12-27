@@ -206,6 +206,7 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"openapi": "3.0.3",
 		"info":    map[string]string{"title": "Discovery", "version": Version},
+		"servers": []map[string]string{{"url": Prefix}},
 		"paths":   paths,
 		"components": map[string]any{
 			"securitySchemes": map[string]any{
