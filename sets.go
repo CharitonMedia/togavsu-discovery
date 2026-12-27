@@ -255,6 +255,12 @@ func (s *Server) shareSet(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
+	// C01: an empty or unreviewed partial parse never reaches the client as an
+	// assignment: correct the document, or review the requests first.
+	if err := requestsGuard(set); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	now := s.now()
 	res, err := s.c.DB.ExecContext(ctx, `UPDATE sets SET status = 'shared', shared_at = $2, updated_at = $2 WHERE id = $1 AND status IN ('ready','shared','in_progress')`, id, now)
 	if err != nil {
@@ -432,6 +438,11 @@ func (s *Server) serveSet(w http.ResponseWriter, r *http.Request, v viewer) {
 		s.fail(w, r, err)
 		return
 	}
+	// C01: an empty or unreviewed partial parse cannot be marked served.
+	if err := requestsGuard(set); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	now := s.now()
 	res, err := s.c.DB.ExecContext(ctx, `
 UPDATE sets SET status = 'served', served_at = $2, updated_at = $2
@@ -462,6 +473,7 @@ func setJSON(set setRow) map[string]any {
 		"set_type": set.SetType, "type": typ, "status": set.Status, "title": set.Title, "serving_party": set.ServingParty,
 		"definitions": set.Definitions, "instructions": set.Instructions, "questions": set.Questions,
 		"party_role": set.PartyRole, "client_position_asked": set.ClientPositionAsked,
+		"parse_flag": set.ParseFlag, "parse_missed": set.ParseMissed, "requests_reviewed": set.ParseReviewedAt.Valid,
 	}
 	if set.TypeOverride.Valid {
 		out["type_override"] = set.TypeOverride.String

@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -304,6 +305,12 @@ type homeItem struct {
 	Direction string
 	Type      string
 	ClientDue string
+	// ParseFlag and ParseReviewed are the set's requests-quality read, and QCount its
+	// request count, so the next step can offer the correction instead of Send to
+	// client without loading the set's questions.
+	ParseFlag     string
+	ParseReviewed bool
+	QCount        int
 }
 
 // homeSets reads every open set on the given matters: everything not served and not
@@ -319,7 +326,9 @@ func (s *Server) homeSets(ctx context.Context, matters map[string]coreMatter) ([
 	}
 	rows, err := s.c.DB.QueryContext(ctx, `
 SELECT s.id, s.title, s.status, COALESCE(to_char(s.response_deadline, 'YYYY-MM-DD'), ''), s.matter_id,
-       s.direction, COALESCE(NULLIF(s.type_override, ''), s.set_type), COALESCE(to_char(d.client_due_date, 'YYYY-MM-DD'), '')
+       s.direction, COALESCE(NULLIF(s.type_override, ''), s.set_type), COALESCE(to_char(d.client_due_date, 'YYYY-MM-DD'), ''),
+       s.parse_flag, s.parse_reviewed_at IS NOT NULL,
+       (SELECT count(*) FROM questions q WHERE q.set_id = s.id)
   FROM sets s LEFT JOIN set_deadlines d ON d.set_id = s.id
  WHERE s.status NOT IN ('served', 'analyzed')
    AND s.matter_id = ANY($1::text[])
@@ -331,7 +340,8 @@ SELECT s.id, s.title, s.status, COALESCE(to_char(s.response_deadline, 'YYYY-MM-D
 	var out []homeItem
 	for rows.Next() {
 		var it homeItem
-		if err := rows.Scan(&it.ID, &it.Title, &it.Status, &it.Deadline, &it.MatterID, &it.Direction, &it.Type, &it.ClientDue); err != nil {
+		if err := rows.Scan(&it.ID, &it.Title, &it.Status, &it.Deadline, &it.MatterID, &it.Direction, &it.Type, &it.ClientDue,
+			&it.ParseFlag, &it.ParseReviewed, &it.QCount); err != nil {
 			return nil, err
 		}
 		it.MatterName = matterLine(matters[it.MatterID])
@@ -408,7 +418,12 @@ func (s *Server) homeData(ctx context.Context, v viewer, ctxTok, ret string) ([]
 	receivedPage := s.hasPage(receivedPagePath)
 	rows := make([]homeRow, zero, len(items))
 	for i, it := range items {
-		set := setRow{ID: it.ID, MatterID: it.MatterID, Direction: it.Direction, Status: it.Status, Title: it.Title}
+		set := setRow{ID: it.ID, MatterID: it.MatterID, Direction: it.Direction, Status: it.Status, Title: it.Title,
+			ParseFlag: it.ParseFlag, QuestionsRead: true, QuestionCount: it.QCount}
+		if it.ParseReviewed {
+			// Only the stamp matters here: the next step asks whether the review ran.
+			set.ParseReviewedAt = sql.NullTime{Valid: true}
+		}
 		flow := setFlow{Set: set, ReviewPage: reviewPage, ResponsePage: responsePage}
 		if it.Status == "attorney_approved" {
 			// Only an approved set's next step depends on its response working copy.

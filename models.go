@@ -30,7 +30,36 @@ type setRow struct {
 	PartyRole           string
 	Definitions         string
 	Instructions        string
-	Questions           []questionRow
+	// ParseFlag is the split's quality read with the requests: "" when the split read
+	// the document completely, "empty" when it read no requests, "partial" when numbered
+	// request lines went untaken. ParseMissed are their numbers; ParseReviewedAt stamps
+	// the firm's review of a flagged parse.
+	ParseFlag       string
+	ParseMissed     []string
+	ParseReviewedAt sql.NullTime
+	// QuestionsRead says the questions (or their count) were read with the row: a row
+	// built without them (a list row, a test fixture) is not judged on its count.
+	QuestionsRead bool
+	QuestionCount int
+	Questions     []questionRow
+}
+
+// parseBlocked reports why a requests-received set's requests still need correction
+// before the set goes to the client or is finalized: "empty" when the split read no
+// requests (or the questions were read and the set holds none), "partial" when numbered
+// requests went untaken and the firm hasn't reviewed the split, or "" when the set is
+// clear to go on.
+func (s setRow) parseBlocked() string {
+	if s.Direction != "requests_received" || !s.QuestionsRead {
+		return ""
+	}
+	if s.ParseFlag == "empty" || s.QuestionCount == zero {
+		return "empty"
+	}
+	if s.ParseFlag == "partial" && !s.ParseReviewedAt.Valid {
+		return "partial"
+	}
+	return ""
 }
 
 func (s setRow) EffectiveType() string {
@@ -195,12 +224,14 @@ func (s *Server) loadSet(ctx context.Context, id string) (setRow, error) {
 SELECT s.id, s.matter_id, COALESCE(s.source_file_id, ''), s.direction, s.set_type, s.type_override, s.status, s.title, s.serving_party,
        s.date_served, s.response_deadline, s.deadline_id, s.shared_at, s.submitted_at, s.firm_review_done_at,
        s.attorney_approved_at, s.served_at, s.client_position_asked, s.party_role,
-       COALESCE(t.definitions, ''), COALESCE(t.instructions, '')
+       COALESCE(t.definitions, ''), COALESCE(t.instructions, ''),
+       s.parse_flag, s.parse_missed, s.parse_reviewed_at
   FROM sets s LEFT JOIN set_texts t ON t.set_id = s.id WHERE s.id = $1`, id).Scan(
 		&set.ID, &set.MatterID, &set.SourceFileID, &set.Direction, &set.SetType, &set.TypeOverride, &set.Status, &set.Title, &set.ServingParty,
 		&set.DateServed, &set.ResponseDeadline, &set.DeadlineID, &set.SharedAt, &set.SubmittedAt, &set.FirmReviewDoneAt,
 		&set.AttorneyApprovedAt, &set.ServedAt, &set.ClientPositionAsked, &set.PartyRole,
-		&set.Definitions, &set.Instructions)
+		&set.Definitions, &set.Instructions,
+		&set.ParseFlag, textArray(&set.ParseMissed), &set.ParseReviewedAt)
 	if err == sql.ErrNoRows {
 		return setRow{}, notFound()
 	}
@@ -212,6 +243,8 @@ SELECT s.id, s.matter_id, COALESCE(s.source_file_id, ''), s.direction, s.set_typ
 		return setRow{}, err
 	}
 	set.Questions = qs
+	set.QuestionsRead = true
+	set.QuestionCount = len(qs)
 	return set, nil
 }
 
