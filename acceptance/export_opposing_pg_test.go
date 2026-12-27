@@ -273,7 +273,9 @@ func TestMODDSC18Deadline(t *testing.T) {
 	}
 }
 
-// MOD-DSC-19 Every screen action has an agent endpoint.
+// MOD-DSC-19 Every screen action has an agent endpoint. The document lists
+// module-relative paths: the core calls each tool as "/m/" + module id + the
+// listed path (see openapi in routes.go).
 func TestMODDSC19OpenAPI(t *testing.T) {
 	k := installed(t)
 	r := k.want(k.do(coretest.Attorney, "GET", "/api/openapi.json", "", nil), http.StatusOK)
@@ -282,11 +284,11 @@ func TestMODDSC19OpenAPI(t *testing.T) {
 	}
 	k.decode(r, &doc)
 	want := []string{
-		"/m/discovery/api/sets",
-		"/m/discovery/api/sets/{id}/submit",
-		"/m/discovery/api/sets/{id}/export",
-		"/m/discovery/api/matters/{matter_id}/exhibits",
-		"/m/discovery/api/matters/{matter_id}/productions",
+		"/api/sets",
+		"/api/sets/{id}/submit",
+		"/api/sets/{id}/export",
+		"/api/matters/{matter_id}/exhibits",
+		"/api/matters/{matter_id}/productions",
 	}
 	for _, p := range want {
 		if doc.Paths[p] == nil {
