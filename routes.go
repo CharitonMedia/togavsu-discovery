@@ -161,13 +161,23 @@ func hasBody(method string) bool {
 	return method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch
 }
 
+// openapi answers the module's OpenAPI 3 document: every JSON endpoint with its
+// operationId, parameters, body and security, so the core builds an agent tool
+// from each. The listed paths are module-relative (/api/sets), not the full
+// /m/discovery/api/sets a browser calls: the core calls each tool as
+// "/m/" + module id + the listed path (internal/core mcp_modules.go), so a path
+// that already carries the prefix sends the core to
+// /m/discovery/m/discovery/api/sets, which the module's mux does not serve --
+// a bare 404 for every agent call. Browsers keep calling the full address; only
+// the document's paths are module-relative.
 func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 	paths := map[string]map[string]any{}
 	for _, rt := range s.routes() {
 		if rt.Page || !strings.HasPrefix(rt.Path, "/api/") || rt.Path == "/api/{$}" || rt.Path == "/api/openapi.json" {
 			continue
 		}
-		p := Prefix + rt.Path
+		// Module-relative on purpose: the core calls "/m/" + module id + this path.
+		p := rt.Path
 		if paths[p] == nil {
 			paths[p] = map[string]any{}
 		}

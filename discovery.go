@@ -30,7 +30,11 @@ const ID = "discovery"
 // Version is the module version from the manifest.
 const Version = "1.0.6"
 
-// Prefix is where the core serves the module's pages (PRD 9.4).
+// Prefix is where the core serves the module's pages and, for browsers, its
+// endpoints (PRD 9.4). The OpenAPI document (routes.go openapi) lists
+// module-relative paths instead: the core builds each agent tool's call target
+// as "/m/" + module id + the listed path, so a prefixed path there would send
+// every agent call to /m/discovery/m/discovery/..., which 404s.
 const Prefix = "/m/" + ID
 
 //go:embed package

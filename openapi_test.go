@@ -46,7 +46,9 @@ func TestOpenAPIListsEveryEndpoint(t *testing.T) {
 		}
 		listed++
 		key := rt.Method + " " + rt.Path
-		op, ok := paths[Prefix+rt.Path][strings.ToLower(rt.Method)]
+		// The document lists module-relative paths: the core calls each agent tool
+		// as "/m/" + module id + the listed path (see openapi in routes.go).
+		op, ok := paths[rt.Path][strings.ToLower(rt.Method)]
 		if !ok {
 			t.Errorf("OpenAPI lacks %s", key)
 			continue

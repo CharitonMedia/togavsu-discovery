@@ -574,7 +574,7 @@ func TestLayoutEndpointsInOpenAPI(t *testing.T) {
 		{"post", "/api/layouts/{page}/reset"},
 		{"post", "/api/layouts/{page}/role-layout"},
 	} {
-		if _, ok := paths[Prefix+want.path][want.method]; !ok {
+		if _, ok := paths[want.path][want.method]; !ok {
 			t.Errorf("OpenAPI lacks %s %s", want.method, want.path)
 		}
 	}

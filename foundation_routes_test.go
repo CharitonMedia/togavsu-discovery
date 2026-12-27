@@ -95,11 +95,13 @@ func TestRouteGroupAddsToOpenAPI(t *testing.T) {
 	if !found {
 		t.Fatal("the probe group's routes are not in routes()")
 	}
-	op, ok := openapiDoc(t, s)[Prefix+"/api/zz-probe/{id}"]["get"]
+	// The document lists the probe group's API endpoint at its module-relative
+	// path -- the core calls "/m/" + module id + the listed path -- and no page.
+	op, ok := openapiDoc(t, s)["/api/zz-probe/{id}"]["get"]
 	if !ok || op["operationId"] != "getZzProbe" {
 		t.Fatalf("OpenAPI lacks the probe group's endpoint: %v", op)
 	}
-	if _, ok := openapiDoc(t, s)[Prefix+"/zz-probe"]; ok {
+	if _, ok := openapiDoc(t, s)["/zz-probe"]; ok {
 		t.Fatal("a page route is in the OpenAPI document")
 	}
 }
