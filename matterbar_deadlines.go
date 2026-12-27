@@ -690,32 +690,29 @@ func (s *Server) overrideSetDeadline(w http.ResponseWriter, r *http.Request, v v
 		due = t.Format(time.DateOnly)
 		dueTime = t
 	}
-	// C02: a late override is permitted, but never silent. The screen shows both dates
-	// before saving; the handler refuses the change without a deliberate
-	// acknowledgement and a recorded reason.
-	if due != nil {
-		if late, ref := lateOverride(in.Which, dueTime, d, s.deadlineRules(ctx)); late {
-			if !in.Acknowledge || strings.TrimSpace(in.Reason) == "" {
-				what := "The firm deadline is before the client deadline"
-				ask := "on or after the client deadline"
-				if in.Which == "client" {
-					what = "The client deadline is past the firm deadline"
-					ask = "on or before the firm deadline"
-				}
-				s.fail(w, r, unprocessable(what+" of "+ref.Format(time.DateOnly)+". A late override needs acknowledgement and a recorded reason: acknowledge the change, record why, or choose a date "+ask+".",
-					map[string]any{"late_override": true, "reference_due_on": ref.Format(time.DateOnly)}))
-				return
-			}
-		}
-	}
 	err = s.withSetProcLock(ctx, d.SetID, func(ctx context.Context) error {
-		if in.Which == "client" && due != nil {
+		if due != nil {
 			current, err := s.loadSetDeadlines(ctx, d.SetID)
 			if err != nil {
 				return err
 			}
-			if !current.Due.Valid && !current.FirmOverride.Valid && !current.Received.Valid && !current.Served.Valid {
+			if in.Which == "client" && !current.Due.Valid && !current.FirmOverride.Valid && !current.Received.Valid && !current.Served.Valid {
 				return unprocessable("set a firm response deadline before setting a client deadline", nil)
+			}
+			// C02: a late override is permitted, but never silent. The screen shows both dates
+			// before saving; the handler refuses the change without a deliberate
+			// acknowledgement and a recorded reason, validated under the lock against fresh dates.
+			if late, ref := lateOverride(in.Which, dueTime, current, s.deadlineRules(ctx)); late {
+				if !in.Acknowledge || strings.TrimSpace(in.Reason) == "" {
+					what := "The firm deadline is before the client deadline"
+					ask := "on or after the client deadline"
+					if in.Which == "client" {
+						what = "The client deadline is past the firm deadline"
+						ask = "on or before the firm deadline"
+					}
+					return unprocessable(what+" of "+ref.Format(time.DateOnly)+". A late override needs acknowledgement and a recorded reason: acknowledge the change, record why, or choose a date "+ask+".",
+						map[string]any{"late_override": true, "reference_due_on": ref.Format(time.DateOnly)})
+				}
 			}
 		}
 		if err := s.ensureDeadlineRow(ctx, d.SetID); err != nil {
