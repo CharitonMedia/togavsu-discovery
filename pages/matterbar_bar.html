@@ -15,6 +15,7 @@
 {{range .Sets}}<li class="matterbar-set st-{{.Status}}">
 <a class="matterbar-set-title" href="{{.Href}}">{{.Title}}</a>
 {{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{if .NeedsCorrection}}{{template "badge" (dict "Status" "attention" "Word" "Requests need correction")}}{{end}}
 {{template "progress" .Strip.Progress}}
 {{with .DatesHref}}<a href="{{.}}">Deadlines</a>{{end}}
 {{if .NeedsPick}}<span class="matterbar-pick">Pick the service date</span>{{end}}

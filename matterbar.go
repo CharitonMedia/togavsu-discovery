@@ -289,7 +289,10 @@ type barSet struct {
 	Due       deadline
 	Strip     strip
 	NeedsPick bool
-	DatesHref string
+	// NeedsCorrection marks a requests set whose split did not read the document
+	// completely (C01).
+	NeedsCorrection bool
+	DatesHref       string
 }
 
 // barItem is one entry in the ROGs / RFP menu.
@@ -389,7 +392,7 @@ func (s *Server) buildInfoBar(ctx context.Context, v viewer, ctxTok, matterID st
 		Open: pageLink(ctxTok, "/matter", "matter_id", matterID)}
 	for _, row := range rows {
 		bs := barSet{ID: row.ID, Title: row.Title, Href: pageLink(ctxTok, "/sets/"+row.ID), Status: row.Status, Word: row.Word,
-			Due: row.Due, Strip: row.Strip, NeedsPick: dates[row.ID].NeedsPick}
+			Due: row.Due, Strip: row.Strip, NeedsPick: dates[row.ID].NeedsPick, NeedsCorrection: row.NeedsCorrection}
 		if dates[row.ID].HasDeadlines {
 			bs.DatesHref = pageLink(ctxTok, "/sets/"+row.ID+"/deadlines")
 		}
@@ -434,7 +437,7 @@ func (s *Server) matterBarAPI(w http.ResponseWriter, r *http.Request, v viewer) 
 	for _, bs := range bar.Sets {
 		sets = append(sets, map[string]any{"id": bs.ID, "title": bs.Title, "status": bs.Status, "status_word": bs.Word,
 			"due_on": bs.Due.Date, "overdue": bs.Due.Overdue, "done": bs.Strip.Done, "total": bs.Strip.Total,
-			"summary": bs.Strip.Summary(), "needs_service_date_pick": bs.NeedsPick})
+			"summary": bs.Strip.Summary(), "needs_service_date_pick": bs.NeedsPick, "needs_correction": bs.NeedsCorrection})
 	}
 	flags := bar.Flags
 	if flags == nil {

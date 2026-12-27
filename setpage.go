@@ -56,6 +56,14 @@ func nextSetAction(f setFlow, ctxTok string) (action, bool) {
 	}
 	switch set.Status {
 	case "ready":
+		// C01: a set whose requests did not parse completely offers the correction
+		// step instead of Send to client.
+		switch set.parseBlocked() {
+		case "empty":
+			return action{Label: "Fix the requests", Kind: "primary", Href: page(ret, "tab", "requests")}, true
+		case "partial":
+			return action{Label: "Mark requests reviewed", Kind: "primary", API: "sets/" + set.ID + "/requests-reviewed", Return: ret + "?tab=requests"}, true
+		}
 		return action{Label: "Send to client", Kind: "primary", API: "sets/" + set.ID + "/share", Return: ret + "?tab=client"}, true
 	case "shared", "in_progress":
 		return action{Label: "Send to client", Kind: "primary", Href: page(ret, "tab", "client")}, true
@@ -181,6 +189,18 @@ type setPageData struct {
 	NoObjectionsToggle                                    action
 	Client                                                *clientPanel
 	AutoStart                                             *autoStartPanel // slice L: a set started from a filed document
+	// ParseNotice flags a set whose requests did not parse completely (C01).
+	ParseNotice *parseNotice
+}
+
+// parseNotice is the set page's notice for a flagged parse: what the split missed and
+// the correction step. Review is the "mark requests reviewed" action; an empty parse
+// has none, because review cannot unblock it.
+type parseNotice struct {
+	Title  string
+	Text   string
+	Missed []string
+	Review action
 }
 
 // clientPanel is the sharing status, portal access and open requests.
@@ -190,9 +210,13 @@ type clientPanel struct {
 	// client portal's Discovery questions tab.
 	ClientHref string
 	Send       action
-	Access     portalAccess
-	Open       []openItem
-	Reminders  *reminderPanel // slice L
+	// Blocked is true when the set's requests parsed empty: there is nothing to send,
+	// so the Share card offers no button until the document is corrected.
+	Blocked bool
+	Access  portalAccess
+	Open    []openItem
+	// Reminders is slice L's reminder panel.
+	Reminders *reminderPanel
 }
 
 func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -272,6 +296,20 @@ func (s *Server) setPage(w http.ResponseWriter, r *http.Request, v viewer) {
 		d.NoObjectionsToggle.Label = "Turn off No objections needed"
 	}
 	d.AutoStart = s.autoStartPanelFor(ctx, set)
+	if blocked := set.parseBlocked(); blocked != "" {
+		n := parseNotice{}
+		switch blocked {
+		case "empty":
+			n.Title = "No requests read"
+			n.Text = "Discovery read no numbered requests from this document, so the set can't be shared with the client or finalized. Correct the Markdown copy on the matter (or re-upload the document) and Discovery reads the set again."
+		case "partial":
+			n.Title = "Some requests were missed"
+			n.Text = "The split read this set's requests but left numbered requests untaken. Check the document, then mark the requests reviewed to send the set as it stands, or correct the Markdown copy and reprocess the set."
+			n.Missed = set.ParseMissed
+			n.Review = action{Label: "Mark requests reviewed", API: "sets/" + set.ID + "/requests-reviewed", Return: ret}
+		}
+		d.ParseNotice = &n
+	}
 	if set.Direction == "requests_received" && s.hasPage(deadlinesPagePath) {
 		d.DatesHref = pageLink(ctxTok, "/sets/"+set.ID+"/deadlines")
 		pick, err := s.needsServiceDatePick(ctx, set.ID)
@@ -433,14 +471,22 @@ func (s *Server) clientPanelFor(ctx context.Context, v viewer, set setRow, ctxTo
 	if err != nil {
 		return clientPanel{}, err
 	}
-	return clientPanel{
+	// C01: a flagged parse offers the correction step instead of Send to client.
+	send := action{Label: "Send to client", Kind: "primary", API: "sets/" + set.ID + "/share", Return: "/sets/" + set.ID + "?tab=client"}
+	blocked := set.parseBlocked()
+	panel := clientPanel{
 		Shared:     set.SharedAt.Valid,
 		ClientHref: pageLink(ctxTok, "/client/sets/"+set.ID),
 		Access:     s.portalAccess(ctx, v.Token, set.MatterID),
 		Open:       open,
 		Reminders:  s.reminderPanelFor(ctx, set, v.Token),
-		Send:       action{Label: "Send to client", Kind: "primary", API: "sets/" + set.ID + "/share", Return: "/sets/" + set.ID + "?tab=client"},
-	}, nil
+		Send:       send,
+		Blocked:    blocked == "empty",
+	}
+	if blocked == "partial" {
+		panel.Send = action{Label: "Mark requests reviewed", Kind: "primary", API: "sets/" + set.ID + "/requests-reviewed", Return: "/sets/" + set.ID + "?tab=client"}
+	}
+	return panel, nil
 }
 
 // noObjections reads the set's No objections needed switch.

@@ -114,6 +114,7 @@ A dict or a Go struct with the same field names works the same way.
 </div>
 <div class="set-row-meta">
 {{template "badge" (dict "Status" .Status "Word" .Word)}}
+{{if .NeedsCorrection}}{{template "badge" (dict "Status" "attention" "Word" "Requests need correction")}}{{end}}
 {{template "deadline" .Due}}
 </div>
 <div class="set-row-strip">{{template "strip" .Strip}}</div>

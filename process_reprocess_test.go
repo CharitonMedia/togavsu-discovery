@@ -302,6 +302,8 @@ func openProcessDB(t *testing.T) *sql.DB {
   direction TEXT NOT NULL DEFAULT 'requests_received', set_type TEXT NOT NULL DEFAULT 'interrogatories',
   type_override TEXT, status TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', serving_party TEXT NOT NULL DEFAULT '',
   shared_at TIMESTAMPTZ, date_served DATE, response_deadline DATE, deadline_id TEXT,
+  parse_flag TEXT NOT NULL DEFAULT '', parse_missed TEXT[] NOT NULL DEFAULT '{}',
+  parse_reviewed_by TEXT, parse_reviewed_at TIMESTAMPTZ,
   created_by TEXT NOT NULL DEFAULT 'user-1',
   created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL)`,
 		`CREATE TABLE set_deadlines (set_id TEXT PRIMARY KEY, received_on DATE, service_method TEXT NOT NULL DEFAULT '', basis TEXT NOT NULL DEFAULT 'received', basis_needs_pick BOOLEAN NOT NULL DEFAULT false, basis_picked_by TEXT, basis_picked_at TIMESTAMPTZ, firm_calculated DATE, legacy_firm_due DATE, firm_override DATE, firm_override_by TEXT, firm_override_at TIMESTAMPTZ, client_calculated DATE, client_due_date DATE, client_override DATE, client_override_by TEXT, client_override_at TIMESTAMPTZ, client_deadline_id TEXT, updated_at TIMESTAMPTZ NOT NULL)`,
