@@ -484,16 +484,23 @@ func (s *Server) matterPage(w http.ResponseWriter, r *http.Request, v viewer) {
 // The deadlines page: both dates the deadlines could count from, the pick, and the two
 // deadlines with their overrides.
 
-// deadlinesPageSide is one deadline as the page shows it.
+// deadlinesPageSide is one deadline as the page shows it. The late fields (C02) tell
+// the change form when the new date would be past the deadline it would displace: the
+// form then asks for the acknowledgement and reason the handler requires.
 type deadlinesPageSide struct {
-	Key        string
-	Title      string
-	Due        deadline
-	Calculated string
-	Overridden bool
-	ChangedBy  string
-	ChangedAt  string
-	Value      string
+	Key           string
+	Title         string
+	Due           deadline
+	Calculated    string
+	Overridden    bool
+	ChangedBy     string
+	ChangedAt     string
+	Reason        string
+	Value         string
+	LateWhen      string // "after" or "before": which side of the threshold is late
+	LateThreshold string // the deadline the new date would pass, ISO
+	LateHelp      string
+	LateAck       string
 }
 
 // deadlinesPageOption is one date the deadlines could count from, in words.
@@ -525,9 +532,11 @@ func (s *Server) deadlinesPage(w http.ResponseWriter, r *http.Request, v viewer)
 	today := s.firmNow(ctx, v.Token)
 	loc := s.firmLocation(ctx, v.Token)
 	names := s.userNames(ctx, v.Token)
+	rules := s.deadlineRules(ctx)
+	firmNow, _ := effectiveDeadlines(d, rules)
 	side := func(key, title string, ds deadlineSide) deadlinesPageSide {
 		out := deadlinesPageSide{Key: key, Title: title, Due: newDeadline(ds.Due, today), Overridden: ds.Overridden,
-			Value: ds.Due, Calculated: longDate(ds.Calculated)}
+			Value: ds.Due, Calculated: longDate(ds.Calculated), Reason: ds.OverrideReason}
 		if ds.Overridden {
 			out.ChangedBy = names[ds.OverrideBy]
 			if out.ChangedBy == "" {
@@ -537,17 +546,43 @@ func (s *Server) deadlinesPage(w http.ResponseWriter, r *http.Request, v viewer)
 				out.ChangedAt = t.In(loc).Format("Jan 2, 2006 at 3:04 PM")
 			}
 		}
+		// C02: when the new date could be late, the form carries the threshold and
+		// the acknowledgement the handler asks for.
+		switch key {
+		case "firm":
+			if d.ClientOverride.Valid {
+				out.LateWhen = "before"
+				out.LateThreshold = dateText(nullDate(d.ClientOverride))
+				out.LateHelp = "A firm deadline before the client deadline is a late override."
+				out.LateAck = "I acknowledge the firm deadline is before the client deadline."
+			}
+		case "client":
+			if !firmNow.IsZero() {
+				out.LateWhen = "after"
+				out.LateThreshold = dateText(firmNow)
+				out.LateHelp = "A client deadline past the firm deadline is a late override."
+				out.LateAck = "I acknowledge the client deadline is past the firm deadline."
+			}
+		}
 		return out
 	}
 	var opts []deadlinesPageOption
 	for _, o := range view.Options {
 		opts = append(opts, deadlinesPageOption{deadlineOption: o, DateText: longDate(o.Date), FirmText: longDate(o.FirmDue), ClientText: longDate(o.Client)})
 	}
+	// C02: both dates are on screen before the change is saved.
+	known := func(s string) string {
+		if s == "" {
+			return "not known yet"
+		}
+		return s
+	}
+	both := "Before you save: firm deadline " + known(longDate(view.Firm.Due)) + "; client deadline " + known(longDate(view.Client.Due)) + "."
 	ctxTok := contextToken(r)
 	s.page(w, r, v, "matterbar-deadlines", pageHead{Title: "Deadlines: " + d.Title, Subtitle: matterLine(m), Nav: "sets"}, &m,
 		map[string]any{"SetID": d.SetID, "NeedsPick": view.NeedsPick, "Options": opts, "Method": serviceMethodWords[view.ServiceMethod],
 			"Mail": view.ServiceMethod == methodMail, "MailDays": view.Rules["mail_service_days"], "ResponseDays": view.Rules["response_days"],
-			"LeadDays": view.Rules["client_lead_days"],
+			"LeadDays": view.Rules["client_lead_days"], "BothDates": both,
 			"Sides": []deadlinesPageSide{side("firm", "Firm deadline: response due", view.Firm),
 				side("client", "Client deadline: answers due to the firm", view.Client)},
 			"Return": "/sets/" + d.SetID + "/deadlines", "Back": pageLink(ctxTok, "/sets/"+d.SetID)})
