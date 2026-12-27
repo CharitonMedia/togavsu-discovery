@@ -302,6 +302,8 @@ help:
         Discovery doesn't check that the file you choose was properly redacted. Whoever chooses it is responsible for opening it and looking.
 
         **Exhibits** and the **Privilege log** have their screens in the left navigation. Stamping an exhibit makes a new copy; the original file is never changed.
+
+        **Productions**, **Exhibits** and the **Privilege log** also sit in Discovery's global navigation, which links them without a matter. Opened from there, each screen works out the matter itself: the one matter you can see opens at once, several offer a picker, and the query and the context carry over, so the screen comes back as you asked for it. With no matter open to you, the screen says so instead of answering not found. A production needs at least one file: `POST /m/discovery/api/matters/{matter_id}/productions` with an empty `file_ids` is refused with the reason, as `POST /m/discovery/api/matters/{matter_id}/exhibits` is when the matter's client position is not set.
     - id: response
       title: The response and imports
       keywords: [response, working copy, editor, import, supplement]

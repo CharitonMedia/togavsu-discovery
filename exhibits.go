@@ -570,6 +570,11 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request, v view
 		s.fail(w, r, err)
 		return
 	}
+	// An empty queue is refused here, with the reason, instead of failing the stamp.
+	if len(in.Files) == zero {
+		s.fail(w, r, unprocessable("pick at least one file to produce", nil))
+		return
+	}
 	st, err := s.settings(ctx)
 	if err != nil {
 		s.fail(w, r, err)
