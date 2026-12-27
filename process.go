@@ -61,7 +61,7 @@ SELECT s.direction, s.matter_id, COALESCE(s.type_override, ''), t.markdown_body,
 }
 
 func (s *Server) processRequests(ctx context.Context, tok, setID, matterID, md, defs, ins, override string) error {
-	items := splitQuestions(md)
+	items, quality := splitQuestionsWithQuality(md)
 	meta := s.metadataPass(ctx, tok, setID, matterID, md, items, override)
 	typ := meta.Type
 	if override != "" {
@@ -147,17 +147,24 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'parser',$12,$12)`,
 
 	// Only a never-shared set may return to ready; shared / in_progress keep their state.
 	// set_type is written only when staff haven't corrected the type (type_override).
+	// The split's quality is read with the requests; a reprocess reads the document again,
+	// so the firm's review of the last flag starts over.
 	_, err = s.c.DB.ExecContext(ctx, `
 UPDATE sets SET set_type = CASE WHEN type_override IS NOT NULL AND type_override <> '' THEN set_type ELSE $2 END,
               title = $3, serving_party = $4,
               status = CASE WHEN shared_at IS NULL THEN 'ready' ELSE status END,
+              parse_flag = $6, parse_missed = $7,
+              parse_reviewed_by = NULL, parse_reviewed_at = NULL,
               updated_at = $5 WHERE id = $1`,
-		setID, typ, meta.Title, meta.ServingParty, now)
+		setID, typ, meta.Title, meta.ServingParty, now, quality.Flag, textArrayValue(quality.Missed))
 	if err != nil {
 		_ = s.savePass(ctx, setID, "questions", "failed", map[string]any{}, err.Error())
 		return err
 	}
-	result := map[string]any{"count": len(items), "ai_items": len(ai)}
+	result := map[string]any{"count": len(items), "ai_items": len(ai), "parse_flag": quality.Flag}
+	if len(quality.Missed) > zero {
+		result["parse_missed"] = quality.Missed
+	}
 	if len(aiErrs) > 0 {
 		// The rule-based split stands; the AI part shows its error and Retry.
 		return s.savePass(ctx, setID, "questions", "failed", result, strings.Join(aiErrs, "; "))

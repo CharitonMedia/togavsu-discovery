@@ -328,6 +328,14 @@ var pages = template.Must(template.New("pages").Funcs(template.FuncMap{
 	"scripts":      scripts,
 	"list":         func(v ...string) []string { return v },
 	"join":         strings.Join,
+	// missingPlural keeps the "request 3" / "requests 3, 5" notices grammatical in
+	// one line of template.
+	"missingPlural": func(n int) string {
+		if n == one {
+			return ""
+		}
+		return "s"
+	},
 	"has": func(list []string, s string) bool {
 		for _, v := range list {
 			if v == s {

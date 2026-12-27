@@ -87,6 +87,13 @@ type responseView struct {
 	Imports           []responseImport `json:"imports"`
 	Files             []matterFile     `json:"matter_files"`
 	HasSupplements    bool             `json:"has_supplements"`
+	// ParseBlocked is why the set's requests still need correction before the
+	// response is finalized ("empty", "partial" or ""), ParseMissed the numbers
+	// a partial split left untaken, and ResponsesEmpty true when every request
+	// still carries only a placeholder response (C01).
+	ParseBlocked   string   `json:"parse_blocked,omitempty"`
+	ParseMissed    []string `json:"parse_missed,omitempty"`
+	ResponsesEmpty bool     `json:"responses_empty,omitempty"`
 
 	CanServe bool `json:"can_serve"`
 
@@ -225,6 +232,9 @@ func (s *Server) buildResponseView(ctx context.Context, v viewer, set setRow, m 
 	if rv.Items == nil {
 		rv.Items = []responseRow{}
 	}
+	rv.ParseBlocked = set.parseBlocked()
+	rv.ParseMissed = set.ParseMissed
+	rv.ResponsesEmpty = rv.ParseBlocked == "" && len(items) > zero && !hasPopulatedResponse(items)
 	if rv.Imports, err = s.listImports(ctx, set.ID); err != nil {
 		return rv, err
 	}
@@ -265,18 +275,27 @@ func responseActions(rv responseView, primary action) []action {
 		}
 		out = append(out, a)
 	}
-	made := "Make the response"
-	if rv.Copy != nil {
-		made = "Make a new working copy"
+	// C01: building a working copy is offered only once the requests parsed cleanly
+	// or were marked reviewed.
+	if rv.ParseBlocked == "" {
+		made := "Make the response"
+		if rv.Copy != nil {
+			made = "Make a new working copy"
+		}
+		add(action{Label: made, API: "sets/" + rv.SetID + "/export", Return: msg("The working copy is in the matter.")})
 	}
-	add(action{Label: made, API: "sets/" + rv.SetID + "/export", Return: msg("The working copy is in the matter.")})
 	if rv.Copy != nil {
 		add(action{Label: "Read the document again", API: "sets/" + rv.SetID + "/response/read-back", Return: msg("The working copy was read again.")})
-		label := "Make final PDF"
-		if rv.Copy.FinalPDFFileID != "" {
-			label = "Make a new final PDF"
+		// C01: the final PDF is offered only once the requests parsed completely and
+		// at least one response is populated; the notice above the steps says what
+		// still stands.
+		if rv.ParseBlocked == "" && !rv.ResponsesEmpty {
+			label := "Make final PDF"
+			if rv.Copy.FinalPDFFileID != "" {
+				label = "Make a new final PDF"
+			}
+			add(action{Label: label, API: "sets/" + rv.SetID + "/final-pdf", Return: msg("The final PDF is in the matter."), Fields: map[string]string{"file_id": rv.Copy.FileID}})
 		}
-		add(action{Label: label, API: "sets/" + rv.SetID + "/final-pdf", Return: msg("The final PDF is in the matter."), Fields: map[string]string{"file_id": rv.Copy.FileID}})
 	}
 	if rv.CanServe {
 		add(action{Label: "Mark served", API: "sets/" + rv.SetID + "/serve", Return: msg("The set is marked served.")})
@@ -405,8 +424,22 @@ func responseNextAction(rv responseView) (action, bool) {
 	ret := "/sets/" + rv.SetID + "/response"
 	switch rv.Status {
 	case respNone:
+		// C01: a flagged parse offers the correction step; a clean set makes the
+		// working copy.
+		switch rv.ParseBlocked {
+		case "empty":
+			return action{Label: "Fix the requests", Kind: "primary", Href: "/sets/" + rv.SetID + "?tab=requests"}, true
+		case "partial":
+			return action{Label: "Mark requests reviewed", Kind: "primary", API: "sets/" + rv.SetID + "/requests-reviewed", Return: ret}, true
+		}
 		return action{Label: "Make the response", Kind: "primary", API: "sets/" + rv.SetID + "/export", Return: ret + "?message=" + url.QueryEscape("The working copy is in the matter.")}, true
 	case respCopy:
+		// C01: a set whose requests did not parse completely or whose responses are
+		// all placeholders is not finalized; the notice above the steps says what
+		// still stands.
+		if rv.ParseBlocked != "" || rv.ResponsesEmpty {
+			return action{}, false
+		}
 		return action{Label: "Make final PDF", Kind: "primary", API: "sets/" + rv.SetID + "/final-pdf", Return: ret + "?message=" + url.QueryEscape("The final PDF is in the matter."),
 			Fields: map[string]string{"file_id": rv.Copy.FileID}}, true
 	case respPDF:

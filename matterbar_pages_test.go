@@ -29,9 +29,13 @@ func matterbarPages(t *testing.T) map[string]pageData {
 	head := pageHead{Title: "Start a set: Interrogatories", Subtitle: "2026-0001 Sample v. Placeholder", Nav: "sets"}
 	nav := s.nav(staff, "ctx-token", m.ID, "sets")
 	sides := []deadlinesPageSide{
-		{Key: "firm", Title: "Firm deadline: response due", Due: newDeadline("2026-12-10", today), Calculated: "Dec 10, 2026", Value: "2026-12-10"},
+		{Key: "firm", Title: "Firm deadline: response due", Due: newDeadline("2026-12-10", today), Calculated: "Dec 10, 2026", Value: "2026-12-10",
+			LateWhen: "before", LateThreshold: "2026-12-05", LateHelp: "A firm deadline before the client deadline is a late override.",
+			LateAck: "I acknowledge the firm deadline is before the client deadline."},
 		{Key: "client", Title: "Client deadline: answers due to the firm", Due: newDeadline("2026-12-05", today), Calculated: "Dec 5, 2026",
-			Overridden: true, ChangedBy: "Jordan Testwell", ChangedAt: "Dec 18, 2026 at 3:04 PM", Value: "2026-12-05"},
+			Overridden: true, ChangedBy: "Jordan Testwell", ChangedAt: "Dec 18, 2026 at 3:04 PM", Reason: "The client asked for a week.", Value: "2026-12-05",
+			LateWhen: "after", LateThreshold: "2026-12-10", LateHelp: "A client deadline past the firm deadline is a late override.",
+			LateAck: "I acknowledge the client deadline is past the firm deadline."},
 	}
 	opts := []deadlinesPageOption{
 		{deadlineOption: deadlineOption{Basis: basisReceived, Label: "Received date (the day the document was uploaded)", Date: "2026-11-10", FirmDue: "2026-12-10", Client: "2026-12-05"},
@@ -40,7 +44,8 @@ func matterbarPages(t *testing.T) map[string]pageData {
 			DateText: "Nov 6, 2026", FirmText: "Dec 9, 2026", ClientText: "Dec 4, 2026"},
 	}
 	dl := map[string]any{"SetID": "s1", "NeedsPick": true, "Options": opts, "Method": "by mail", "Mail": true, "MailDays": 3, "ResponseDays": 30,
-		"LeadDays": 5, "Sides": sides, "Return": "/sets/s1/deadlines", "Back": "/m/discovery/sets/s1?context=x"}
+		"LeadDays": 5, "Sides": sides, "Return": "/sets/s1/deadlines", "Back": "/m/discovery/sets/s1?context=x",
+		"BothDates": "Before you save: firm deadline Dec 10, 2026; client deadline Dec 5, 2026."}
 	return map[string]pageData{
 		"matterbar-bar":   {Title: "Discovery", Context: "ctx-token", Viewer: staff, Matter: m, Data: bar},
 		"matterbar-bar/0": {Title: "Discovery", Context: "ctx-token", Viewer: staff, Matter: m, Data: infoBar{MatterID: m.ID, Menu: menu}},
@@ -74,6 +79,32 @@ func TestMatterbarPagesDraw(t *testing.T) {
 		if strings.Contains(page, " style=") || strings.Contains(page, "<script>") {
 			t.Errorf("%s: inline style or script; the page CSP refuses them", key)
 		}
+	}
+}
+
+// C02: the deadlines page shows both dates before saving, and offers the
+// acknowledgement and reason a late override needs, on each side's change form.
+func TestDeadlinesPageLateOverrideFields(t *testing.T) {
+	sp := matterbarPages(t)
+	page := drawPage(t, "matterbar-deadlines", sp["matterbar-deadlines"])
+	for _, want := range []string{
+		"Before you save: firm deadline Dec 10, 2026; client deadline Dec 5, 2026.",
+		`data-late-when="before" data-late-threshold="2026-12-05"`,
+		`data-late-when="after" data-late-threshold="2026-12-10"`,
+		`name="acknowledge"`, `name="reason"`,
+		"A client deadline past the firm deadline is a late override.",
+		"A firm deadline before the client deadline is a late override.",
+		"I acknowledge the client deadline is past the firm deadline.",
+		"Reason: The client asked for a week.",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the deadlines page lacks %q", want)
+		}
+	}
+	// The panel without the date card still draws (the firm side only, no BothDates).
+	one := drawPage(t, "matterbar-deadlines/0", sp["matterbar-deadlines/0"])
+	if !strings.Contains(one, `data-late-when="before"`) || strings.Contains(one, "Before you save:") {
+		t.Error("the firm-only panel lost its late fields or grew a dates line from nowhere")
 	}
 }
 

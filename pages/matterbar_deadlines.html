@@ -35,14 +35,20 @@
 {{define "matterbar-deadline-side"}}{{with .S}}<section class="card matterbar-side" aria-labelledby="matterbar-side-{{.Key}}">
 <h2 id="matterbar-side-{{.Key}}" class="card-title">{{.Title}}</h2>
 <p class="matterbar-side-due">{{template "deadline" .Due}}</p>
-{{if .Overridden}}<p class="matterbar-side-note">Changed by {{.ChangedBy}}{{if .ChangedAt}} on {{.ChangedAt}}{{end}}. The calculated date is {{if .Calculated}}{{.Calculated}}{{else}}not known yet{{end}}.</p>
+{{if .Overridden}}<p class="matterbar-side-note">Changed by {{.ChangedBy}}{{if .ChangedAt}} on {{.ChangedAt}}{{end}}.{{if .Reason}} Reason: {{.Reason}}.{{end}} The calculated date is {{if .Calculated}}{{.Calculated}}{{else}}not known yet{{end}}.</p>
 {{else if .Calculated}}<p class="matterbar-side-note">Calculated from the date the deadlines count from.</p>{{end}}
-<form method="post" action="{{prefix}}/api/sets/{{$.P.Data.SetID}}/deadlines/override" class="matterbar-override">
+<form method="post" action="{{prefix}}/api/sets/{{$.P.Data.SetID}}/deadlines/override" class="matterbar-override"{{if .LateWhen}} data-late-when="{{.LateWhen}}" data-late-threshold="{{.LateThreshold}}"{{end}}>
 {{template "ctx" $.P.Context}}
 <input type="hidden" name="csrf" value="{{$.P.CSRF}}">
 <input type="hidden" name="_return" value="{{$.P.Data.Return}}">
 <input type="hidden" name="which" value="{{.Key}}">
+{{if $.P.Data.BothDates}}<p class="matterbar-side-dates">{{$.P.Data.BothDates}}</p>{{end}}
 {{template "field" (dict "ID" (printf "due-%s" .Key) "Name" "due_on" "Label" "New date" "Type" "date" "Value" .Value "Required" true)}}
+{{if .LateWhen}}<div class="matterbar-late">
+<p class="matterbar-late-help">{{.LateHelp}}</p>
+{{template "field-area" (dict "ID" (printf "reason-%s" .Key) "Name" "reason" "Label" "Reason for the change" "Help" "Kept beside the change: who changed the date, when, and why.")}}
+<label class="choice"><input type="checkbox" name="acknowledge" value="true"> {{.LateAck}}</label>
+</div>{{end}}
 <div class="card-actions"><button type="submit" class="btn btn-secondary">Change the date</button></div>
 </form>
 {{if .Overridden}}<form method="post" action="{{prefix}}/api/sets/{{$.P.Data.SetID}}/deadlines/override" class="inline-form">

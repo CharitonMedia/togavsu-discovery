@@ -74,12 +74,13 @@ type deadlinesJSON struct {
 }
 
 type sideJSON struct {
-	Due        string `json:"due_on"`
-	Calculated string `json:"calculated"`
-	Overridden bool   `json:"overridden"`
-	OverrideBy string `json:"override_by"`
-	OverrideAt string `json:"override_at"`
-	Deadline   string `json:"deadline_id"`
+	Due            string `json:"due_on"`
+	Calculated     string `json:"calculated"`
+	Overridden     bool   `json:"overridden"`
+	OverrideBy     string `json:"override_by"`
+	OverrideAt     string `json:"override_at"`
+	OverrideReason string `json:"override_reason"`
+	Deadline       string `json:"deadline_id"`
 }
 
 func (k *kit) deadlines(who, matter, setID string) deadlinesJSON {

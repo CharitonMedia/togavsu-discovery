@@ -21,8 +21,9 @@ var (
 	batesDigits          = one << 2                                          // 4
 	hoursPerDay          = (one << 4) + (one << 3)                           // 24
 
-	exhibitStampFontSize = (one << 3) + (one << 2) // 12
-	maxEventAttempts     = (one << 2) + one        // 5
-	eventBackoffBaseSecs = one                     // 1s, doubled each attempt
-	eventBackoffShiftCap = one << 3                // cap 2^8 so delays stay bounded
+	exhibitStampFontSize = (one << 3) + (one << 2)       // 12
+	maxEventAttempts     = (one << 2) + one              // 5
+	eventBackoffBaseSecs = one                           // 1s, doubled each attempt
+	eventBackoffShiftCap = one << 3                      // cap 2^8 so delays stay bounded
+	maxSequenceGap       = (one << 4) + (one << 3) + one // 25: cap interior numbering gaps so stray years don't flood parse_missed
 )
