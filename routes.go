@@ -99,6 +99,7 @@ func (s *Server) coreRoutes() []route {
 		{Method: "POST", Path: "/api/sets/{id}/process", Op: "processSet", Summary: "Run or continue processing passes", h: s.processSet},
 		{Method: "POST", Path: "/api/sets/{id}/passes/{pass}/retry", Op: "retryPass", Summary: "Retry a failed analysis pass", h: s.retryPass},
 		{Method: "POST", Path: "/api/sets/{id}/share", Op: "shareSet", Summary: "Share the set with the client", h: s.shareSet},
+		{Method: "POST", Path: "/api/sets/{id}/requests-reviewed", Op: "reviewRequests", Summary: "Mark the parsed requests reviewed (clears a partial-parse block)", h: s.markRequestsReviewed},
 		{Method: "POST", Path: "/api/sets/{id}/submit", Op: "submitSet", Summary: "Client submit: lock answers and notify", Client: true, h: s.submitSet},
 		{Method: "POST", Path: "/api/sets/{id}/review-done", Op: "markReviewDone", Summary: "Mark firm review done", h: s.reviewDone},
 		{Method: "POST", Path: "/api/sets/{id}/attorney-approve", Op: "attorneyApproveSet", Summary: "Attorney approve the set", h: s.attorneyApprove},

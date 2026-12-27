@@ -50,6 +50,8 @@ permissions:
     reason: Know whether client-portal is available when sharing a set with the client.
   - scope: firm:read
     reason: Read the firm's time zone, so received dates, deadlines and Overdue use the firm's day.
+  - scope: users:directory
+    reason: Read user names for the deadlines page's override history and the setup page.
   - scope: layouts:read
     reason: Show each person's arrangement of the Discovery screens.
   - scope: layouts:write
@@ -277,7 +279,7 @@ help:
       body: |
         The **Discovery** line across the top of a matter shows each open set with its progress, the next deadline (red with the word Overdue once it passes) and anything waiting on review. Its **ROGs / RFP** menu starts a set: pick the type, then the served document. Documents Doc Tender filed as discovery come first. A document starts one set of requests and one set of answers at most.
 
-        Deadlines count from the day the served document was uploaded. When the certificate of service gives a different date, the set asks you to pick one and shows the deadline each gives. The firm deadline adds the response days setting, plus the mail days when it was served by mail. The client's deadline comes the client lead days earlier. Either date can be changed on the set's **Deadlines** page; the calculated date stays beside it.
+        Deadlines count from the day the served document was uploaded. When the certificate of service gives a different date, the set asks you to pick one and shows the deadline each gives. The firm deadline adds the response days setting, plus the mail days when it was served by mail. The client's deadline comes the client lead days earlier. Either date can be changed on the set's **Deadlines** page; the calculated date stays beside it. The page shows both dates before a change is saved. A late change (a client deadline past the firm deadline, or a firm deadline before a client deadline the set already carries) asks you to acknowledge it and record a reason; the reason stays beside who changed the date and when. `POST /m/discovery/api/sets/{id}/deadlines/override` takes the same fields (`which`, `due_on`, and `acknowledge` plus `reason` for a late date); an empty `due_on` puts the calculated date back.
     - id: client-questions
       title: Questions from clients
       keywords: [client, question, ask, reply, portal]
@@ -300,6 +302,8 @@ help:
         Discovery doesn't check that the file you choose was properly redacted. Whoever chooses it is responsible for opening it and looking.
 
         **Exhibits** and the **Privilege log** have their screens in the left navigation. Stamping an exhibit makes a new copy; the original file is never changed.
+
+        **Productions**, **Exhibits** and the **Privilege log** also sit in Discovery's global navigation, which links them without a matter. Opened from there, each screen works out the matter itself: the one matter you can see opens at once, several offer a picker, and the query and the context carry over, so the screen comes back as you asked for it. With no matter open to you, the screen says so instead of answering not found. A production needs at least one file: `POST /m/discovery/api/matters/{matter_id}/productions` with an empty `file_ids` is refused with the reason, as `POST /m/discovery/api/matters/{matter_id}/exhibits` is when the matter's client position is not set.
     - id: response
       title: The response and imports
       keywords: [response, working copy, editor, import, supplement]

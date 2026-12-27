@@ -65,6 +65,11 @@ func (s *Server) clientFormPDF(w http.ResponseWriter, r *http.Request, v viewer)
 		s.fail(w, r, conflict("the client form is for requests received"))
 		return
 	}
+	// C01: an empty or unreviewed partial parse never produces a client form PDF.
+	if err := requestsGuard(set); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	// Staff and attorneys have the same access (PRD-2 section 1): the form is a draft every
 	// firm user can open.
 	src, err := s.publishMatterFile(ctx, v.Token, set.MatterID, set.Title+"-client-form.docx", docxMedia, buildDOCX(clientFormLines(set)), false)
@@ -95,6 +100,17 @@ func (s *Server) finalPDF(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
 	set, err := s.requireSet(ctx, v.Token, r.PathValue("id"))
 	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// C01: the final PDF goes out the door, so it is never made from an empty set,
+	// from a set whose split did not read the document completely, or from a set whose
+	// responses are all still unpopulated placeholders.
+	if err := requestsGuard(set); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.finalizationGuard(ctx, set); err != nil {
 		s.fail(w, r, err)
 		return
 	}

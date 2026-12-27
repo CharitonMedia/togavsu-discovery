@@ -1,0 +1,16 @@
+{{/* production-context: the pick-a-matter page the three production screens draw when
+     the global navigation reaches them without a matter. Matters lists the matters the
+     viewer can see, each linking the screen on that matter; empty, the prompt explains
+     that no matter is open to the viewer yet. */}}
+{{define "production-context"}}{{template "head" .}}
+{{with .Data}}
+<section class="card" aria-labelledby="production-pick-title">
+<h2 id="production-pick-title" class="card-title">Pick a matter</h2>
+{{if .Matters}}<p class="card-sub">These screens work on one matter at a time. Pick the matter to work on.</p>
+<ul class="production-matters">
+{{range .Matters}}<li><a href="{{.Href}}">{{.Label}}</a></li>{{end}}
+</ul>
+{{else}}{{template "empty" (dict "Title" "No matters to work on yet" "Body" "The production screens work on one matter at a time, and no matter is open to you yet. Open Discovery on a matter in Togavsu, or come back once a matter is shared with you.")}}
+{{end}}</section>
+{{end}}
+{{template "foot" .}}{{end}}

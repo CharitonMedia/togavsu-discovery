@@ -318,6 +318,9 @@ type setSummary struct {
 	Word     string // status word
 	Due      deadline
 	Strip    strip
+	// NeedsCorrection marks a requests set whose split did not read the document
+	// completely (empty, or partial without review) or that holds no requests.
+	NeedsCorrection bool
 }
 
 // summarizeSets turns list rows into display rows with deadlines read in the firm's time
@@ -331,15 +334,70 @@ func (s *Server) summarizeSets(ctx context.Context, sets []setListItem, today ti
 	if err != nil {
 		return nil, err
 	}
+	states, err := s.parseStates(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]setSummary, zero, len(sets))
 	for _, it := range sets {
 		due := newDeadline(it.Deadline, today)
 		key, word := setTone(it.Status, due.Overdue)
 		out = append(out, setSummary{ID: it.ID, Title: it.Title, Matter: it.MatterName, MatterID: it.MatterID,
 			Status: key, Word: word, Due: due,
-			Strip: questionStrip("Requests", qs[it.ID], nil, due.Overdue && it.Status != "served", false)})
+			Strip:           questionStrip("Requests", qs[it.ID], nil, due.Overdue && it.Status != "served", false),
+			NeedsCorrection: needsCorrection(it.Status, states[it.ID])})
 	}
 	return out, nil
+}
+
+// parseStateRow is one set's requests-quality read for a list row.
+type parseStateRow struct {
+	Direction string
+	Flag      string
+	Reviewed  bool
+	Count     int
+}
+
+// parseStates reads each set's split quality and request count in one query.
+func (s *Server) parseStates(ctx context.Context, setIDs []string) (map[string]parseStateRow, error) {
+	out := map[string]parseStateRow{}
+	if len(setIDs) == zero {
+		return out, nil
+	}
+	rows, err := s.c.DB.QueryContext(ctx, `
+SELECT s.id, s.direction, s.parse_flag, s.parse_reviewed_at IS NOT NULL,
+       (SELECT count(*) FROM questions q WHERE q.set_id = s.id)
+  FROM sets s WHERE s.id = ANY($1::text[])`, textArrayValue(setIDs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var p parseStateRow
+		if err := rows.Scan(&id, &p.Direction, &p.Flag, &p.Reviewed, &p.Count); err != nil {
+			return nil, err
+		}
+		out[id] = p
+	}
+	return out, rows.Err()
+}
+
+// needsCorrection reports whether a list row's set still owes its requests a
+// correction: a requests set that is not done, whose split read no requests or holds
+// none, or whose partial split the firm has not reviewed.
+func needsCorrection(status string, p parseStateRow) bool {
+	switch status {
+	case "served", "analyzed", "source_trashed":
+		return false
+	}
+	if p.Direction != "requests_received" {
+		return false
+	}
+	if p.Flag == "empty" || p.Count == zero {
+		return true
+	}
+	return p.Flag == "partial" && !p.Reviewed
 }
 
 // stripQuestions reads just enough of each set's questions to draw its strip.

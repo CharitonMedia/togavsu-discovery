@@ -24,6 +24,15 @@ func (s *Server) exportAnswers(w http.ResponseWriter, r *http.Request, v viewer,
 		s.fail(w, r, err)
 		return
 	}
+	// C01: the response is built from the requests, so a set whose split did not read
+	// the document completely is not finalized until it is corrected or reviewed. The
+	// working copy is a draft: unanswered requests may still carry the placeholder.
+	if !supplemental {
+		if err := requestsGuard(set); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	m, err := s.requireMatter(ctx, v.Token, set.MatterID)
 	if err != nil {
 		s.fail(w, r, err)

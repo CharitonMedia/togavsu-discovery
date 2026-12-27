@@ -3,6 +3,7 @@ package discovery
 import (
 	"net/http"
 	"net/url"
+	"sort"
 )
 
 // The production screens (slice H): Productions, Exhibits, Privilege log and the produced
@@ -38,6 +39,97 @@ const (
 	needsSetText     = "Marked Needs redaction."
 	needsClearedText = "Needs redaction mark taken off."
 )
+
+// matterPromptRow is one matter on the pick-a-matter page: what the matter is called
+// and the link that opens the screen on it.
+type matterPromptRow struct {
+	Label, Href string
+}
+
+// matterRedirect is the address of path on matterID, keeping the query the screen was
+// asked with and the context token, so the screen comes back as the viewer asked for it.
+func matterRedirect(path, ctxTok, matterID string, keep url.Values) string {
+	q := url.Values{}
+	for k, vs := range keep {
+		q[k] = vs
+	}
+	q.Set("matter_id", matterID)
+	if ctxTok != "" {
+		q.Set("context", ctxTok)
+	}
+	return Prefix + path + "?" + q.Encode()
+}
+
+// queryPairs are a URL's query as pageLink key-value pairs, in key order, so the
+// picker's links draw the same every time.
+func queryPairs(q url.Values) []string {
+	keys := make([]string, zero, len(q))
+	for k := range q {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var out []string
+	for _, k := range keys {
+		for _, v := range q[k] {
+			out = append(out, k, v)
+		}
+	}
+	return out
+}
+
+// productionMatter is the matter a production screen works on: ?matter_id=, or the
+// matter the frame's context token names. The three production screens sit in the
+// global navigation, which links them without a matter, so with neither the screen
+// explains what it needs instead of answering not found: the prompt when the viewer
+// sees no matter, a redirect to the screen when exactly one is visible, and a picker
+// when several are. The query and the context token carry over, so the screen comes
+// back as the viewer asked for it. ok is false once the answer is written.
+func (s *Server) productionMatter(w http.ResponseWriter, r *http.Request, v viewer, title, nav, path string) (coreMatter, bool) {
+	ctx := r.Context()
+	id := r.URL.Query().Get("matter_id")
+	if id == "" {
+		id = v.MatterID
+	}
+	if id != "" {
+		m, err := s.requireMatter(ctx, v.Token, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return coreMatter{}, false
+		}
+		return m, true
+	}
+	visible, err := s.visibleMatters(ctx, v.Token)
+	if err != nil {
+		s.fail(w, r, err)
+		return coreMatter{}, false
+	}
+	ctxTok := contextToken(r)
+	// The query the screen was asked with, without the matter and the token: both are
+	// set again on the resolved address and on every picker link.
+	keep := url.Values{}
+	for k, vs := range r.URL.Query() {
+		if k != "matter_id" && k != "context" {
+			keep[k] = vs
+		}
+	}
+	if len(visible) == one {
+		var only coreMatter
+		for _, m := range visible {
+			only = m
+		}
+		http.Redirect(w, r, matterRedirect(path, ctxTok, only.ID, keep), http.StatusSeeOther)
+		return coreMatter{}, false
+	}
+	pairs := queryPairs(keep)
+	rows := make([]matterPromptRow, zero, len(visible))
+	for _, m := range visible {
+		rows = append(rows, matterPromptRow{Label: matterLine(m), Href: pageLink(ctxTok, path, append([]string{"matter_id", m.ID}, pairs...)...)})
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Label < rows[j].Label })
+	s.page(w, r, v, "production-context", pageHead{Title: title, Subtitle: "Pick the matter to work on", Nav: nav}, nil,
+		map[string]any{"Matters": rows})
+	return coreMatter{}, false
+}
 
 // producedPage is GET /sets/{id}/produced.
 func (s *Server) producedPage(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -85,9 +177,8 @@ func (s *Server) producedPage(w http.ResponseWriter, r *http.Request, v viewer) 
 // productionsPage is GET /productions?matter_id=.
 func (s *Server) productionsPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
-	m, err := s.pageMatter(r, v)
-	if err != nil {
-		s.fail(w, r, err)
+	m, ok := s.productionMatter(w, r, v, "Productions", "productions", "/productions")
+	if !ok {
 		return
 	}
 	show := r.URL.Query().Get("show")
@@ -176,9 +267,8 @@ func (s *Server) productionsPage(w http.ResponseWriter, r *http.Request, v viewe
 // exhibitsPage is GET /exhibits?matter_id=.
 func (s *Server) exhibitsPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
-	m, err := s.pageMatter(r, v)
-	if err != nil {
-		s.fail(w, r, err)
+	m, ok := s.productionMatter(w, r, v, "Exhibits", "exhibits", "/exhibits")
+	if !ok {
 		return
 	}
 	loc := s.firmNow(ctx, v.Token).Location()
@@ -237,9 +327,8 @@ func (s *Server) exhibitsPage(w http.ResponseWriter, r *http.Request, v viewer) 
 // privilegeLogPage is GET /privilege-log?matter_id=.
 func (s *Server) privilegeLogPage(w http.ResponseWriter, r *http.Request, v viewer) {
 	ctx := r.Context()
-	m, err := s.pageMatter(r, v)
-	if err != nil {
-		s.fail(w, r, err)
+	m, ok := s.productionMatter(w, r, v, "Privilege log", "privilege", "/privilege-log")
+	if !ok {
 		return
 	}
 	entries, err := s.privilegeEntries(ctx, v.Token, m.ID)

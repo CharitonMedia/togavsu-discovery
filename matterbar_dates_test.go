@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 )
@@ -142,6 +143,55 @@ func TestLocalServiceMethod(t *testing.T) {
 	for in, want := range map[string]string{"mail": methodMail, "Electronic": methodElectronic, "email": methodElectronic, "": "", "pigeon": "", "hand": methodHand} {
 		if got := normalMethod(in); got != want {
 			t.Errorf("normalMethod(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// C02: a client deadline past the firm deadline that stands is late, and so is a firm
+// deadline before a client deadline the set already carries. Equal dates are not late,
+// and the firm moving its own deadline is never late on its own. The firm-side date is
+// the stored date that stands, the same date the views report.
+func TestLateOverride(t *testing.T) {
+	nt := func(s string) sql.NullTime { return sql.NullTime{Time: day(s), Valid: true} }
+	// A set the recompute has reached: received 2026-12-01, the firm deadline
+	// 2026-12-31 and the client's 2026-12-26 with the test rules, each stored the
+	// way the recompute keeps it.
+	base := setDeadlineRow{Received: nt("2026-12-01"), Due: nt("2026-12-31"), FirmCalculated: nt("2026-12-31"),
+		ClientDue: nt("2026-12-26"), ClientCalculated: nt("2026-12-26")}
+	// A client override moves the client-side date the firm deadline is measured
+	// against.
+	withClient := base
+	withClient.ClientOverride = nt("2027-01-10")
+	withClient.ClientDue = nt("2027-01-10")
+	// An overridden firm deadline moves the date a client deadline is measured
+	// against.
+	withFirm := base
+	withFirm.FirmOverride = nt("2027-01-15")
+	withFirm.Due = nt("2027-01-15")
+	// A set older than the deadline table keeps its firm date as the legacy date.
+	legacy := setDeadlineRow{Due: nt("2027-01-15"), LegacyFirmDue: nt("2027-01-15")}
+	cases := map[string]struct {
+		d          setDeadlineRow
+		which, due string
+		late       bool
+		ref        string
+	}{
+		"client before the firm deadline":     {base, "client", "2026-12-30", false, ""},
+		"client equal to the firm deadline":   {base, "client", "2026-12-31", false, ""},
+		"client after the firm deadline":      {base, "client", "2027-01-02", true, "2026-12-31"},
+		"client past an overridden firm date": {withFirm, "client", "2027-01-16", true, "2027-01-15"},
+		"client past the legacy firm date":    {legacy, "client", "2027-01-16", true, "2027-01-15"},
+		"client with no dates at all":         {setDeadlineRow{}, "client", "2027-01-16", false, ""},
+		"firm past the calculated date":       {base, "firm", "2027-06-01", false, ""},
+		"firm before a client deadline":       {withClient, "firm", "2027-01-05", true, "2027-01-10"},
+		"firm equal to a client deadline":     {withClient, "firm", "2027-01-10", false, ""},
+		"firm after a client deadline":        {withClient, "firm", "2027-02-01", false, ""},
+		"firm without a client deadline":      {base, "firm", "2026-11-01", false, ""},
+	}
+	for name, c := range cases {
+		late, ref := lateOverride(c.which, day(c.due), c.d, testRules)
+		if late != c.late || (c.ref == "") != ref.IsZero() || (c.ref != "" && dateText(ref) != c.ref) {
+			t.Errorf("%s: late %v ref %s, want %v %s", name, late, dateText(ref), c.late, c.ref)
 		}
 	}
 }
