@@ -255,32 +255,34 @@ func normalMethod(s string) string {
 
 // setDeadlineRow is one set_deadlines row with the set fields it is read with.
 type setDeadlineRow struct {
-	SetID            string
-	MatterID         string
-	Direction        string
-	Title            string
-	CreatedBy        string
-	ClientDue        sql.NullTime
-	DeadlineID       sql.NullString
-	Served           sql.NullTime
-	Received         sql.NullTime
-	Method           string
-	Basis            string
-	NeedsPick        bool
-	PickedBy         sql.NullString
-	PickedAt         sql.NullTime
-	FirmCalculated   sql.NullTime
-	LegacyFirmDue    sql.NullTime
-	FirmOverride     sql.NullTime
-	FirmOverrideBy   sql.NullString
-	FirmOverrideAt   sql.NullTime
-	ClientCalculated sql.NullTime
-	ClientOverride   sql.NullTime
-	ClientOverrideBy sql.NullString
-	ClientOverrideAt sql.NullTime
-	ClientDeadlineID sql.NullString
-	Due              sql.NullTime
-	HasRow           bool
+	SetID                string
+	MatterID             string
+	Direction            string
+	Title                string
+	CreatedBy            string
+	ClientDue            sql.NullTime
+	DeadlineID           sql.NullString
+	Served               sql.NullTime
+	Received             sql.NullTime
+	Method               string
+	Basis                string
+	NeedsPick            bool
+	PickedBy             sql.NullString
+	PickedAt             sql.NullTime
+	FirmCalculated       sql.NullTime
+	LegacyFirmDue        sql.NullTime
+	FirmOverride         sql.NullTime
+	FirmOverrideBy       sql.NullString
+	FirmOverrideAt       sql.NullTime
+	FirmOverrideReason   sql.NullString
+	ClientCalculated     sql.NullTime
+	ClientOverride       sql.NullTime
+	ClientOverrideBy     sql.NullString
+	ClientOverrideAt     sql.NullTime
+	ClientOverrideReason sql.NullString
+	ClientDeadlineID     sql.NullString
+	Due                  sql.NullTime
+	HasRow               bool
 }
 
 func nullDate(t sql.NullTime) time.Time {
@@ -313,13 +315,13 @@ func (s *Server) loadSetDeadlines(ctx context.Context, setID string) (setDeadlin
 	err := s.c.DB.QueryRowContext(ctx, `
 SELECT s.id, s.matter_id, s.direction, s.title, s.created_by, s.deadline_id, s.date_served, s.response_deadline,
        d.set_id, d.received_on, d.service_method, d.basis, d.basis_needs_pick, d.basis_picked_by, d.basis_picked_at,
-       d.firm_calculated, d.legacy_firm_due, d.firm_override, d.firm_override_by, d.firm_override_at,
-       d.client_calculated, d.client_override, d.client_override_by, d.client_override_at, d.client_deadline_id, d.client_due_date
+       d.firm_calculated, d.legacy_firm_due, d.firm_override, d.firm_override_by, d.firm_override_at, d.firm_override_reason,
+       d.client_calculated, d.client_override, d.client_override_by, d.client_override_at, d.client_override_reason, d.client_deadline_id, d.client_due_date
   FROM sets s LEFT JOIN set_deadlines d ON d.set_id = s.id WHERE s.id = $1`, setID).Scan(
 		&d.SetID, &d.MatterID, &d.Direction, &d.Title, &d.CreatedBy, &d.DeadlineID, &d.Served, &d.Due,
 		&rowID, &d.Received, &method, &basis, &needs, &d.PickedBy, &d.PickedAt,
-		&d.FirmCalculated, &d.LegacyFirmDue, &d.FirmOverride, &d.FirmOverrideBy, &d.FirmOverrideAt,
-		&d.ClientCalculated, &d.ClientOverride, &d.ClientOverrideBy, &d.ClientOverrideAt, &d.ClientDeadlineID, &d.ClientDue)
+		&d.FirmCalculated, &d.LegacyFirmDue, &d.FirmOverride, &d.FirmOverrideBy, &d.FirmOverrideAt, &d.FirmOverrideReason,
+		&d.ClientCalculated, &d.ClientOverride, &d.ClientOverrideBy, &d.ClientOverrideAt, &d.ClientOverrideReason, &d.ClientDeadlineID, &d.ClientDue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, notFound()
 	}
@@ -337,6 +339,49 @@ SELECT s.id, s.matter_id, s.direction, s.title, s.created_by, s.deadline_id, s.d
 func (d setDeadlineRow) input() deadlineInput {
 	return deadlineInput{Received: nullDate(d.Received), Served: nullDate(d.Served), Method: d.Method, Basis: d.Basis,
 		FirmOverride: nullDate(d.FirmOverride), ClientOverride: nullDate(d.ClientOverride)}
+}
+
+// effectiveDeadlines is the firm and client deadline that stand now, read the way the
+// views read them: the set's stored response deadline and the row's client due date,
+// which every recompute keeps current, with the row's firm dates and the legacy firm
+// deadline of a set older than the deadline table behind them. The firm side of a set
+// with no client date yet gets the client default the rules give.
+func effectiveDeadlines(d setDeadlineRow, r deadlineRules) (firm, client time.Time) {
+	firm = nullDate(d.Due)
+	if firm.IsZero() {
+		firm = nullDate(d.FirmOverride)
+		if firm.IsZero() {
+			firm = nullDate(d.FirmCalculated)
+			if firm.IsZero() {
+				firm = nullDate(d.LegacyFirmDue)
+			}
+		}
+	}
+	client = nullDate(d.ClientDue)
+	if client.IsZero() && !firm.IsZero() {
+		client = clientDueFrom(firm, r)
+	}
+	return firm, client
+}
+
+// lateOverride reports whether a new due date would be late: past the deadline it
+// would displace (C02). A client deadline past the firm deadline that stands is late,
+// and so is a firm deadline before a client deadline the set already carries. Equal
+// dates are not late, and neither is a firm date the rules calculate (the firm owns
+// its own deadline). The returned date names the deadline the new date would pass,
+// zero when the new date is not late.
+func lateOverride(which string, due time.Time, d setDeadlineRow, r deadlineRules) (bool, time.Time) {
+	if which == "client" {
+		firm, _ := effectiveDeadlines(d, r)
+		if !firm.IsZero() && due.After(firm) {
+			return true, firm
+		}
+		return false, time.Time{}
+	}
+	if d.ClientOverride.Valid && due.Before(nullDate(d.ClientOverride)) {
+		return true, nullDate(d.ClientOverride)
+	}
+	return false, time.Time{}
 }
 
 // ensureDeadlineRow makes the set's set_deadlines row if it has none (a set started
@@ -470,14 +515,15 @@ type deadlineOption struct {
 }
 
 // deadlineSide is one of the two deadlines: the date that stands, the calculated date
-// kept beside it, and who overrode it and when.
+// kept beside it, and who overrode it, when, and why.
 type deadlineSide struct {
-	Due          string `json:"due_on"`
-	Calculated   string `json:"calculated"`
-	Overridden   bool   `json:"overridden"`
-	OverrideBy   string `json:"override_by,omitempty"`
-	OverrideAt   string `json:"override_at,omitempty"`
-	CoreDeadline string `json:"deadline_id,omitempty"`
+	Due            string `json:"due_on"`
+	Calculated     string `json:"calculated"`
+	Overridden     bool   `json:"overridden"`
+	OverrideBy     string `json:"override_by,omitempty"`
+	OverrideAt     string `json:"override_at,omitempty"`
+	OverrideReason string `json:"override_reason,omitempty"`
+	CoreDeadline   string `json:"deadline_id,omitempty"`
 }
 
 // deadlinesView is a set's deadlines as the API and the deadlines page give them.
@@ -525,9 +571,11 @@ func (s *Server) deadlinesView(ctx context.Context, d setDeadlineRow) deadlinesV
 			FirmDue: dateText(firm), Client: dateText(clientDueFrom(firm, r)), Current: o.basis == res.Basis})
 	}
 	v.Firm = deadlineSide{Due: dateText(nullDate(d.Due)), Calculated: dateText(nullDate(d.FirmCalculated)), Overridden: d.FirmOverride.Valid,
-		OverrideBy: d.FirmOverrideBy.String, OverrideAt: nullStamp(d.FirmOverrideAt), CoreDeadline: d.DeadlineID.String}
+		OverrideBy: d.FirmOverrideBy.String, OverrideAt: nullStamp(d.FirmOverrideAt), OverrideReason: d.FirmOverrideReason.String,
+		CoreDeadline: d.DeadlineID.String}
 	v.Client = deadlineSide{Due: dateText(nullDate(d.ClientDue)), Calculated: dateText(nullDate(d.ClientCalculated)), Overridden: d.ClientOverride.Valid,
-		OverrideBy: d.ClientOverrideBy.String, OverrideAt: nullStamp(d.ClientOverrideAt), CoreDeadline: d.ClientDeadlineID.String}
+		OverrideBy: d.ClientOverrideBy.String, OverrideAt: nullStamp(d.ClientOverrideAt), OverrideReason: d.ClientOverrideReason.String,
+		CoreDeadline: d.ClientDeadlineID.String}
 	return v
 }
 
@@ -605,10 +653,14 @@ UPDATE set_deadlines SET basis = $2, basis_needs_pick = false, basis_picked_by =
 }
 
 // overrideInput is the body overrideSetDeadline reads. An empty due_on clears the
-// override and puts the calculated date back.
+// override and puts the calculated date back. A late override (C02: a client deadline
+// past the firm deadline, or a firm deadline before a client deadline the set already
+// carries) also needs acknowledge and a recorded reason.
 type overrideInput struct {
-	Which string `json:"which" enum:"firm,client"`
-	DueOn string `json:"due_on"`
+	Which       string `json:"which" enum:"firm,client"`
+	DueOn       string `json:"due_on"`
+	Acknowledge bool   `json:"acknowledge"`
+	Reason      string `json:"reason"`
 }
 
 func (s *Server) overrideSetDeadline(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -628,6 +680,7 @@ func (s *Server) overrideSetDeadline(w http.ResponseWriter, r *http.Request, v v
 		return
 	}
 	var due any
+	var dueTime time.Time
 	if strings.TrimSpace(in.DueOn) != "" {
 		t, err := time.Parse(time.DateOnly, strings.TrimSpace(in.DueOn))
 		if err != nil {
@@ -635,6 +688,25 @@ func (s *Server) overrideSetDeadline(w http.ResponseWriter, r *http.Request, v v
 			return
 		}
 		due = t.Format(time.DateOnly)
+		dueTime = t
+	}
+	// C02: a late override is permitted, but never silent. The screen shows both dates
+	// before saving; the handler refuses the change without a deliberate
+	// acknowledgement and a recorded reason.
+	if due != nil {
+		if late, ref := lateOverride(in.Which, dueTime, d, s.deadlineRules(ctx)); late {
+			if !in.Acknowledge || strings.TrimSpace(in.Reason) == "" {
+				what := "The firm deadline is before the client deadline"
+				ask := "on or after the client deadline"
+				if in.Which == "client" {
+					what = "The client deadline is past the firm deadline"
+					ask = "on or before the firm deadline"
+				}
+				s.fail(w, r, unprocessable(what+" of "+ref.Format(time.DateOnly)+". A late override needs acknowledgement and a recorded reason: acknowledge the change, record why, or choose a date "+ask+".",
+					map[string]any{"late_override": true, "reference_due_on": ref.Format(time.DateOnly)}))
+				return
+			}
+		}
 	}
 	err = s.withSetProcLock(ctx, d.SetID, func(ctx context.Context) error {
 		if in.Which == "client" && due != nil {
@@ -649,15 +721,18 @@ func (s *Server) overrideSetDeadline(w http.ResponseWriter, r *http.Request, v v
 		if err := s.ensureDeadlineRow(ctx, d.SetID); err != nil {
 			return err
 		}
-		var by, at any
+		var by, at, reason any
 		if due != nil {
 			by, at = v.UserID, s.now()
+			if rr := strings.TrimSpace(in.Reason); rr != "" {
+				reason = rr
+			}
 		}
-		q := `UPDATE set_deadlines SET firm_override = $2::date, firm_override_by = $3, firm_override_at = $4, updated_at = $5 WHERE set_id = $1`
+		q := `UPDATE set_deadlines SET firm_override = $2::date, firm_override_by = $3, firm_override_at = $4, updated_at = $5, firm_override_reason = $6 WHERE set_id = $1`
 		if in.Which == "client" {
-			q = `UPDATE set_deadlines SET client_override = $2::date, client_override_by = $3, client_override_at = $4, updated_at = $5 WHERE set_id = $1`
+			q = `UPDATE set_deadlines SET client_override = $2::date, client_override_by = $3, client_override_at = $4, updated_at = $5, client_override_reason = $6 WHERE set_id = $1`
 		}
-		if _, err := s.c.DB.ExecContext(ctx, q, d.SetID, due, by, at, s.now()); err != nil {
+		if _, err := s.c.DB.ExecContext(ctx, q, d.SetID, due, by, at, s.now(), reason); err != nil {
 			return err
 		}
 		d, err = s.recomputeDeadlines(ctx, v.Token, d.SetID)

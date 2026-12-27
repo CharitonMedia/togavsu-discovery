@@ -13,6 +13,6 @@ func (s *Server) matterbarRoutes() []route {
 		{Method: "GET", Path: "/api/matters/{matter_id}/start-files", Op: "listStartFiles", Summary: "Documents a set can start from: discovery-tagged first, then newest, with sets each already started", h: s.listStartFiles},
 		{Method: "GET", Path: "/api/sets/{id}/deadlines", Op: "getSetDeadlines", Summary: "A set's received and served dates, the date the deadlines count from, and the firm and client deadlines", h: s.getSetDeadlines},
 		{Method: "POST", Path: "/api/sets/{id}/deadlines/basis", Op: "pickDeadlineBasis", In: pickBasisInput{}, Require: []string{"basis"}, Summary: "Pick the date the deadlines count from (received or served)", h: s.pickDeadlineBasis},
-		{Method: "POST", Path: "/api/sets/{id}/deadlines/override", Op: "overrideSetDeadline", In: overrideInput{}, Require: []string{"which"}, Summary: "Change the firm or client deadline (which, due_on); an empty due_on puts the calculated date back", h: s.overrideSetDeadline},
+		{Method: "POST", Path: "/api/sets/{id}/deadlines/override", Op: "overrideSetDeadline", In: overrideInput{}, Require: []string{"which"}, Summary: "Change the firm or client deadline (which, due_on); an empty due_on puts the calculated date back. A late date (client past firm, or firm before the client deadline) also needs acknowledge and a recorded reason", h: s.overrideSetDeadline},
 	}
 }

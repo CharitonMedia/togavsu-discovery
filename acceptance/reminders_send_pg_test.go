@@ -151,7 +151,9 @@ func (k *kit) reminderState(matter, setID string) reminderStateJSON {
 	return st
 }
 
-// clientDueIn moves a set's client due date to days after the firm's today.
+// clientDueIn moves a set's client due date to days after the firm's today. The date
+// is often past the firm deadline (the reminders run before the client's date), so the
+// change acknowledges the late override and records a reason (C02).
 func (k *kit) clientDueIn(matter, setID string, days int) string {
 	k.t.Helper()
 	today, err := time.Parse(time.DateOnly, k.reminderState(matter, setID).Today)
@@ -159,7 +161,8 @@ func (k *kit) clientDueIn(matter, setID string, days int) string {
 		k.t.Fatal(err)
 	}
 	due := iso(today.AddDate(0, 0, days))
-	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/deadlines/override", matter, map[string]any{"which": "client", "due_on": due}), http.StatusOK)
+	k.want(k.do(coretest.Staff, "POST", "/api/sets/"+setID+"/deadlines/override", matter, map[string]any{
+		"which": "client", "due_on": due, "acknowledge": true, "reason": "Reminder testing moves the client date."}), http.StatusOK)
 	return due
 }
 

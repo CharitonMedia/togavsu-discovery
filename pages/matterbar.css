@@ -57,7 +57,11 @@
 /* The deadlines page. */
 .matterbar-side-due { margin-bottom: var(--space-2); }
 .matterbar-side-note { color: var(--ink-2); }
+.matterbar-side-dates { color: var(--ink-2); }
 .matterbar-override .field input { max-width: 14rem; }
+.matterbar-late { margin-top: var(--space-3); padding: var(--space-3); border: 1px solid var(--rule); }
+.matterbar-late-help { margin: 0 0 var(--space-2); color: var(--st-attention-ink); font-weight: 600; }
+.matterbar-late .choice { margin-top: var(--space-2); }
 
 @media (max-width: 599px) {
   .matterbar-menu { margin-left: 0; }
