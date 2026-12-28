@@ -198,6 +198,9 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 			"responses":   map[string]any{"200": map[string]string{"description": "OK"}},
 			"security":    []map[string][]string{{"contextToken": {}}},
 		}
+		if rt.Op == "attachRequestFile" {
+			op["responses"] = map[string]any{"201": map[string]string{"description": "Created"}}
+		}
 		if rt.Upload || hasBody(rt.Method) {
 			op["requestBody"] = requestBody(rt)
 		}

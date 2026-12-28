@@ -162,3 +162,12 @@ func TestPageFormsPostToAPI(t *testing.T) {
 		t.Fatal("found no post forms")
 	}
 }
+
+func TestCreatedResponseContract(t *testing.T) {
+	paths := openapiDoc(t, &Server{})
+	for _, p := range []string{"/api/sets/{id}/questions/{qid}/attached-files"} {
+		if r, ok := paths[p]["post"]["responses"].(map[string]any); !ok || r["201"] == nil || r["200"] != nil {
+			t.Fatalf("%s: %v", p, r)
+		}
+	}
+}
