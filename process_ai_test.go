@@ -370,3 +370,22 @@ func TestNoFalseAnalysis(t *testing.T) {
 		t.Fatalf("%s %v", status, err)
 	}
 }
+
+func TestNumberedAnswerPairsAndKinds(t *testing.T) {
+	items := answerItems("1. Identify all witnesses.\nRESPONSE 1: Avery Sample.\n2. State the date.\nRESPONSE 2: October 1.")
+	if len(items) != 2 {
+		t.Fatal(items)
+	}
+	for i, want := range [][2]string{{"Identify all witnesses.", "Avery Sample."}, {"State the date.", "October 1."}} {
+		q, a := splitAnswer(items[i].ExactText)
+		if q != want[0] || a != want[1] {
+			t.Fatal(q, a)
+		}
+	}
+	for heading, kind := range map[string]string{"INTERROGATORIES": "interrogatory", "REQUESTS FOR PRODUCTION": "request_for_production", "REQUESTS FOR ADMISSION": "request_for_admission"} {
+		items := answerItems("RESPONSES TO " + heading + "\nResponse 1\nAvery Sample.")
+		if len(items) != 1 || items[0].ItemType != kind {
+			t.Fatal(items)
+		}
+	}
+}

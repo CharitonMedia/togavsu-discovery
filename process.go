@@ -519,10 +519,15 @@ DELETE FROM questions q WHERE q.id = $1
 var responseHeading = regexp.MustCompile(`(?im)^[ \t]*(?:RESPONSE|ANSWER)[ \t]+(?:NO\.[ \t]*)?([0-9]+[a-z]?)[ \t]*(?:[:.\-][ \t]*(.*))?\r?$`)
 
 func answerItems(md string) []ParsedItem {
-	if labelled, _ := splitLabelled(md); len(labelled) == 0 && responseHeading.MatchString(md) {
-		md = responseHeading.ReplaceAllString(md, "REQUEST $1: RESPONSE: $2")
-	}
 	items := splitQuestions(md)
+	if len(items) == 0 && responseHeading.MatchString(md) {
+		typ := bareItemType(md)
+		items, _ = splitLabelled(responseHeading.ReplaceAllString(md, "REQUEST $1: RESPONSE: $2"))
+		for i := range items {
+			items[i].ItemType = typ
+		}
+		return items
+	}
 	for i, it := range items {
 		items[i].ExactText = responseHeading.ReplaceAllStringFunc(it.ExactText, func(line string) string {
 			m := responseHeading.FindStringSubmatch(line)
