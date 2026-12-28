@@ -232,6 +232,9 @@ func (s *Server) retryPass(w http.ResponseWriter, r *http.Request, v viewer) {
 	var runErr error
 	lockErr := s.withSetProcLock(r.Context(), id, func(ctx context.Context) error {
 		runErr = s.runOnePass(ctx, v.Token, id, pass)
+		if slices.Contains(answerPasses, pass) {
+			return s.refreshAnalysisStatus(ctx, id)
+		}
 		return nil
 	})
 	if lockErr != nil {

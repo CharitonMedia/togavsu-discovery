@@ -123,7 +123,7 @@ func setTone(status string, overdue bool) (key, word string) {
 	case "analyzed":
 		return stDone, "Answers checked"
 	case "failed":
-		return stAttention, "Could not read the document"
+		return stAttention, "Processing incomplete: review the document and analysis passes"
 	case "source_trashed":
 		return stAttention, "Source document trashed"
 	}

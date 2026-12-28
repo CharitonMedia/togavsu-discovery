@@ -14,7 +14,7 @@ var (
 	insHeading   = regexp.MustCompile(`(?im)(?:^|\n)(?:#{1,3}\s*)?(?:INSTRUCTIONS?|PRELIMINARY INSTRUCTIONS?|GENERAL INSTRUCTIONS?)[:\s]*\n`)
 	nextAfterDef = regexp.MustCompile(`(?im)\n(?:#{1,3}\s*)?(?:[IVX]+\.\s+)?(?:INSTRUCTIONS?|INTERROGATOR|REQUEST)`)
 	nextAfterIns = regexp.MustCompile(`(?im)\n(?:#{1,3}\s*)?(?:[IVX]+\.\s+)?(?:INTERROGATOR|REQUEST|DEFINITIONS?)`)
-	itemRe       = regexp.MustCompile(`(?im)^(?:INTERROGATORY|REQUEST\s+FOR\s+PRODUCTION|REQUEST\s+FOR\s+ADMISSION|REQUEST)\s+(?:NO\.\s*)?([0-9]+[a-z]?)\s*[:.\-]\s*(.*)$`)
+	itemRe       = regexp.MustCompile(`(?im)^(?:INTERROGATORY|REQUEST\s+FOR\s+PRODUCTION|REQUEST\s+FOR\s+ADMISSION|REQUEST)\s+(?:NO\.\s*)?([0-9]+[a-z]?)(?:\s*[:.\-]\s*(.*)|\s*)$`)
 	rogWord      = regexp.MustCompile(`(?i)INTERROGATORY`)
 	rfpWord      = regexp.MustCompile(`(?i)REQUEST\s+FOR\s+PRODUCTION|REQUESTS?\s+FOR\s+PRODUCTION`)
 	rfaWord      = regexp.MustCompile(`(?i)REQUEST\s+FOR\s+ADMISSION|REQUESTS?\s+FOR\s+ADMISSION`)
@@ -278,12 +278,16 @@ func splitLabelled(text string) ([]ParsedItem, map[int]bool) {
 			return
 		}
 		cur.ExactText = strings.TrimSpace(cur.ExactText)
+		if cur.ExactText == "" {
+			cur = nil
+			return
+		}
 		cur.SubParts = findSubParts(cur.ExactText)
 		items = append(items, *cur)
 		cur = nil
 	}
 	for i, line := range lines {
-		if m := itemRe.FindStringSubmatch(line); m != nil {
+		if m := itemRe.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
 			takenLines[i] = true
 			flush()
 			head := m[0]

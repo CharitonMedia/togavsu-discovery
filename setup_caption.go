@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -268,10 +269,10 @@ func (s *Server) getCaptionSettings(w http.ResponseWriter, r *http.Request, v vi
 
 // captionInputBody is the body saveCaptionSettings reads.
 type captionInputBody struct {
-	Layout     string `json:"layout"`
-	Heading    string `json:"heading"`
-	CaseLabel  string `json:"case_label"`
-	UpperNames string `json:"upper_names"`
+	Layout     string        `json:"layout"`
+	Heading    string        `json:"heading"`
+	CaseLabel  string        `json:"case_label"`
+	UpperNames captionSwitch `json:"upper_names"`
 }
 
 func (s *Server) saveCaptionSettings(w http.ResponseWriter, r *http.Request, v viewer) {
@@ -318,4 +319,21 @@ func (s *Server) previewCaption(w http.ResponseWriter, r *http.Request, v viewer
 	c := buildCaption(cs, s.captionInputFor(ctx, v.Token, m, ""))
 	writeJSON(w, http.StatusOK, map[string]any{"layout": c.Layout, "heading": c.Heading, "top": c.Top, "top_role": c.TopRole,
 		"bottom": c.Bottom, "bottom_role": c.BottomRole, "case_line": c.CaseLine, "text": c.Text()})
+}
+
+// captionSwitch accepts the JSON boolean returned by GET and legacy form values.
+type captionSwitch string
+
+func (v *captionSwitch) UnmarshalJSON(raw []byte) error {
+	switch string(raw) {
+	case "true", "false":
+		*v = captionSwitch(raw)
+		return nil
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return err
+	}
+	*v = captionSwitch(text)
+	return nil
 }

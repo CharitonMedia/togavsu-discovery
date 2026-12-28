@@ -32,6 +32,9 @@ func bodySchema(in any, required []string) map[string]any {
 }
 
 func schemaOf(t reflect.Type, depth int) map[string]any {
+	if t == reflect.TypeOf(captionSwitch("")) {
+		return map[string]any{"oneOf": []any{map[string]any{"type": "boolean"}, map[string]any{"type": "string"}}}
+	}
 	if t == rawMessageType {
 		return map[string]any{}
 	}
