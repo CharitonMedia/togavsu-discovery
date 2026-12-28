@@ -514,8 +514,42 @@ DELETE FROM questions q WHERE q.id = $1
 	return nil
 }
 
-func (s *Server) processAnswersReceived(ctx context.Context, tok, setID, matterID, md string) error {
+// Standalone numbered responses carry no restated question. Preserve that
+// distinction and never treat the answer itself as a question.
+var responseHeading = regexp.MustCompile(`(?im)^[ \t]*(?:RESPONSE|ANSWER)[ \t]+(?:NO\.[ \t]*)?([0-9]+[a-z]?)[ \t]*(?:[:.\-][ \t]*(.*))?\r?$`)
+
+func answerItems(md string) []ParsedItem {
 	items := splitQuestions(md)
+	if len(items) == 0 && responseHeading.MatchString(md) {
+		typ := bareItemType(md)
+		items, _ = splitLabelled(responseHeading.ReplaceAllString(md, "REQUEST $1: RESPONSE: $2"))
+		for i := range items {
+			items[i].ItemType = typ
+		}
+		return items
+	}
+	for i, it := range items {
+		items[i].ExactText = responseHeading.ReplaceAllStringFunc(it.ExactText, func(line string) string {
+			m := responseHeading.FindStringSubmatch(line)
+			if m[one] == it.Number {
+				return "RESPONSE: " + m[one+one]
+			}
+			return line
+		})
+	}
+	return items
+}
+
+func (s *Server) processAnswersReceived(ctx context.Context, tok, setID, matterID, md string) error {
+	items := answerItems(md)
+	if len(items) == 0 {
+		for _, pass := range answerPasses {
+			if err := s.savePass(ctx, setID, pass, "failed", map[string]any{}, "No numbered items found. Review the source and reprocess before relying on this analysis."); err != nil {
+				return err
+			}
+		}
+		return s.refreshAnalysisStatus(ctx, setID)
+	}
 	now := s.now()
 	for i, it := range items {
 		// Split by rule: each question with its answer (SPEC 8.2). The answer is kept in
@@ -551,7 +585,14 @@ VALUES ($1,$2,$3,$4,$5,$6,$6,$7,'{}',$8,'parser',$9,$9)`,
 			s.logf("discovery: pass %s on %s: %v", pass, setID, err)
 		}
 	}
-	_, err := s.c.DB.ExecContext(ctx, `UPDATE sets SET status = 'analyzed', updated_at = $2 WHERE id = $1`, setID, s.now())
+	return s.refreshAnalysisStatus(ctx, setID)
+}
+
+func (s *Server) refreshAnalysisStatus(ctx context.Context, setID string) error {
+	_, err := s.c.DB.ExecContext(ctx, `UPDATE sets SET status = CASE WHEN
+(SELECT count(*) FROM analyses WHERE set_id=$1 AND pass IN ('inventory','people','sufficiency','consistency','candor','admissions') AND status='done')=$3
+AND EXISTS (SELECT 1 FROM questions WHERE set_id=$1)
+THEN 'analyzed' ELSE 'failed' END,updated_at=$2 WHERE id=$1 AND direction='answers_received' AND status <> 'source_trashed'`, setID, s.now(), len(answerPasses))
 	return err
 }
 
@@ -636,6 +677,9 @@ func (s *Server) computePass(ctx context.Context, tok, setID, matterID, pass, md
 	items, err := s.splitItems(ctx, setID)
 	if err != nil {
 		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("no numbered items found. Review the source and reprocess")
 	}
 	var defs, ins string
 	_ = s.c.DB.QueryRowContext(ctx, `SELECT definitions, instructions FROM set_texts WHERE set_id = $1`, setID).Scan(&defs, &ins)

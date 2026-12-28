@@ -173,6 +173,15 @@ func TestSetupMatterTemplateAndCaption(t *testing.T) {
 	if done(k.setupLines(coretest.Admin)["caption"]) {
 		t.Fatal("caption Done before a layout is saved")
 	}
+	for _, upper := range []bool{false, true} {
+		k.want(k.do(coretest.Admin, "POST", "/api/setup/caption", "", map[string]any{"layout": "box", "upper_names": upper}), http.StatusOK)
+		resp := k.want(k.do(coretest.Admin, "GET", "/api/setup/caption", "", nil), http.StatusOK)
+		var got map[string]any
+		k.decode(resp, &got)
+		if got["caption"].(map[string]any)["upper_names"] != upper {
+			t.Fatalf("upper_names %v: %v", upper, got)
+		}
+	}
 	k.want(k.do(coretest.Admin, "POST", "/api/setup/caption", "", map[string]any{"layout": "centered", "heading": "IN THE {{court}} OF {{county}} COUNTY", "case_label": "Cause No.", "upper_names": "false"}), http.StatusOK)
 	r = k.want(k.do(coretest.Staff, "GET", "/api/matters/"+w.Matter+"/caption", "", nil), http.StatusOK)
 	k.decode(r, &out)

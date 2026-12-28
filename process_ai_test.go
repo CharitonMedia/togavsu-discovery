@@ -315,6 +315,10 @@ func TestAnswersReceivedSplitAndPasses(t *testing.T) {
 			t.Fatalf("%s: %s", pass, status[pass])
 		}
 	}
+	var overall string
+	if err := db.QueryRow("SELECT status FROM sets WHERE id=$1", setID).Scan(&overall); err != nil || overall != "failed" {
+		t.Fatalf("incomplete analysis %s %v", overall, err)
+	}
 	if status["consistency"] != "failed" {
 		t.Fatalf("consistency %s; want failed", status["consistency"])
 	}
@@ -329,5 +333,59 @@ func TestAnswersReceivedSplitAndPasses(t *testing.T) {
 	_ = db.QueryRow(`SELECT COUNT(*) FROM people_found WHERE set_id = $1 AND kind = 'organization'`, setID).Scan(&orgs)
 	if orgs != 1 {
 		t.Fatalf("organizations: %d", orgs)
+	}
+}
+
+func TestStandaloneDiscoveryHeadings(t *testing.T) {
+	items := splitQuestions("Request 1\n\nIdentify all witnesses.\nRequest 2\nProduce all exhibits.")
+	if len(items) != 2 || items[0].ExactText != "Identify all witnesses." || items[1].Number != "2" {
+		t.Fatal(items)
+	}
+	if len(splitQuestions("Request 1 is disputed.")) != 0 || len(splitQuestions("Request 1")) != 0 {
+		t.Fatal("unrelated sentence or empty heading")
+	}
+	for _, input := range []string{"Response 1\n\nAvery Sample.", "Request 1\nName?\nResponse 1\nAvery Sample."} {
+		items := answerItems(input)
+		if len(items) != 1 {
+			t.Fatal(items)
+		}
+		_, answer := splitAnswer(items[0].ExactText)
+		if answer != "Avery Sample." {
+			t.Fatalf("%s: %v", input, items)
+		}
+	}
+}
+func TestNoFalseAnalysis(t *testing.T) {
+	db := openProcessDB(t)
+	s := processTestServer(db)
+	id := seedProcessSet(t, db, s, "processing", false, "No numbered responses")
+	if _, err := db.Exec("UPDATE sets SET direction='answers_received' WHERE id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.runProcessing(context.Background(), "", id); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := db.QueryRow("SELECT status FROM sets WHERE id=$1", id).Scan(&status); err != nil || status != "failed" {
+		t.Fatalf("%s %v", status, err)
+	}
+}
+
+func TestNumberedAnswerPairsAndKinds(t *testing.T) {
+	items := answerItems("1. Identify all witnesses.\nRESPONSE 1: Avery Sample.\n2. State the date.\nRESPONSE 2: October 1.")
+	if len(items) != 2 {
+		t.Fatal(items)
+	}
+	for i, want := range [][2]string{{"Identify all witnesses.", "Avery Sample."}, {"State the date.", "October 1."}} {
+		q, a := splitAnswer(items[i].ExactText)
+		if q != want[0] || a != want[1] {
+			t.Fatal(q, a)
+		}
+	}
+	for heading, kind := range map[string]string{"INTERROGATORIES": "interrogatory", "REQUESTS FOR PRODUCTION": "request_for_production", "REQUESTS FOR ADMISSION": "request_for_admission"} {
+		items := answerItems("RESPONSES TO " + heading + "\nResponse 1\nAvery Sample.")
+		if len(items) != 1 || items[0].ItemType != kind {
+			t.Fatal(items)
+		}
 	}
 }
