@@ -28,7 +28,7 @@ import (
 const ID = "discovery"
 
 // Version is the module version from the manifest.
-const Version = "1.0.6"
+const Version = "1.0.7"
 
 // Prefix is where the core serves the module's pages and, for browsers, its
 // endpoints (PRD 9.4). The OpenAPI document (routes.go openapi) lists
