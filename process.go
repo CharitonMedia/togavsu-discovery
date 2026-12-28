@@ -526,8 +526,8 @@ func answerItems(md string) []ParsedItem {
 	for i, it := range items {
 		items[i].ExactText = responseHeading.ReplaceAllStringFunc(it.ExactText, func(line string) string {
 			m := responseHeading.FindStringSubmatch(line)
-			if m[1] == it.Number {
-				return "RESPONSE: " + m[2]
+			if m[one] == it.Number {
+				return "RESPONSE: " + m[one+one]
 			}
 			return line
 		})
