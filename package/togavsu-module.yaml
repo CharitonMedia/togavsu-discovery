@@ -229,36 +229,172 @@ help:
   pages:
     - id: overview
       title: Discovery
-      keywords: [discovery, interrogatories, production, admission, exhibit]
+      keywords: [discovery, interrogatories, rogs, RFP, RFA, production, admission, exhibit, written discovery, requests for production, requests for admission, discovery responses, served discovery, answer discovery, discovery set]
       covers: [/modules/discovery/tabs/matter, /modules/discovery/tabs/home]
       body: |
-        Handle written discovery on a matter: requests served on the firm's client, the client's answers, firm review, objections, privilege, the served response, and answers received from the other side.
+        Discovery handles written discovery on a matter: the requests the other side served on your client, the client's answers, your review, objections and privilege, the served response, and the answers you get back from the other side. Each document you start from becomes a set. Admins, attorneys, and staff can use it. Accountants can't.
 
-        **Where it is:** on a matter, the **Discovery** tab; on Home, **Discovery** (open sets by deadline). Start from a PDF, DOC or DOCX already on the matter with **Start discovery from file**.
+        ### Where to find Discovery
 
-        Each person can arrange the Discovery screens: Home, the matter tab, the start page, a set, a set's deadlines, firm review, and Setup. Click **Customize** to move panels up or down, move them to the other column, or hide them, and **Save as** to keep a setup under a name. Your arrangement changes only your screen, never what you can see.
+        - **Discovery** in the sidebar, under Litigation, lists every open set on the matters you can see, soonest deadline first.
+        - On a matter, the **Discovery** tab lists every set on that matter.
+        - The Discovery line on a matter shows open sets, the next deadline, and the **ROGs / RFP** menu.
+        - The home screen can show the **Discovery due** widget.
 
-        Every screen action is also a JSON endpoint under `/m/discovery/api/`, described at `/m/discovery/api/openapi.json`, for agents with a context token.
+        Discovery's own menu has **Sets**, **Questions from clients**, **Productions**, **Exhibits**, **Privilege log**, and **Setup**. Clients answer on the **Discovery questions** tab of the client portal.
+
+        ### Answer discovery served on your client, start to finish
+
+        1. Upload the served PDF or Word file to the matter's documents.
+        2. On the matter, open **ROGs / RFP**, pick the type, pick the document, and press **Start the set**.
+        3. Open the set. Check the requests and the deadline.
+        4. On the **Client** tab, press **Send to client**. Tell the client too, because sharing sends no email.
+        5. The client answers in the portal and sends the answers.
+        6. Press **Review answers**. Add objections and firm answers, then **Mark firm review done** and **Mark attorney approved**.
+        7. Press **Make the response**, edit it, and press **Make final PDF**.
+        8. Serve the PDF on the other side yourself, then press **Mark served**.
+
+        ### What the set status means
+
+        A set shows one of these on the Discovery screens. It moves along as each step is done.
+
+        - **Reading the document**: Discovery is splitting it into requests. Reload in a minute.
+        - **Ready to send**: nothing has gone to the client yet.
+        - **With the client**, then **Client answering**: it's shared, and the client is working on it.
+        - **Client finished: review**: the answers are locked and wait for you.
+        - **Firm reviewed: attorney review**: it needs approval.
+        - **Approved: ready to serve**: make the response and serve it.
+        - **Served**: finished. New answers become supplements.
+        - **Answers checked**: every pass on the other side's answers ran.
+        - **Source document trashed**: the document it came from is in the trash.
+        - **Overdue**: the firm deadline has passed and it isn't served.
+
+        A served set leaves the open list on the Discovery home. Find it on the matter's **Discovery** tab.
+
+        ### Arrange the Discovery screens
+
+        On the Discovery home, the matter tab, the start page, a set, its deadlines, firm review, and the objection library, click **Customize** to move panels, move them to the other column, or hide them, then **Done**. **Save as** keeps a setup under a name. Your arrangement changes only your screen. If something is missing from a screen, look under Hidden panels.
     - id: client-answers
       title: Client answers and review
-      keywords: [client, submit, review, objection, privilege]
+      keywords: [client, submit, review, objection, privilege, firm answer, approve, staff notes, come back, object to a request, review answers, no objections, unlock answers, client changed answer]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Share a processed set with the client. The client answers per question with uploads, saves on blur and navigation, and submits to lock. Staff review with notes, objections, privilege claims and a versioned firm answer, then mark Firm review done and Attorney approved. Attorneys, staff and admins can each approve a set.
+        After the client sends the answers, someone at the firm reviews each request, adds objections and firm answers, and approves the set. Open the set and press **Review answers**.
+
+        ### How a client answers discovery questions
+
+        In the client portal, the client opens **Discovery questions** and the set. Each question shows a plain version and the full text as served. The client can:
+
+        - Type an answer. It saves as they go.
+        - Tick **This does not apply to me** and say why.
+        - Send photos or files for that question with **Take a photo** or **Choose files**, up to 100 MB each by default.
+        - Press **Ask your attorney** with a question about it.
+        - Press **Send my answers** at the end, which locks the answers and gives a receipt to print.
+
+        A request you objected to tells the client your office will handle it, and they can't answer it.
+
+        ### Review the client's answers
+
+        1. Open the set and press **Review answers**.
+        2. Read the request, the client's answer, the files, and any **Answer check** note.
+        3. Type **Staff notes** for the firm only. They never go in the response.
+        4. Add an objection, a privilege claim, or a **Firm answer** if the request needs one.
+        5. Press **Next**. The keys j and k move between requests.
+        6. When every request is done, press **Mark firm review done**.
+        7. Then press **Mark attorney approved**.
+
+        Notes and objections save when you leave the box. Press **Mark to come back to this** to flag a request for later.
+
+        ### Write a firm answer instead of the client's
+
+        On the review page, type in **Firm answer** and press **Save firm answer**. The response uses the firm answer over the client's. **Start from the client's answer** copies the client's words in so you can edit them. Each save keeps a version, and **Firm answer versions** shows what changed. The client's own answer is never changed. **Answer history** shows each version the client saved.
+
+        ### Object to a request
+
+        On the review page, find **Objection**. Choose one under **Objection library** and press **Add to the objection**, or type your own in **Objection text**, then press **Save objection**. The response puts the objection before the answer. Clear the box to remove it.
+
+        If the firm agreed to answer without objections, open the set's **Requests** tab and press **Turn on No objections needed**. Review then hides the objection picker, and the response leaves objections out. An admin adds wording to the library in **Setup**.
+
+        ### Claim privilege on a request
+
+        On the review page, under **Privilege claims**, type **What is withheld** and a **Basis**, such as attorney-client, then press **Add privilege claim**. The claim goes on the matter's privilege log. Describe the item without giving away what it says. **Remove** takes the claim off.
+
+        To mark a whole file privileged, use the set's produced list instead.
+
+        ### Who can approve a discovery set
+
+        Attorneys, staff, and admins can each press **Mark firm review done** and **Mark attorney approved**. Discovery doesn't limit the approval to attorneys, so agree in your office who does it.
+
+        Approval comes after firm review: "attorney approval requires firm review done" means that step was skipped. "firm review requires a submitted set" means the client hasn't pressed **Send my answers** yet.
+
+        ### If the client needs to change an answer after sending
+
+        Answers lock when the client sends them, and nobody can unlock them. Have the client tell you the change, and put it in the **Firm answer** for that request. Before the set is served, that's all you need.
+
+        After the set is served, the client can add something new under the question in the portal, and it comes in as a supplement. You can then press **Make supplemental answers** on the set's Response page.
     - id: answers-received
       title: Answers received
-      keywords: [opposing, compel, candor, admissions]
+      keywords: [opposing, compel, candor, admissions, deficient answers, golden rule letter, motion to compel, other side's answers, deficiency letter, witnesses, opposing party responses, deficiency list, incomplete answers, inconsistencies]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Process answers received one pass at a time (inventory, people, sufficiency, consistency, candor, admissions). Candor stays internal and never appears in the report, motion or Golden Rule letter.
+        Discovery reads the other side's answers to your requests and shows what is missing, objected to, or inconsistent. It can then draft a Golden Rule letter and a motion to compel. AI does the reading, so check every point against the document before you rely on it.
 
-        **Where it is:** open the set, then **Answers received** (`/sets/{id}/received`). Each pass has its tab with its status, the time it finished and **Run** or **Retry**. On **People**, **Add as witness** checks the firm's contacts for the same name before it adds one. The **Deficiency list** tab lists every blank, deficient or objected answer with its reason; filter it by kind, print it, or export it to Word for trial prep. The Golden Rule letter and the motion to compel use the firm's templates; when one isn't loaded, the page says which template to add on the Setup screen. Every file goes to the matter as a draft every firm user can open.
+        ### Check the other side's answers
+
+        1. Upload their answers to the matter's documents.
+        2. On the matter, open **ROGs / RFP** and pick **Answers received**, pick the document, and press **Start the set**.
+        3. Open the set, then **Check the answers**.
+        4. Press **Run every pass**, or open one tab and run only that pass.
+
+        Each pass saves its result as it ends. One that failed can be run again without losing the others. Reload the page to see a running pass finish.
+
+        ### What each pass shows
+
+        - **Inventory**: each answer as answered, objected to, or blank.
+        - **People**: every person and organization named.
+        - **Sufficiency**: whether each answer covers what was asked, and what is missing.
+        - **Consistency**: facts that can't all be true, with both quotes.
+        - **Candor**: answers that read as evasive. This is a guess for the attorney and is marked **Internal**. It never goes in the report, the letter, or the motion.
+        - **Admissions**: facts the other side concedes, with the quote.
+        - **Deficiency list**: every blank, deficient, or objected answer with the reason. Filter it, press **Print the list**, or **Export to Word**.
+
+        ### Draft a Golden Rule letter or motion to compel
+
+        On the answers received page, look under **Outputs**. The letter, the motion, and **File the report to the matter** each make a draft Word file in the matter's documents. Nothing is sent. Open the draft, check every statement, and finish it.
+
+        The letter and the motion use the firm's own templates. If one says to add your template, an admin uploads it in **Setup**, under templates. If the button isn't there yet, run the inventory and sufficiency passes first.
+
+        ### Add a witness from the answers
+
+        On the **People** tab, press **Add as witness** beside a name. Discovery first looks for a contact with the same name and links it, so you don't get a duplicate. Otherwise it makes a new contact with the witness role. If the names match but it's a different person, fix the contact by hand. This needs the module's permission to add contacts, which an admin approves.
     - id: exhibits
       title: Exhibits and productions
-      keywords: [exhibit, Bates, privilege log, producibility]
+      keywords: [exhibit, Bates, privilege log, producibility, exhibit number, exhibit sticker, stamp exhibit, exhibit letter, number exhibits, trial exhibits, log entry, attorney-client]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Mark files unreviewed, discoverable or privileged. Every attorney, staff member and admin can mark, unless the admin lists who may in the producibility setting; everyone else then recommends a mark. Exhibit numbers are numerals for petitioner/plaintiff and letters for respondent/defendant. Production sets Bates-stamp discoverable files and serve the privilege log beside them.
+        Discovery gives each file on a matter one exhibit number and can stamp it on a copy. The privilege log lists what you're holding back and has its own exhibit number.
+
+        ### Give a file an exhibit number and stamp it
+
+        1. In Discovery's menu, open **Exhibits** and pick the matter.
+        2. Pick the **File** and press the **Assign Exhibit** button, which shows the next number.
+        3. Press **Stamp a copy** to make a copy with the exhibit number on every page.
+
+        A petitioner's or plaintiff's exhibits get numbers. A respondent's or defendant's get letters. The stamped copy goes to the matter's documents, and the original never changes. If you see "Set the client's position first", set the client position on the matter.
+
+        ### Change or clear an exhibit number
+
+        You can't pick or edit an exhibit number. **Clear number** takes it off a file, and that number is never used again, so the next file gets a new one. Assign numbers in the order you want them. **Stamp again** makes a fresh copy for a file that already has a number.
+
+        ### Add to the privilege log
+
+        In Discovery's menu, open **Privilege log** and pick the matter. Type a **Description**, a **Basis** such as attorney-client or work product, and the file if there is one, then press **Add to the privilege log**. Describe the item without giving away what it says.
+
+        Entries also come from privilege claims in firm review and from files marked privileged. The whole log is one exhibit. It takes the next exhibit number with its first entry and keeps it. **Export the log** saves it to the matter as a document.
+
+        ### Choose who may mark files
+
+        By default every admin, attorney, and staff member can mark files discoverable or privileged. An admin can limit it on the Discovery card under [Administrative > Modules and marketplace](/admin?tab=modules), by listing user ids in the setting that starts "User ids that may mark producibility". Everyone else can then only recommend a mark. Admins can always mark. "You may recommend a mark, but you may not apply it." means your firm uses that list.
     - id: agents
       title: Agent endpoints
       keywords: [api, openapi, agent]
@@ -268,82 +404,300 @@ help:
         Screen layouts work the same way for the person the context token names. `GET /m/discovery/api/layouts/{page}` reads the arrangement. To change it, post to `/m/discovery/api/layouts/{page}/panels/{panel}/{op}` (op is hide, show, up, down, side, or main), `/setups` (save as), `/setups/{setup_id}/apply`, `/default`, `/rename`, or `/overwrite`, `/reset`, or `/role-layout` (admins only), and send DELETE to `/setups/{setup_id}`. The pages are home, matter, start, set, review, deadlines, and library.
     - id: client-sharing
       title: Sharing a set with the client
-      keywords: [client, share, outstanding]
+      keywords: [client, share, outstanding, send to client, client portal, still open, remind the client, client can't see questions, send questions, homework, discovery questions]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        Open a set and choose the **Client** tab. Select **Send to client** to share the set. **What's still open** lists requests that still need an answer.
+        Sharing puts a set of requests on the **Discovery questions** tab of the client's portal, where the client answers one question at a time. The client needs a portal sign-in first.
+
+        ### Send a discovery set to the client
+
+        1. Open the set and choose the **Client** tab.
+        2. If it says the client has no portal sign-in, give access from the matter's Portal access panel first.
+        3. Press **Send to client**.
+        4. Tell the client it's there, by phone, a portal message, or email. Pressing **Send to client** doesn't notify them. The first automatic notice is the first reminder before the due date.
+
+        To see what the client sees, click **See the client's page**. There is no button to take a set back once it's shared.
+
+        ### See what the client still has to answer
+
+        Open the set's **Client** tab and look at **What's still open**. It lists each request with no answer, no file, and no mark that it doesn't apply. The **Requests** tab shows the answers as the client saves them, and its filters **Not answered**, **Needs attention**, and **Done** narrow the list.
+
+        The client can send the answers with some questions still open, so check this list again after they submit.
+
+        ### Why a set can't go to the client
+
+        - "No requests read": Discovery found no numbered requests in the document. Check that it has numbered requests you can select as text, correct the Markdown copy on the matter or upload a better file, and Discovery reads it again.
+        - "Some requests were missed": numbers are skipped. Compare with the document. If the set is right as it stands, press **Mark requests reviewed**, then send it.
+        - "the set is not ready to share": Discovery is still reading the document, or the client already sent the answers.
+        - "This matter has no client party": add the client to the matter's parties.
+
+        ### Fix requests that were split wrong
+
+        On a set's **Requests** tab, press **Split** under a request that holds two questions, or **Merge with** the next one to join two. Do this before you send the set. Once the client has sent the answers, both are gone.
+
+        If the numbering is off throughout, the document's text is the problem. Correct its Markdown copy in the matter's documents, and Discovery reads the set again.
     - id: info-bar-deadlines
       title: The info bar, starting a set and deadlines
-      keywords: [info bar, ROGs, RFP, deadline, received, certificate of service, mail, override]
+      keywords: [info bar, ROGs, RFP, deadline, received, certificate of service, mail, override, start discovery, due date, response due, 30 days, change deadline, served date, extension, new set]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        The **Discovery** line across the top of a matter shows each open set with its progress, the next deadline (red with the word Overdue once it passes) and anything waiting on review. Its **ROGs / RFP** menu starts a set: pick the type, then the served document. Documents Doc Tender filed as discovery come first. A document starts one set of requests and one set of answers at most.
+        You start a set from a document already on the matter. Discovery reads it, splits it into requests, and works out the firm's deadline and an earlier one for the client. Both go on the matter's deadlines.
 
-        Deadlines count from the day the served document was uploaded. When the certificate of service gives a different date, the set asks you to pick one and shows the deadline each gives. The firm deadline adds the response days setting, plus the mail days when it was served by mail. The client's deadline comes the client lead days earlier. Either date can be changed on the set's **Deadlines** page; the calculated date stays beside it. The page shows both dates before a change is saved. A late change (a client deadline past the firm deadline, or a firm deadline before a client deadline the set already carries) asks you to acknowledge it and record a reason; the reason stays beside who changed the date and when. `POST /m/discovery/api/sets/{id}/deadlines/override` takes the same fields (`which`, `due_on`, and `acknowledge` plus `reason` for a late date); an empty `due_on` puts the calculated date back.
+        ### Start a set from served requests
+
+        1. Upload the PDF, DOC, or DOCX to the matter's documents and let Doc Tender read it.
+        2. On the matter's Discovery line or **Discovery** tab, open **ROGs / RFP** and pick the type.
+        3. Under **Which document was served?**, pick the document. The ones Doc Tender filed as discovery come first.
+        4. Check **What is it?** and press **Start the set**.
+
+        You can also open a file and choose **ROGs / RFP** there, or use **Start discovery from file** on the matter. For the other side's responses to your requests, pick **Answers received**. A document starts one set of requests and one set of answers at most. Starting it again opens the set it already started.
+
+        ### If a set won't start or stays empty
+
+        - "this file has no Markdown rendition from Doc Tender yet": Doc Tender hasn't read the file. Wait a few minutes and try again. A scan with no text needs text recognition first.
+        - "No requests read yet": Discovery is still reading. Reload in a minute.
+        - The document isn't in the list: it must be a PDF, DOC, or DOCX on this matter, not in the trash.
+        - The set says its document is in the trash: restore the file in the matter's documents.
+
+        There is no button to delete a set you started yourself. A set that Doc Tender started can be deleted until it goes to the client.
+
+        ### How discovery deadlines are counted
+
+        Deadlines count from the day the served document was uploaded. If the certificate of service gives another date, the set asks you to pick one, and until you do, the certificate date counts.
+
+        The firm deadline is that date plus 30 days, and 3 more when it was served by mail. The client's deadline is 5 days before the firm's. An admin can change all three numbers on the Discovery card under [Administrative > Modules and marketplace](/admin?tab=modules): **Days to respond after service**, **Extra days to respond when the requests were served by mail**, and **Days before the firm deadline that the client's answers are due**. Always check the date against your court's rules.
+
+        ### Pick which service date to count from
+
+        When a set says "Pick the date the deadlines count from", click **Pick the date**, or open **Deadlines** on the set. Under **Counted from**, each date shows the firm and client deadlines it gives. Choose one and press **Count from this date**.
+
+        ### Change a discovery deadline or enter an extension
+
+        1. Open the set and click **Deadlines**.
+        2. Under the firm or the client deadline, enter the **New date**. The page shows both dates before you save.
+        3. If the change puts the client's date after the firm's, tick the box and type a reason.
+        4. Press **Change the date**.
+
+        The page keeps who changed it, when, and the calculated date. **Use the calculated date** puts it back. Moving the firm deadline doesn't ask the other side for anything, so get the extension in writing first.
     - id: client-questions
       title: Questions from clients
-      keywords: [client, question, ask, reply, portal]
+      keywords: [client, question, ask, reply, portal, ask your attorney, client asks, answer a client, print questions, inbox, mark done]
       covers: [/modules/discovery/tabs/matter, /modules/discovery/tabs/home]
       body: |
-        A client answering in the client portal can press **Ask your attorney** on any request. The question goes to **Questions from clients** in the Discovery navigation, grouped by matter and set, and the set's notify list hears about it. **Send reply** puts the reply under the request on the client's page; **Mark done** takes the question off the open list. **Print this list** prints the questions and replies.
+        A client answering discovery in the portal can press **Ask your attorney** on any request. The question goes to **Questions from clients** in Discovery's menu, grouped by matter and set.
+
+        ### Answer a client's discovery question
+
+        1. Open **Discovery** in the sidebar and choose **Questions from clients**.
+        2. Read the request and the question under it.
+        3. Type under **Reply to the client** and press **Send reply**. The client sees the reply under that request in the portal.
+        4. Press **Mark done** to take it off the open list.
+
+        Sending a reply doesn't email the client. You can change a reply later: edit it and press **Send reply** again. **Print this list** prints the questions and replies.
+
+        ### Who is told about client questions and finished answers
+
+        When a client asks a question or sends the answers, the people on the firm's notice list get a notification. If the list is empty, the matter's team does: the responsible attorney and the assigned staff.
+
+        An admin sets the list on the Discovery card under [Administrative > Modules and marketplace](/admin?tab=modules), in **User ids to notify on client submit (comma-separated)**. It takes user ids, not names.
     - id: productions
       title: Producing files
-      keywords: [produced, production, Bates, redact, exhibit, privilege log]
+      keywords: [produced, production, Bates, redact, exhibit, privilege log, produce documents, bates number, bates stamp, redaction, document production, serve production, discoverable, producible, redacted copy]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        **Produced list:** every file sent for each request, the client's uploads and files the firm attached, with its mark, exhibit number and the production it went out in. Select several files and mark them in one step, or recommend a mark when you may not apply it.
+        A production is a group of files stamped with Bates numbers to give the other side. You mark files discoverable, make the production, and mark it served with the privilege log beside it. **Productions**, **Exhibits**, and **Privilege log** are in Discovery's menu and work on one matter at a time.
 
-        **Productions:** pick discoverable files, check the Bates prefix and the next number, and create the production. Serve it with the privilege log beside it.
+        ### Mark files discoverable or privileged
 
-        **Redact:** press **Mark Needs redaction** on a file that must not go out as it is. Redact it in the PDF module and save the result as a new file on the same matter. Then press **Choose redacted copy** beside the original and pick that file. Productions and exhibit stamps use the copy, and the original never changes. While a marked file has no redacted copy, a production or exhibit stamp that includes it is refused and the file is named. Each file shows what will go out: the redacted copy, the original, or that it still needs redaction.
+        1. Open the set's produced list. It's linked from **Productions**, under "Produced lists by set".
+        2. Each request shows its files: the client's uploads and files the firm attached.
+        3. Press **Mark discoverable** or **Mark privileged** on a file, or tick several and use **Mark selected files**.
 
-        A production made from the original before the file was marked can't be served while the mark is on. The production names the file. Choose its redacted copy and make a new production.
+        To add a file from the matter, pick it under a request and press **Attach file**. **Take off this request** removes one the firm attached. Only discoverable files can be produced. If the firm limits who marks files, you see **Recommend discoverable** instead, and someone who may mark presses **Accept**.
 
-        Discovery doesn't check that the file you choose was properly redacted. Whoever chooses it is responsible for opening it and looking.
+        ### Make a Bates-stamped production
 
-        **Exhibits** and the **Privilege log** have their screens in the left navigation. Stamping an exhibit makes a new copy; the original file is never changed.
+        1. In Discovery's menu, open **Productions** and pick the matter.
+        2. Tick the **Files to produce**. They're numbered in the order shown.
+        3. Check **Bates prefix** and **First Bates number**. The next free number is filled in.
+        4. Type a **Production name** if you like and press **Make the production**.
 
-        **Productions**, **Exhibits** and the **Privilege log** also sit in Discovery's global navigation, which links them without a matter. Opened from there, each screen works out the matter itself: the one matter you can see opens at once, several offer a picker, and the query and the context carry over, so the screen comes back as you asked for it. With no matter open to you, the screen says so instead of answering not found. A production needs at least one file: `POST /m/discovery/api/matters/{matter_id}/productions` with an empty `file_ids` is refused with the reason, as `POST /m/discovery/api/matters/{matter_id}/exhibits` is when the matter's client position is not set.
+        Each file is stamped on a new copy in the matter's documents. The originals never change. An admin sets the starting prefix with **Default Bates stamp prefix**, PROD unless changed.
+
+        ### Serve a production
+
+        On **Productions**, find the production and press **Serve with the privilege log**. That marks it served and files the privilege log on the matter beside it. Discovery doesn't send anything to the other side: send the stamped files and the log yourself.
+
+        A production can't be edited or deleted here. To add files, make another production, which continues the numbers.
+
+        ### Redact a file before producing it
+
+        1. On **Productions** or the produced list, press **Mark Needs redaction** on the file.
+        2. Redact it in the PDF module and save the result as a new file on the same matter.
+        3. Press **Choose redacted copy** beside the original, pick the new PDF, and press **Use as the redacted copy**.
+
+        Productions and exhibit stamps then use the copy. The original never changes. Discovery doesn't check the redaction, so open the copy and look before you choose it. Each file says what will go out: the redacted copy or the original.
+
+        ### Why a production was refused
+
+        - "Marked Needs redaction with no redacted copy": the message names the files. Choose each one's redacted copy, or press **Take off Needs redaction**.
+        - "only files marked discoverable may be produced": mark the file first.
+        - "pick at least one file to produce": tick a file.
+        - "bates range overlaps a stored production for this prefix": those numbers are used. Keep the number the page fills in.
+        - A production made before its file was marked for redaction can't be served. Choose the redacted copy and make a new production.
+        - "Its files could not all be filed": the numbers were released. Make it again.
     - id: response
       title: The response and imports
-      keywords: [response, working copy, editor, import, supplement]
+      keywords: [response, working copy, editor, import, supplement, final PDF, serve discovery, mark served, supplemental answers, draft response, answers document, Word, generate response, prior response]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        On a set's Response page, **Make the response** puts the response DOCX in the matter as the working copy, a draft every firm user can open. **Open in the editor** opens it in the Togavsu editor. When you save, Discovery reads each answer back by its request number and saves changed answers as new firm answers, marked as edited in the document. A firm answer saved after that version of the document is never overwritten, and an answer Discovery can't find again is listed as couldn't read back. **Make final PDF** and **Mark served** finish the set.
+        The response is the Word document and PDF that answer the other side's requests. You make and finish it on the set's Response page. Open the set and press **Make the response** once it's approved.
 
-        **Import a prior response or supplement:** pick or upload a DOCX or PDF. Discovery matches answers to requests by number and highlights each one that differs from what's on file. Check the ones to keep and press **Load**. After the set is served, loaded answers become supplements.
+        ### Make and serve the discovery response
+
+        1. On the set's Response page, read **What the response will say**. It uses the firm answer when there is one, then the client's answer.
+        2. Press **Make the response**. A Word file goes to the matter's documents as the working copy.
+        3. Press **Open in the editor**, make changes, and save.
+        4. Press **Make final PDF**. It goes to the matter's documents.
+        5. Serve the PDF on the other side yourself, by e-filing, email, or mail. Discovery doesn't send it.
+        6. Press **Mark served**.
+
+        After **Mark served**, new answers become supplements. There is no button to undo it.
+
+        ### What happens to edits in the working copy
+
+        When you save the working copy in the Togavsu editor, Discovery reads each answer back by its request number. An answer you changed becomes a new firm answer, marked as edited in the document. If someone saved a newer firm answer meanwhile, the newer one stays.
+
+        "Couldn't read back" means the answer's place in the document was removed or changed. Copy that edit into the firm answer by hand, or press **Make a new working copy**. If you edited the file outside Togavsu, upload it as a new version of the same file and press **Read the document again**.
+
+        ### Import an earlier response or a supplement
+
+        1. On the Response page, find **Import a prior response or supplement**.
+        2. Pick a DOCX or PDF on the matter and press **Check this document**, or choose a file and press **Upload and check**.
+        3. Discovery matches answers to requests by number and highlights each one that differs from what's on file.
+        4. Tick the ones to keep and press **Load**.
+
+        Nothing changes until you press **Load**. On a set that is already served, loaded answers become supplements. Then press **Make supplemental answers** for the document to serve.
+
+        ### Why the response can't be made or finished
+
+        - "No requests read" or "Some requests were missed": fix the requests on the set page first, or press **Mark requests reviewed**.
+        - "No responses yet": every request still has a placeholder. Add answers or objections.
+        - **Make final PDF** isn't there: make the working copy first. It also needs the module's permission to use the editor, which an admin approves.
+        - "Discovery found no answers numbered like this set's requests in that document.": the import's numbers don't match this set, or it's the wrong file.
+        - "changed on file after this preview was made": check the document again before you load it.
     - id: setup
       title: Setup checklist and templates
-      keywords: [setup, template, caption, firm block, bar number, objection, merge field]
+      keywords: [setup, template, caption, firm block, bar number, objection, merge field, signature block, upload template, objection library, word template, case caption, attorney name, configure discovery]
       covers: [/modules/discovery/tabs/home]
       body: |
-        **Setup** in Discovery's left navigation is a checklist the firm works through once, so nothing is missing on a filing deadline. Each line shows Done or To do with a button to finish it: the firm block (the attorneys and bar numbers; the firm's name, address, phone and email come from the firm profile), the caption layout, each template, the objection library, deadline and reminder settings, firm checklists, local rules and who gets notices.
+        **Setup** in Discovery's menu is a checklist to finish once, before a filing deadline depends on it. Each line shows Done or To do and a button that opens it. Everyone at the firm can look, but only an admin can change it.
 
-        No template ships with Discovery. Each template is an empty slot: upload the firm's Word document and type merge fields such as `{{caption}}`, `{{firm_block}}` and `{{body}}` where Discovery fills them in. Each slot lists the fields it can use. A motion to compel or Golden Rule letter without its template says which template to add. Everyone at the firm can see Setup; only an admin changes it.
+        ### Add attorneys and bar numbers for signatures
+
+        1. In Discovery's menu, open **Setup** and then **Firm block**.
+        2. Under **Add an attorney**, type the name, **Bar number**, and the email and phone if you want them.
+        3. Save. Attorneys sign in the order listed.
+
+        The firm's name, address, phone, and email come from [Administrative > Firm profile](/admin?tab=firm). Change them there. The page says what is still missing.
+
+        ### Upload a Word template for discovery
+
+        1. In Discovery's **Setup**, open a template line.
+        2. Make the document in Word and type merge fields such as `{{caption}}`, `{{firm_block}}`, and `{{body}}` where Discovery should fill them in. **Merge fields this template can use** lists them all.
+        3. Choose the DOCX file and press **Upload**.
+
+        No template ships with Discovery. The slots are Entry of appearance, Notice of hearing, Continuance, Motion to compel, Golden Rule letter, Responses, Supplemental responses, and Privilege log. The response has a plain layout without one, but the letter and the motion need theirs. If a field is misspelled, the page says which ones it doesn't fill.
+
+        ### File an entry of appearance or continuance on a matter
+
+        In Discovery's **Setup**, open the templates. Under Entry of appearance, Notice of hearing, or Continuance, choose the matter in **Fill it for a matter** and press **File it on the matter**. The filled Word file goes to the matter's documents as a draft. The template must be uploaded first. Only an admin can upload it.
+
+        ### Set the case caption layout
+
+        In Discovery's **Setup**, open **Caption builder**. Pick a matter and a layout and press **Show the preview**. An admin chooses the **Layout**, **Court heading**, **Case number label**, and how **Party names** print, then presses **Save the caption**. The court, county, case number, and parties come from the matter, so fix a wrong caption there.
+
+        ### Add wording to the objection library
+
+        An admin opens **Objection library** in Discovery's **Setup**. Under **Add an objection**, type the name staff will see and the wording for the response, then press **Add the objection**. The wording goes into responses exactly as written. `{{party}}` becomes the client's role and `{{request_noun}}` the kind of request. **Remove** takes one off the list, and responses already made keep it.
     - id: checklists
       title: Firm checklists and local rules
-      keywords: [checklist, local rules, court]
+      keywords: [checklist, local rules, court, document request list, client questionnaire, financial documents, txt file, own questions, county, court rules, upload checklist]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        **Firm checklists:** an admin drops a .txt file (the title on the first line, then one item per line, with an optional " | " and a plain version) or a .ts file (one exported object with a title and items) on **Setup > Firm checklists**. Discovery reads the file as data and never runs it. Staff put a checklist on a matter from the ROGs / RFP menu; it becomes a set of type Checklist that goes to the client like served requests.
+        A firm checklist is your own list of questions or documents to ask a client for, answered in the portal like served requests. Local rules are a court's rules kept beside its matters for reference.
 
-        **Local rules:** an admin uploads a court's local rules (PDF, DOCX or text) and names the court and county on **Setup > Local rules**. Matters in that court show the rules, discovery topics first, as a reference. Discovery never changes a deadline, template or document because of a local rule.
+        ### Make a firm checklist
+
+        1. Write a .txt file: the title on the first line, then one item on each line. After an item you can add " | " and a plain version for the client.
+        2. As an admin, open Discovery's **Setup** and then the firm checklists.
+        3. Choose the file and press **Preview the checklist**.
+        4. Check every item and press **Save the checklist**.
+
+        A .ts file with a title and items works too. Discovery reads it as data and never runs it. Nothing is saved until you press **Save the checklist**. From the checklist's page an admin can rename it, replace its items, or remove it. Sets already on matters keep their questions.
+
+        ### Send a firm checklist to a client
+
+        On the matter, open **ROGs / RFP** and pick **Firm checklists**. Press **Put on this matter** beside the one you want. It becomes a set you can send right away. Open it, choose the **Client** tab, and press **Send to client**. The client answers in the portal, with uploads, the same as served requests.
+
+        If the list is empty, ask an admin to add a checklist.
+
+        ### Add a court's local rules
+
+        An admin opens local rules in Discovery's **Setup**, presses **Add local rules**, names the court and county, and uploads the rules as a PDF, DOCX, or text file. Matters in that court then show the rules as a reference, discovery topics first. Discovery never changes a deadline, template, or document because of a local rule, so read the rule and set the date yourself.
     - id: home
       title: Home and the Discovery due widget
-      keywords: [home, overdue, deadline, widget, waiting, filter]
+      keywords: [home, overdue, deadline, widget, waiting, filter, open sets, what is due, late discovery, all discovery, due this week, discovery list]
       covers: [/modules/discovery/tabs/home]
       body: |
-        **Discovery** on Home lists every open set on the matters you can see, soonest firm deadline first, in four groups: Overdue (in red), Due in the next 7 days, Later and No deadline yet. Each row shows the matter, the set's type and status, its request strip, how many requests the client has answered, the firm and client due dates, and one button for the next step. The line on top counts the open sets, the overdue ones and the ones waiting on the firm, and links the open questions from clients.
+        **Discovery** in the sidebar, under Litigation, opens a list of every open set on the matters you can see.
 
-        Narrow the list by type, by what the set is waiting on (the client, firm review, the response or service) or with the search box. The **Discovery due** widget shows the sets due in the next 14 days (the widget_due_days setting), overdue first. Agents read the same list at `GET /m/discovery/api/home` with the same filters.
+        ### See all open discovery and what is overdue
+
+        The list is in four groups by the firm's deadline: Overdue, Due in the next 7 days, Later, and No deadline yet. Each row shows the matter, the type, the status, how many requests the client has answered, both due dates, and one button for the next step. The line on top counts the open sets, the overdue ones, and the ones waiting on the firm.
+
+        Narrow it with **Type**, **Waiting on** (the client, firm review, the response, or service), or **Search**, then press **Filter**. **Clear filters** shows everything again. Served sets don't show here. Look on the matter's **Discovery** tab.
+
+        ### Use the Discovery due widget
+
+        The **Discovery due** widget on the home screen shows sets due in the next 14 days, overdue first. An admin changes the number with **Days ahead the Discovery due widget covers** on the Discovery card under [Administrative > Modules and marketplace](/admin?tab=modules). Click the widget's title to open the full list.
+
+        If a set you expect isn't there, it may have no deadline, be served already, or be on a matter you can't see.
     - id: reminders
       title: Reminders and sets started from filed documents
-      keywords: [reminder, text, email, auto, filed, Doc Tender, type check]
+      keywords: [reminder, text, email, auto, filed, Doc Tender, type check, remind client, turn off reminders, automatic set, quiet hours, no reminder sent, delete set]
       covers: [/modules/discovery/tabs/matter]
       body: |
-        **Reminders:** once a set is sent to the client, Discovery reminds the client before the client due date, on the days the reminder_days_before setting names (7, 3 and 1 days before, unless the firm changes it), by email, text or both (reminder_channels). Each reminder lists only the requests still open; a request the firm objected to is left out. Texts go through the texting module, which keeps the client's consent, opt-out and quiet hours. Nothing goes once the client submits, when nothing is open, or when staff turn reminders off on the set's **Client** tab, which also shows the next reminder and how the last one went.
+        Discovery reminds the client about unanswered requests before their due date, and it can start a set by itself when Doc Tender files a document as discovery.
 
-        **Sets started from filed documents:** when Doc Tender files a matter document as discovery, Discovery starts a set of requests from it and tells the notify list. The set shows **Parsed, waiting for review**: confirm the type, or delete the set if the document isn't discovery for the client to answer. A document starts a set this way once. Turn this off with the auto_parse_on_tag setting.
+        ### How client reminders work
+
+        Once a set is sent to the client, reminders go 7, 3, and 1 days before the client's due date, by email and text. Each one says how many questions are open, and only the ones still open are listed. Requests you objected to are left out. Reminders stop when the client sends the answers or nothing is open.
+
+        An admin changes the days and the way they go on the Discovery card under [Administrative > Modules and marketplace](/admin?tab=modules), in **Days before the client due date that reminders go, separated by commas (leave empty for no reminders)** and **How reminders reach the client**.
+
+        ### Turn off reminders for one set
+
+        Open the set, choose the **Client** tab, and find **Reminders**. It shows the next reminder, the last one, and whether its email and text went. Press **Turn off reminders**. **Turn reminders back on** starts them again. This changes only this set.
+
+        ### Why the client got no reminder
+
+        Look at **Reminders** on the set's **Client** tab. It names the reason:
+
+        - The set hasn't been sent to the client, or has no client due date.
+        - "The client has no email address on file": add one to the contact.
+        - "The client hasn't agreed to texts" or "The client opted out of texts": Texting won't send without consent.
+        - "The client has no mobile number": add one to the contact.
+        - "Texting isn't set up": an admin installs the texting module and links it to Discovery.
+        - It's quiet hours: the text goes when they end.
+
+        A message that failed is tried again within the hour.
+
+        ### When a set starts by itself
+
+        When Doc Tender files a matter document as discovery, Discovery starts a set from it and tells the notice list. The set shows **Parsed, waiting for review**. Open it, check **Type of requests**, and press **Confirm the type**. If the document isn't discovery your client must answer, press **Delete this set**. That works only until the set goes to the client.
+
+        A document starts a set this way once. An admin turns this off with **Start a set when Doc Tender files a matter document as discovery** in Discovery's settings.
 consumes:
   # Slice L (reminders): reminder texts to the client. Texting keeps consent, opt-out and quiet hours.
   - contract: sms.send.v1
